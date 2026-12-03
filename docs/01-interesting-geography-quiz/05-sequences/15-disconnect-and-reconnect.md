@@ -6,19 +6,19 @@ How the browser resumes the phase currently recorded on the server after a disco
 sequenceDiagram
     participant Browser as React frontend
     participant Hub as SignalR
-    participant API as ASP.NET Core API
+    participant API as ASP.NET Core<br/>API
     participant DB as PostgreSQL
 
     Browser->>Hub: WebSocket connection
     Hub-->>Browser: Connected
 
-    loop While player is in the room, before session expiration
-        Browser->>API: HTTP renewal request with cookie
-        API->>DB: Extends expiration if session remains valid
+    loop While player is in the<br/>room, before session<br/>expiration
+        Browser->>API: HTTP renewal request with<br/>cookie
+        API->>DB: Extends expiration if<br/>session remains valid
         alt Renewal succeeds
             API-->>Browser: Sets new cookie expiration
         else Session expired
-            API-->>Browser: 401, valid session required
+            API-->>Browser: 401, valid session<br/>required
         end
     end
 
@@ -34,13 +34,13 @@ sequenceDiagram
         Browser->>API: HTTP resync fallback
     end
 
-    API->>DB: Checks session, room, and membership
-    alt Valid session, open room, and active membership
-        API-->>Browser: Current room state for existing member
+    API->>DB: Checks session, room, and<br/>membership
+    alt Valid session, open room,<br/>and active membership
+        API-->>Browser: Current room state for<br/>existing member
     else Session expired
-        API-->>Browser: 401, valid session required
-    else Room closed or membership ended
-        API-->>Browser: Return to this place is no longer possible
+        API-->>Browser: 401, valid session<br/>required
+    else Room closed or membership<br/>ended
+        API-->>Browser: Return to this place is no<br/>longer possible
     end
 ```
 

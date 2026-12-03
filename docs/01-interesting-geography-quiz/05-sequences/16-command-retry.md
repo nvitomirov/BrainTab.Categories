@@ -5,7 +5,7 @@ How the server recognizes an already processed request when the first HTTP respo
 ```mermaid
 sequenceDiagram
     participant Browser as React frontend
-    participant API as ASP.NET Core API
+    participant API as ASP.NET Core<br/>API
     participant Redis
     participant DB as PostgreSQL
 
@@ -20,7 +20,7 @@ sequenceDiagram
         DB-->>API: Existing command result
         API-->>Browser: Original success response
     else New command
-        API->>DB: Writes answer and command receipt
+        API->>DB: Writes answer and command<br/>receipt
         API-->>Browser: Success
     end
 ```

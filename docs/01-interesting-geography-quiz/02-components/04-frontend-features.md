@@ -9,15 +9,15 @@ flowchart LR
         Validation[Zod validation]
         HttpClient[HTTP client]
         ErrorHandling[Error handling]
-        Responsive[Responsive layout]
+        Responsive["Responsive<br/>layout"]
     end
 
-    subgraph Features["Business features"]
+    subgraph Features["Business<br/>features"]
         LobbyFeature[Lobby feature]
         RoundFeature[Round feature]
         ReviewFeature[Review feature]
         ResultsFeature[Results feature]
-        SessionFeature[Anonymous session feature]
+        SessionFeature["Anonymous<br/>session feature"]
     end
 
     subgraph Screens["Screens"]

@@ -3,6 +3,7 @@
 Relationships among anonymous players, browser sessions, room memberships, rounds, answers, votes, scores, and confirmations.
 
 ```mermaid
+%%{init: {"er": {"minEntityWidth": 360}}}%%
 erDiagram
     PARTICIPANTS ||--o{ PARTICIPANT_SESSIONS : has
     PARTICIPANTS ||--o{ ROOM_MEMBERS : holds

@@ -8,8 +8,8 @@ sequenceDiagram
     actor Player
     participant Browser as Host frontend
     participant GuestBrowser as Guest frontend
-    participant API as ASP.NET Core API
-    participant Session as Anonymous session
+    participant API as ASP.NET Core<br/>API
+    participant Session as Anonymous<br/>session
     participant DB as PostgreSQL
     participant Redis
     participant Hub as SignalR GameHub
@@ -17,53 +17,53 @@ sequenceDiagram
 
     Host->>Browser: Opens application
     opt Host's first visit
-        Host->>Browser: Chooses nickname and optional avatar
+        Host->>Browser: Chooses nickname and<br/>optional avatar
         Browser->>API: Sends profile details
-        API->>DB: Stores player, nickname, and optional avatar
-        API->>Session: Opens session for participant_id
-        API-->>Browser: Sets HttpOnly session cookie
+        API->>DB: Stores player, nickname,<br/>and optional avatar
+        API->>Session: Opens session for<br/>participant_id
+        API-->>Browser: Sets HttpOnly session<br/>cookie
     end
 
     Host->>Browser: Enters room settings
     Browser->>API: Create room command
-    API->>Session: Identifies host from cookie
-    API->>DB: Creates room and host membership with participant_id
-    API->>Redis: Stores short-lived room cache
-    API-->>Browser: Room snapshot and room code
+    API->>Session: Identifies host from<br/>cookie
+    API->>DB: Creates room and host<br/>membership with<br/>participant_id
+    API->>Redis: Stores short-lived room<br/>cache
+    API-->>Browser: Room snapshot and room<br/>code
     Browser->>Hub: Subscribes to room
-    Hub->>DB: Checks host membership before adding connection to group
+    Hub->>DB: Checks host membership<br/>before adding connection<br/>to group
     Hub-->>Browser: Subscription confirmed
     Browser->>API: Fetches current room state
 
     Player->>GuestBrowser: Opens invitation link
     opt Guest's first visit
-        Player->>GuestBrowser: Chooses nickname and optional avatar
+        Player->>GuestBrowser: Chooses nickname and<br/>optional avatar
         GuestBrowser->>API: Sends profile details
-        API->>DB: Stores player, nickname, and optional avatar
-        API->>Session: Opens session for participant_id
-        API-->>GuestBrowser: Sets HttpOnly session cookie
+        API->>DB: Stores player, nickname,<br/>and optional avatar
+        API->>Session: Opens session for<br/>participant_id
+        API-->>GuestBrowser: Sets HttpOnly session<br/>cookie
     end
     GuestBrowser->>API: Join room command
-    API->>Session: Identifies player from cookie
+    API->>Session: Identifies player from<br/>cookie
     API->>DB: Loads room by code
-    API->>API: Calls Room.Join for participant_id
+    API->>API: Calls Room.Join for<br/>participant_id
     alt New membership
-        API->>DB: Stores membership, room version, and PlayerJoined for delivery in one transaction
+        API->>DB: Stores membership, room<br/>version, and PlayerJoined<br/>for delivery in one<br/>transaction
         DB-->>API: Commit succeeds
     else Player is already a member
         API->>API: Uses existing membership
     end
-    API-->>GuestBrowser: Confirmed membership and room state
+    API-->>GuestBrowser: Confirmed membership and<br/>room state
     API->>Redis: Updates presence
-    GuestBrowser->>Hub: Subscribes with the same membership check as host
+    GuestBrowser->>Hub: Subscribes with the same<br/>membership check as host
     Hub-->>GuestBrowser: Subscription confirmed
     GuestBrowser->>API: Fetches current room state
-    opt Committed event awaits delivery
+    opt Committed event awaits<br/>delivery
         Worker->>DB: Reads PlayerJoined
         Worker->>Hub: Sends event to room group
-        Hub-->>Browser: PlayerJoined with new room version
-        Browser->>API: Requests updated room state
-        API-->>Browser: Members with nicknames and avatars; player count
+        Hub-->>Browser: PlayerJoined with new room<br/>version
+        Browser->>API: Requests updated room<br/>state
+        API-->>Browser: Members with nicknames and<br/>avatars; player count
         Browser-->>Host: Shows guest in list
     end
 

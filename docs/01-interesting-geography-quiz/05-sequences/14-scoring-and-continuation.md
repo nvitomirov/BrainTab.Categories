@@ -10,9 +10,9 @@ sequenceDiagram
     participant DB as PostgreSQL
     participant Redis
     participant Hub as SignalR
-    participant Clients as All browser clients
+    participant Clients as All browser<br/>clients
 
-    Worker->>DB: Checks final category deadline has passed
+    Worker->>DB: Checks final category<br/>deadline has passed
     Worker->>Redis: Acquires finalization lock
     Worker->>DB: Loads answers and votes
     Worker->>Domain: Calculate scores
@@ -30,13 +30,13 @@ sequenceDiagram
 
     Clients->>API: Confirm next round
     API->>DB: Records round readiness
-    API->>DB: Checks whether everyone confirmed
+    API->>DB: Checks whether everyone<br/>confirmed
 
     alt Everyone confirmed
         API->>DB: Creates new round
         API->>Hub: Publishes RoundStarted
         Hub-->>Clients: New round
-    else Some players have not confirmed
+    else Some players have not<br/>confirmed
         API-->>Clients: Waiting for other players
     end
 ```

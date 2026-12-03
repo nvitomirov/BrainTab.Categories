@@ -6,7 +6,7 @@ When answer entry ends, the server opens categories for review in order. All pla
 sequenceDiagram
     actor Player
     participant Browser as React frontend
-    participant API as ASP.NET Core API
+    participant API as ASP.NET Core<br/>API
     participant Domain as Domain services
     participant DB as PostgreSQL
     participant Hub as SignalR GameHub
@@ -26,23 +26,23 @@ sequenceDiagram
     Worker->>DB: Changes status to Review
     Worker->>Hub: Publishes review start
 
-    loop Each category in room order
-        Worker->>DB: Opens category with a 15-second deadline
-        Worker->>Hub: Publishes active category and deadline
+    loop Each category in room<br/>order
+        Worker->>DB: Opens category with a<br/>15-second deadline
+        Worker->>Hub: Publishes active category<br/>and deadline
         Hub-->>Browser: Active category changed
-        Browser->>API: Fetches all players' answers in active category
-        API-->>Browser: Answers and review deadline
+        Browser->>API: Fetches all players'<br/>answers in active category
+        API-->>Browser: Answers and review<br/>deadline
 
-        opt Player votes before deadline
-            Player->>Browser: Accepts or rejects another player's answer
+        opt Player votes before<br/>deadline
+            Player->>Browser: Accepts or rejects another<br/>player's answer
             Browser->>API: Sends vote
-            API->>Domain: Checks eligibility, category, and deadline
+            API->>Domain: Checks eligibility,<br/>category, and deadline
             Domain->>DB: Stores vote
             DB-->>API: Vote saved
             API-->>Browser: Confirms vote
         end
 
-        Worker->>DB: Ends category review at deadline
+        Worker->>DB: Ends category review at<br/>deadline
     end
 ```
 

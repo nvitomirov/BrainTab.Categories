@@ -4,15 +4,15 @@ What instances share through Redis and which data must be recovered from Postgre
 
 ```mermaid
 flowchart TB
-    Backend1[ASP.NET Core instance 1]
-    Backend2[ASP.NET Core instance 2]
-    Backend3[ASP.NET Core instance 3]
+    Backend1["ASP.NET Core<br/>instance 1"]
+    Backend2["ASP.NET Core<br/>instance 2"]
+    Backend3["ASP.NET Core<br/>instance 3"]
     Redis[(Redis)]
 
-    Backplane[SignalR backplane]
+    Backplane["SignalR<br/>backplane"]
     Presence[Online presence]
-    Cache[Short-lived cache]
-    Locks[Distributed locks]
+    Cache["Short-lived<br/>cache"]
+    Locks["Distributed<br/>locks"]
     RateLimit[Rate limiting]
 
     Backend1 --> Redis
@@ -29,7 +29,7 @@ flowchart TB
     Backplane --> Backend2
     Backplane --> Backend3
 
-    Postgres[(PostgreSQL source of truth)]
+    Postgres[(PostgreSQL<br/>source of truth)]
     Backend1 --> Postgres
     Backend2 --> Postgres
     Backend3 --> Postgres

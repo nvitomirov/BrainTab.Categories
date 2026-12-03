@@ -13,19 +13,19 @@ flowchart TB
         LocalStorage[Browser storage]
     end
 
-    subgraph Backend["ASP.NET Core backend"]
+    subgraph Backend["ASP.NET Core<br/>backend"]
         Api[REST API]
         Hub[GameHub]
-        Auth[Anonymous session middleware]
-        App[Application layer]
+        Auth["Anonymous<br/>session<br/>middleware"]
+        App["Application<br/>layer"]
         Domain[Domain layer]
-        Worker[Round lifecycle worker]
+        Worker["Round lifecycle<br/>worker"]
     end
 
     subgraph Infrastructure["Infrastructure"]
         Postgres[(PostgreSQL)]
         Redis[(Redis)]
-        Logs[Logs and metrics]
+        Logs["Logs and<br/>metrics"]
     end
 
     React --> Router

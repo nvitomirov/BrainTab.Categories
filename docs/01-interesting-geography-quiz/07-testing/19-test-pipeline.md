@@ -7,15 +7,15 @@ flowchart TB
     Change[Pull request]
 
     Static[Static checks]
-    Unit[Domain unit tests]
-    Component[React component tests]
-    Integration[.NET integration tests]
-    Database[PostgreSQL and migration tests]
-    Security[RLS/auth/security tests]
-    Contract[API contract tests]
+    Unit["Domain unit<br/>tests"]
+    Component["React component<br/>tests"]
+    Integration[".NET<br/>integration<br/>tests"]
+    Database["PostgreSQL and<br/>migration tests"]
+    Security["RLS/auth/<br/>security tests"]
+    Contract["API contract<br/>tests"]
     E2E[Playwright E2E]
-    Smoke[Staging smoke test]
-    Load[Load and stress tests]
+    Smoke["Staging smoke<br/>test"]
+    Load["Load and stress<br/>tests"]
 
     Change --> Static
     Change --> Unit
@@ -38,7 +38,7 @@ flowchart TB
     Build --> DeployStaging[Deploy staging]
     DeployStaging --> Smoke
     Smoke --> Load
-    Load --> ProductionApproval[Production approval]
+    Load --> ProductionApproval["Production<br/>approval"]
 ```
 
 [← Documentation index](../00-index.md)

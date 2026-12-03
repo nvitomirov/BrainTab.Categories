@@ -3,25 +3,25 @@
 Events that trigger transitions among the lobby, play, review, results, and closure.
 
 ```mermaid
-stateDiagram-v2
-    [*] --> Lobby
+flowchart TB
+    Start([Start]) --> Lobby
 
-    Lobby --> Playing: Host starts game
-    Lobby --> Closed: Host closes room
-    Lobby --> Closed: Empty timeout
+    Lobby -->|Host starts<br/>game| Playing
+    Lobby -->|Host closes<br/>room| Closed
+    Lobby -->|Empty timeout| Closed
 
-    Playing --> Review: Round timer expires
-    Playing --> Closed: Room abandoned
+    Playing -->|Round timer<br/>expires| Review
+    Playing -->|Room abandoned| Closed
 
-    Review --> Review: 15 seconds elapsed; open next category
-    Review --> Results: Final category deadline passed
-    Review --> Closed: Room abandoned
+    Review -->|After 15<br/>seconds, open<br/>next category| Review
+    Review -->|Final category<br/>deadline passed| Results
+    Review -->|Room abandoned| Closed
 
-    Results --> Playing: All players confirm next round
-    Results --> Closed: Host closes room
-    Results --> Closed: No active players
+    Results -->|All players<br/>confirm next<br/>round| Playing
+    Results -->|Host closes<br/>room| Closed
+    Results -->|No active<br/>players| Closed
 
-    Closed --> [*]
+    Closed --> End([End])
 ```
 
 [← Documentation index](../00-index.md)

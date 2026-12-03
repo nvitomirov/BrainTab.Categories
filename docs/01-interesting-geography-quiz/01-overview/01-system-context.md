@@ -7,21 +7,21 @@ flowchart LR
     Player1[Host player]
     Player2[Other players]
 
-    Browser[React web application]
-    Backend[ASP.NET Core backend]
+    Browser["React web<br/>application"]
+    Backend["ASP.NET Core<br/>backend"]
     Database[(PostgreSQL)]
     Redis[(Redis)]
-    Monitoring[Monitoring and logs]
+    Monitoring["Monitoring and<br/>logs"]
 
     Player1 --> Browser
     Player2 --> Browser
 
     Browser -->|HTTPS REST API| Backend
-    Browser -->|WebSocket SignalR| Backend
+    Browser -->|WebSocket<br/>SignalR| Backend
 
-    Backend -->|Persistent game state| Database
-    Backend -->|Cache, presence, locks| Redis
-    Backend -->|Logs, metrics, errors| Monitoring
+    Backend -->|Persistent game<br/>state| Database
+    Backend -->|Cache,<br/>presence, locks| Redis
+    Backend -->|Logs, metrics,<br/>errors| Monitoring
 ```
 
 [← Documentation index](../00-index.md)

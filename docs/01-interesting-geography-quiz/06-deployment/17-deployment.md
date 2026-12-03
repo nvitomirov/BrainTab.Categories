@@ -8,12 +8,12 @@ flowchart TB
     GitHub[Git repository]
     CI[CI pipeline]
 
-    subgraph Cloud["Cloud environment"]
-        CDN[React static hosting/CDN]
+    subgraph Cloud["Cloud<br/>environment"]
+        CDN["React static<br/>hosting/CDN"]
 
         LB[Load balancer]
-        App1[ASP.NET Core instance 1]
-        App2[ASP.NET Core instance 2]
+        App1["ASP.NET Core<br/>instance 1"]
+        App2["ASP.NET Core<br/>instance 2"]
         Worker[Worker instance]
 
         Redis[(Redis)]

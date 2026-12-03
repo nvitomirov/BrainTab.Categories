@@ -4,24 +4,24 @@ Which resources belong to each environment.
 
 ```mermaid
 flowchart LR
-    Local[Local development]
+    Local["Local<br/>development"]
     Staging[Staging]
     Production[Production]
 
-    LocalFrontend[React dev server]
+    LocalFrontend["React dev<br/>server"]
     LocalBackend[.NET API]
-    LocalDb[Local PostgreSQL]
+    LocalDb["Local<br/>PostgreSQL"]
     LocalRedis[Local Redis]
 
     StageFrontend[Staging React]
     StageBackend[Staging .NET]
-    StageDb[Staging PostgreSQL]
+    StageDb["Staging<br/>PostgreSQL"]
     StageRedis[Staging Redis]
 
-    ProdFrontend[Production React CDN]
+    ProdFrontend["Production<br/>React CDN"]
     ProdBackend[Production .NET]
-    ProdDb[Production PostgreSQL]
-    ProdRedis[Production Redis]
+    ProdDb["Production<br/>PostgreSQL"]
+    ProdRedis["Production<br/>Redis"]
 
     Local --> LocalFrontend
     Local --> LocalBackend

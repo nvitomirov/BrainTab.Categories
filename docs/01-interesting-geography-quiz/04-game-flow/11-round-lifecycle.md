@@ -5,21 +5,21 @@ The sequence from choosing a letter to the final confirmation for a new round.
 ```mermaid
 flowchart LR
     Start[Start round]
-    Choose[Server chooses a letter]
-    Persist[Persist round in PostgreSQL]
-    BroadcastStart[SignalR: RoundStarted]
-    Playing[Players enter answers]
-    Timer[Round worker monitors ends_at]
+    Choose["Server chooses<br/>a letter"]
+    Persist["Persist round<br/>in PostgreSQL"]
+    BroadcastStart["SignalR:<br/>RoundStarted"]
+    Playing["Players enter<br/>answers"]
+    Timer["Round worker<br/>monitors<br/>ends_at"]
     Lock[Lock answers]
-    BroadcastReview[SignalR: ReviewStarted]
-    Review[Players review the active category together]
-    ReviewDeadline[Category's 15-second deadline passes]
-    NextCategory{Another category?}
-    Finalize[Finalize and score]
+    BroadcastReview["SignalR:<br/>ReviewStarted"]
+    Review["Players review<br/>the active<br/>category<br/>together"]
+    ReviewDeadline["Category's<br/>15-second<br/>deadline passes"]
+    NextCategory{"Another<br/>category?"}
+    Finalize["Finalize and<br/>score"]
     PersistScore[Persist scores]
-    BroadcastResults[SignalR: ResultsReady]
+    BroadcastResults["SignalR:<br/>ResultsReady"]
     Results[Results screen]
-    Ready[Await confirmations]
+    Ready["Await<br/>confirmations"]
     Next[New round]
 
     Start --> Choose

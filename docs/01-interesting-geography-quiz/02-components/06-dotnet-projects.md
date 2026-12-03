@@ -4,17 +4,17 @@ An arrow between projects represents a dependency. The API and worker are entry 
 
 ```mermaid
 flowchart TB
-    Solution[GeographyQuiz.sln]
+    Solution["GeographyQuiz.<br/>sln"]
 
-    Api[GeographyQuiz.Api]
-    Application[GeographyQuiz.Application]
-    Domain[GeographyQuiz.Domain]
-    Infrastructure[GeographyQuiz.Infrastructure]
-    Contracts[GeographyQuiz.Contracts]
-    Worker[GeographyQuiz.Worker]
-    UnitTests[GeographyQuiz.UnitTests]
-    IntegrationTests[GeographyQuiz.IntegrationTests]
-    ArchitectureTests[GeographyQuiz.ArchitectureTests]
+    Api["GeographyQuiz.<br/>Api"]
+    Application["GeographyQuiz.<br/>Application"]
+    Domain["GeographyQuiz.<br/>Domain"]
+    Infrastructure["GeographyQuiz.<br/>Infrastructure"]
+    Contracts["GeographyQuiz.<br/>Contracts"]
+    Worker["GeographyQuiz.<br/>Worker"]
+    UnitTests["GeographyQuiz.<br/>UnitTests"]
+    IntegrationTests["GeographyQuiz.<br/>IntegrationTests"]
+    ArchitectureTests["GeographyQuiz.<br/>ArchitectureTests"]
 
     Solution --> Api
     Solution --> Application

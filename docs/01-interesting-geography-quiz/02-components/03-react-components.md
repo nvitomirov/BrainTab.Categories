@@ -9,7 +9,7 @@ flowchart TB
     subgraph Routing["Routing"]
         Router[React Router]
         Home[Home page]
-        Create[Create room page]
+        Create["Create room<br/>page"]
         Join[Join room page]
         Lobby[Lobby page]
         Play[Play page]
@@ -17,31 +17,31 @@ flowchart TB
         Results[Results page]
     end
 
-    subgraph Application["Frontend application services"]
+    subgraph Application["Frontend<br/>application<br/>services"]
         Session[Session service]
         RoomApi[Room API client]
         GameApi[Game API client]
-        Realtime[Realtime service]
+        Realtime["Realtime<br/>service"]
         Timer[Server timer]
-        Clipboard[Clipboard and share service]
-        ErrorHandler[Error and reconnect handler]
+        Clipboard["Clipboard and<br/>share service"]
+        ErrorHandler["Error and<br/>reconnect<br/>handler"]
     end
 
     subgraph State["Client state"]
-        Query[TanStack Query cache]
-        GameStore[Zustand game store]
+        Query["TanStack Query<br/>cache"]
+        GameStore["Zustand game<br/>store"]
         FormState[Form state]
     end
 
-    subgraph UI["Reusable UI components"]
+    subgraph UI["Reusable UI<br/>components"]
         RoomForm[Room form]
         PlayerList[Player list]
         RoundHeader[Round header]
         AnswerGrid[Answer grid]
         ReviewCards[Review cards]
         ResultsTable[Results table]
-        ConnectionBanner[Connection banner]
-        Modal[Confirmation modal]
+        ConnectionBanner["Connection<br/>banner"]
+        Modal["Confirmation<br/>modal"]
     end
 
     App --> Router
