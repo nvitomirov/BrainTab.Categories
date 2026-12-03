@@ -1,0 +1,53 @@
+# 15. Disconnection and reconnection
+
+How the browser resumes the phase currently recorded on the server after a disconnection.
+
+```mermaid
+sequenceDiagram
+    participant Browser as React frontend
+    participant Hub as SignalR
+    participant API as ASP.NET Core API
+    participant DB as PostgreSQL
+
+    Browser->>Hub: WebSocket connection
+    Hub-->>Browser: Connected
+
+    loop While player is in the room, before session expiration
+        Browser->>API: HTTP renewal request with cookie
+        API->>DB: Extends expiration if session remains valid
+        alt Renewal succeeds
+            API-->>Browser: Sets new cookie expiration
+        else Session expired
+            API-->>Browser: 401, valid session required
+        end
+    end
+
+    Browser->>Hub: Connection lost
+    Browser->>Browser: Shows reconnect state
+
+    Browser->>Hub: Attempts reconnect
+
+    alt Reconnect succeeds
+        Hub-->>Browser: Reconnected
+        Browser->>API: Resync room snapshot
+    else Reconnect fails
+        Browser->>API: HTTP resync fallback
+    end
+
+    API->>DB: Checks session, room, and membership
+    alt Valid session, open room, and active membership
+        API-->>Browser: Current room state for existing member
+    else Session expired
+        API-->>Browser: 401, valid session required
+    else Room closed or membership ended
+        API-->>Browser: Return to this place is no longer possible
+    end
+```
+
+**Renewal during play.** While a player is in a room, the browser periodically requests renewal, including while waiting or viewing results. The server checks that the session is still valid and moves its expiration forward. The renewed session should cover at least the interval until the next renewal and the full return period after a disconnection. The number of rounds played therefore does not limit an active session's lifetime.
+
+**Expiration and reserved place.** From the moment a session expires, the server rejects commands and stops delivering data over connections using it. When a player loses their last valid connection, their place remains reserved for the return period. If that period began after a network interruption, the original deadline still applies. Returning to the same place requires a valid session for the same participant. If the only cookie has expired, the user may receive a new anonymous identity and request a new place under the room's joining rules.
+
+**End of return period.** If the player does not return, the membership ends and the place becomes available. If the host left, the earliest joined active member takes over the role. Earlier answers and points remain attached to the original membership. The return period's duration is an open pilot setting. [Pilot rules](../08-plan/21-rules-and-scope.md)
+
+[← Documentation index](../00-index.md)
