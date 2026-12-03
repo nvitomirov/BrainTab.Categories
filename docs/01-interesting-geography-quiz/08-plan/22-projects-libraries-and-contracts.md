@@ -2,6 +2,8 @@
 
 ## Repository organization
 
+The table proposes the full solution layout. The tracked repository currently contains `BrainTab.Scattegories.Domain` and `BrainTab.Scattegories.UnitTests`; the `GeographyQuiz.*` names below are placeholders for components that have not yet been added.
+
 | Proposed project | Role | Key types or libraries |
 |---|---|---|
 | apps/web | React SPA for mobile and desktop | TypeScript, Vite, React Router, React Hook Form, Zod |

@@ -72,6 +72,6 @@ Diagrams **01–20** follow the numbering from the original discussion. Document
 | Playwright | Browser E2E tests |
 | CI/CD | Build, test, deployment, and migrations |
 
-## Historical source
+## Current design specification
 
-The [initial game specification from November 22, 2026](../superpowers/specs/2026-11-22-interesting-geography-quiz-design.md) describes the MVP rules and an earlier technology proposal. For this prototype's technical decisions, use the stack documented here.
+The [MVP design specification](../superpowers/specs/2026-11-22-interesting-geography-quiz-design.md) was originally drafted on November 22, 2026 and updated on December 3, 2026. It summarizes the current web prototype plan; the numbered documents above provide the detailed design.

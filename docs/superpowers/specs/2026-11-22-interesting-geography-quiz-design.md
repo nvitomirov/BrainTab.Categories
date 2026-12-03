@@ -1,106 +1,62 @@
-# Interesting Geography Quiz — MVP design
+# Interesting Geography Quiz — current MVP design
+
+Originally drafted on November 22, 2026. Updated on December 3, 2026 to reflect the current web prototype plan. The [documentation index](../../01-interesting-geography-quiz/00-index.md) links to detailed architecture, game flow, testing, and release documents.
 
 ## Purpose
 
-This is a mobile game for two or more players who play the same round on their phones. The system chooses one random letter; players fill in columns within a time limit and then approve one another's answers. The first version aims to be a quick, simple social game without registration, where people can easily create a room and invite friends.
+Interesting Geography Quiz is a responsive browser game for two or more people playing the same round on their own devices. A host creates a room and shares an invitation URL or short code. The server chooses a letter, players enter answers before a common deadline, and the group reviews answers category by category. Players can participate without registering an account.
 
-## Goals
+## Current technology plan and implementation status
 
-- A player can anonymously create a room and set the player count, round duration, and columns.
-- A player can join through an invitation link or short code.
-- Default columns are City, Country, Mountain, Animal, Plant, Object, and Name.
-- The host can add arbitrary custom columns.
-- The server chooses the letter, maintains game state, and ends the round when the timer expires.
-- Each player enters answers on their phone; other players review and accept or reject them.
-- A valid unique answer receives 10 points; a valid answer also given by someone else receives 5 points.
-- After results, every player confirms they want to continue. A new round starts only after everyone confirms.
-- Once all answers have been reviewed and scored, the system totals each player's points, displays a ranking, and declares a winner.
-- Default columns have a database of examples by letter. An example appears for an empty cell and does not automatically decide validity.
+- The planned client is a React single-page application built with TypeScript and Vite. It supports phones and desktops, with React Router for navigation, TanStack Query for server data, and a small Zustand store for live game state.
+- The planned backend is ASP.NET Core. REST endpoints accept commands and serve authorized snapshots; SignalR delivers phase and version changes to room members.
+- PostgreSQL is the authoritative store for rooms, memberships, rounds, answers, reviews, scores, session hashes, and command receipts. Redis supports the SignalR backplane, short-lived presence and cache data, rate limiting, and coordination between server instances.
+- A .NET background worker advances expired rounds, ends category reviews, finalizes scores, and cleans up abandoned rooms. Database transactions and state/version checks remain authoritative even if a Redis lock expires.
+- The tracked repository currently contains `BrainTab.Scattegories.Domain` and `BrainTab.Scattegories.UnitTests`. The browser client, API, persistence, SignalR integration, and worker described here are planned components; this document does not claim they are implemented.
 
-## Outside the first phase
+The earlier React Native + Expo + Supabase proposal has been superseded for this prototype. The [component plan](../../01-interesting-geography-quiz/08-plan/22-projects-libraries-and-contracts.md) and [development phases](../../01-interesting-geography-quiz/08-plan/23-development-phases.md) describe the intended architecture and order of implementation.
 
-- No accounts, passwords, public profiles, friends, or persistent statistics.
-- The server does not determine whether an answer is correct in the first phase.
-- Custom columns do not need a validator or example database.
-- LLM answer validation is outside the MVP and planned for a later phase.
-- No public matchmaking; players join only through an invitation or room code.
+## MVP scope and settings
 
-## Failure criteria
+- A player chooses a nickname and optional avatar before creating or joining a room. The profile is reused across rooms through an anonymous session backed by a secure HttpOnly cookie. Nicknames and avatars need not be unique.
+- The default columns are City, Country, Mountain, Animal, Plant, Object, and Name. The host can change the selection and add custom columns. Custom columns do not require automatic validators or examples.
+- Proposed pilot capacity is 2–8 players, with 4 as the default. Answer entry defaults to 90 seconds and is configurable from 30 seconds to 5 minutes. Review lasts 15 seconds per category.
+- The proposed alphabet is Serbian Latin, including diacritics and the digraphs Lj, Nj, and Dž. The server chooses the letter and uses server timestamps for all deadlines.
+- Each player sees only their own answer text during entry. After the round deadline, the server rejects edits and opens one review category at a time. All players see the active category's answers together.
+- The round's eligible voter set is frozen before review. A player may vote on another player's filled answer but not their own. A filled answer is accepted by default and is rejected only if more than half of all other eligible players vote to reject before the category deadline. Abstentions count toward the denominator. With three players, rejection needs 2 of 2 votes; with four, 2 of 3; with five, 3 of 4.
+- Empty and rejected answers score 0. An accepted unique answer scores 10; an accepted duplicate in the same category and round scores 5 per player. Duplicate comparison trims surrounding whitespace, applies consistent Unicode normalization, and folds case. Original entries remain visible in results.
+- A verified example may be shown for an empty cell after the round. It does not earn points or determine validity. If no example exists, the UI says so.
+- Results show each answer, votes, scoring reason, points, totals, and ranking. A new round starts only after all active players confirm continuation.
 
-- A player can change an answer after the deadline or after review begins.
-- One player can see another's answers before the round ends.
-- Different phones show different letters, timers, or round states.
-- The reason an answer received 0, 5, or 10 points is unclear.
-- The game remains blocked indefinitely because a player lost their connection.
+## Room and connection behavior
 
-## Constraints and decisions
+Each player has one membership per room. Returning with the same valid session resumes that membership, even if the room is full; refreshing a page or opening another tab does not consume another place. While the player is in a room, the browser renews the session before it expires, including during review and results.
 
-- Client: React Native + Expo, sharing one codebase across Android and iPhone.
-- Backend: Supabase Postgres, Realtime, and server-side functions for game transitions.
-- An anonymous player chooses a nickname and optional avatar before creating or joining a room. The same profile applies in all rooms. A session token allows returning from the same browser.
-- All round rules and scoring run on the server; the client only displays state and sends player intentions.
-- The timer uses server timestamps rather than the phone's local clock.
-- The default example database provides help, not scoring authority. If no example exists for a column and letter, the UI indicates that none was found.
-- A suggestion for an empty cell earns no points and does not affect player decisions about others' answers.
-- A filled answer is accepted by default. It is rejected if more than half of the other eligible players vote to reject before the review deadline.
+After a connection loss, a place remains reserved for a return period. The client reconnects to its authorized SignalR group and loads a fresh personalized snapshot from the API. If the player does not return before the deadline, the membership ends and the place is freed. If the host leaves, the earliest joined active member takes over. An abandoned room closes after its timeout. The exact return period and behavior with one remaining player are still pilot decisions. See [reconnection rules](../../01-interesting-geography-quiz/05-sequences/15-disconnect-and-reconnect.md).
 
-## Approaches considered
+## Consistency and security requirements
 
-### React Native + Expo + Supabase — selected
+- The server owns phase transitions, deadlines, answer visibility, review eligibility, and scoring. The browser displays state and sends player intentions.
+- Every command, snapshot read, and SignalR group subscription checks the anonymous session and room membership. Shared events expose public phase or version changes without leaking private answers.
+- A command ID and durable receipt make retries safe when an HTTP response is lost. A command's state change and receipt are stored in the same PostgreSQL transaction.
+- Room changes and their event delivery records are committed together through a proposed transactional outbox. Clients use versioned events to fetch current snapshots and ignore stale responses.
+- Final scores are committed before publication. PostgreSQL guards prevent two workers from finalizing the same round, independently of Redis coordination.
 
-One mobile client covers Android and iPhone. Supabase provides the database, real-time events, and server-side control of the game. This offers a balance of rapid MVP development, reliable synchronized multiplayer, and the ability to add LLM validation later.
+## Outside the MVP
 
-### Flutter + Firebase
+Accounts, passwords, public profiles, friends, public matchmaking, persistent player statistics, and automatic LLM answer validation are outside the first release. A future LLM validator should return `valid`, `invalid`, or `uncertain` with a brief explanation and must not silently change finalized results.
 
-This is technically as capable, but introduces Dart and greater dependence on the Firebase ecosystem. It offers no benefit for this game that would justify changing the choice.
+## Release criteria
 
-### PWA + Capacitor
+- Different devices show the same letter, deadline, and round state.
+- Another player's answer never appears before review, and edits or votes at or after their deadline are rejected.
+- Every 0, 5, or 10 point result is explainable from stored answers and votes, with no duplicate finalization.
+- Refresh, reconnect, retries, host departure, and an instance restart do not permanently block a room or lose a confirmed answer.
+- The [test plan](../../01-interesting-geography-quiz/08-plan/24-test-plan.md), [staging smoke test](../../01-interesting-geography-quiz/08-plan/25-smoke-test.md), and [release plan](../../01-interesting-geography-quiz/08-plan/27-release-and-rollback.md) pass before production promotion.
 
-This would reach a prototype fastest, but timers, app interruptions, real-time state, and app-store behavior pose more risk for a game that depends on synchronization. It remains an option for a later web client.
+## Open decisions
 
-## Game flows
-
-### Creating a room
-
-A player with a selected profile creates a room and chooses the player count, round duration, and columns. Default columns are preselected. A custom column is added by name only, with no required type or server validator. The system creates a room and an invitation link/code.
-
-### Waiting for players
-
-Players join through an invitation with their profiles. On their first visit, they choose a nickname and optional avatar before continuing to the invited room. The lobby shows occupied places and who is ready. The host starts the game when the configured player count is reached or when they manually decide to start, according to the chosen settings.
-
-### Round
-
-The server atomically creates a round record, chooses a letter from the allowed set, and sets `startedAt` and `endsAt`. All clients receive the same snapshot. Answers are stored by player and column and can be changed until the round expires. At expiration, the server moves to review and no longer accepts answer edits.
-
-### Answer review
-
-Review proceeds category by category. All players see all participants' answers in the active category at the same time. Each player has 15 seconds to accept or reject every filled answer from another player. Rejection requires a strict majority of all other players on the round's frozen eligible voter list. With three players, 2 of 2 rejection votes are required; with four, 2 of 3; and with five, 3 of 4. A tie or lack of a majority leaves a filled answer accepted. At the deadline, the server automatically moves to the next category or to results.
-
-### Results
-
-Results are displayed column by column: letter, every answer, validity status, votes, points, and suggestions for empty cells. For valid answers, the server groups normalized text: a one-player group receives 10 points; a group of two or more receives 5 points per player. Empty, rejected, and invalid answers receive 0.
-
-### Continuation
-
-The results screen offers a “Continue playing” action. Every player must confirm. When the last player confirms, the server creates a new round with a new letter and the same column and timing settings. If someone leaves, the room uses an explicit host/timeout policy in the implementation plan; the client must not decide locally.
-
-## Answer normalization
-
-To compare duplicates, the server trims whitespace, applies case folding, and uses consistent Unicode normalization. The first phase does not try to resolve synonyms, translations, or spelling variants; these are treated as distinct answers while players may still accept them as valid. Display rules may preserve the player's original entry.
-
-## Example database
-
-The database is organized by `columnKey` and initial letter, with one or more verified examples. Default content covers City, Country, Mountain, Animal, Plant, Object, and Name. After the round ends, a suggestion is chosen deterministically or randomly from available examples. Custom columns have no automatic suggestions for now.
-
-## Later phase: LLM validation
-
-An LLM is added as a separate server-side validator behind a stable interface, without changing the room or round flow. The validator returns at least `valid`, `invalid`, or `uncertain`, with a brief explanation and a source or note where possible. Introducing the LLM must not retroactively change finalized results without a clearly versioned set of rules.
-
-## Open items for the implementation plan
-
-- Precise limits for player count, round duration, and review duration.
-- Policy for a host or player leaving a room.
-- Invitation link format and behavior when reopening it.
-- Supabase schema, RLS rules, and server functions for transitions.
-- Content and initial population method for the example database.
-- Testing real-time synchronization across multiple clients.
+- Confirm the return period, behavior with one remaining player, answer length limits, and maximum custom columns.
+- Confirm the invitation URL format and behavior when it is reopened.
+- Define and seed the verified example set by category and letter.
+- Finalize the PostgreSQL schema, migration strategy, and cross-instance SignalR deployment details.
