@@ -1,0 +1,41 @@
+using BrainTab.Scattegories.Domain.Rooms;
+using BrainTab.Scattegories.Domain.Rounds;
+using BrainTab.Scattegories.Infrastructure.Persistence;
+using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata;
+using NUnit.Framework;
+
+namespace BrainTab.Scattegories.Infrastructure.UnitTests.Persistence;
+
+public class ScattegoriesDbContextTests
+{
+    [TestCase(typeof(Room), "rooms")]
+    [TestCase(typeof(RoomMember), "room_members")]
+    [TestCase(typeof(RoomColumn), "room_columns")]
+    [TestCase(typeof(Round), "rounds")]
+    public void Model_MapsDomainTypesToTheirTables(Type domainType, string table)
+    {
+        using var db = CreateContext();
+
+        var mapping = db.Model.GetEntityTypes().Should()
+            .ContainSingle(entity => entity.ClrType == domainType).Which;
+
+        mapping.GetTableName().Should().Be(table);
+    }
+
+    [Test]
+    public void Model_MapsRoomVersionAsAShadowProperty()
+    {
+        using var db = CreateContext();
+
+        var version = db.Model.FindEntityType(typeof(Room))?.FindProperty("Version");
+
+        version.Should().NotBeNull();
+        version!.IsShadowProperty().Should().BeTrue();
+        version.GetColumnName(StoreObjectIdentifier.Table("rooms", null)).Should().Be("version");
+    }
+
+    private static ScattegoriesDbContext CreateContext()
+        => new(new DbContextOptionsBuilder<ScattegoriesDbContext>().UseNpgsql().Options);
+}

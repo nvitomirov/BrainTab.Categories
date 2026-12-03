@@ -1,0 +1,43 @@
+using BrainTab.Scattegories.Domain.Rooms;
+using BrainTab.Scattegories.Infrastructure.Persistence.Configurations;
+using Microsoft.EntityFrameworkCore;
+
+namespace BrainTab.Scattegories.Infrastructure.Persistence.Rooms;
+
+public sealed class RoomStore(ScattegoriesDbContext database)
+{
+    public async Task AddRoomAsync(Room room, CancellationToken cancellationToken = default)
+    {
+        var entry = database.Rooms.Add(room);
+        entry.Property<long>(RoomMapping.Version).CurrentValue = 1;
+
+        for (var position = 0; position < room.Members.Count; position++)
+        {
+            database.Entry(room.Members[position]).Property<int>(RoomMemberMapping.Position).CurrentValue = position;
+        }
+
+        for (var position = 0; position < room.Columns.Count; position++)
+        {
+            database.Entry(room.Columns[position]).Property<int>(RoomMapping.ColumnPosition).CurrentValue = position;
+        }
+
+        await database.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task<(Room Room, long Version)?> LoadRoomAsync(
+        Guid roomId,
+        CancellationToken cancellationToken = default)
+    {
+        var saved = await database.Rooms.AsNoTracking()
+            .Where(room => room.Id == roomId)
+            .Include(room => room.Members.OrderBy(member => EF.Property<int>(member, RoomMemberMapping.Position)))
+            .Include(room => room.Configuration)
+            .ThenInclude(configuration => configuration.Columns
+                .OrderBy(column => EF.Property<int>(column, RoomMapping.ColumnPosition)))
+            .AsSingleQuery()
+            .Select(room => new { Room = room, Version = EF.Property<long>(room, RoomMapping.Version) })
+            .SingleOrDefaultAsync(cancellationToken);
+
+        return saved is null ? null : (saved.Room, saved.Version);
+    }
+}
