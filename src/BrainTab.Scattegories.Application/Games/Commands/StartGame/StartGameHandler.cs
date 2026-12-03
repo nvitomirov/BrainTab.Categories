@@ -7,7 +7,7 @@ namespace BrainTab.Scattegories.Application.Games.Commands.StartGame;
 public sealed class StartGameHandler
 {
     public async Task<StartGameResult> HandleAsync(
-        IStartGameStore store,
+        IGameStore store,
         Guid roomId,
         Guid requestingMemberId,
         DateTimeOffset startedAt,
@@ -19,7 +19,7 @@ public sealed class StartGameHandler
             ?? throw new KeyNotFoundException($"Room '{roomId}' was not found.");
 
         var result = Handle(room, requestingMemberId, startedAt);
-        await store.SaveStartedGameAsync(room, result.FirstRound, version, cancellationToken);
+        await store.SaveStartedGameAsync(room, result, version, cancellationToken);
 
         return result;
     }

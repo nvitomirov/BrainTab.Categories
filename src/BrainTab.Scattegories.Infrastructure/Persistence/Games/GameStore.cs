@@ -1,14 +1,17 @@
+using System.Text.Json;
 using BrainTab.Scattegories.Application.Abstractions;
 using BrainTab.Scattegories.Application.Exceptions;
+using BrainTab.Scattegories.Application.Games.Commands.StartGame;
 using BrainTab.Scattegories.Domain.Rooms;
-using BrainTab.Scattegories.Domain.Rounds;
+using BrainTab.Scattegories.Domain.Rooms.Events;
 using BrainTab.Scattegories.Infrastructure.Persistence.Configurations;
+using BrainTab.Scattegories.Infrastructure.Persistence.Outbox;
 using BrainTab.Scattegories.Infrastructure.Persistence.Rooms;
 using Microsoft.EntityFrameworkCore;
 
 namespace BrainTab.Scattegories.Infrastructure.Persistence.Games;
 
-public sealed class StartGameStore(ScattegoriesDbContext database) : IStartGameStore
+public sealed class GameStore(ScattegoriesDbContext database) : IGameStore
 {
     private readonly RoomStore _roomStore = new(database);
 
@@ -19,13 +22,14 @@ public sealed class StartGameStore(ScattegoriesDbContext database) : IStartGameS
 
     public async Task SaveStartedGameAsync(
         Room room,
-        Round firstRound,
+        StartGameResult startedGame,
         long expectedVersion,
         CancellationToken cancellationToken = default)
     {
-        if (room.Status != RoomStatus.InGame || room.Id != firstRound.RoomId)
+        var firstRound = startedGame.FirstRound;
+        if (room.Status != RoomStatus.InGame || room.Id != firstRound.RoomId || room.Id != startedGame.Event.RoomId)
         {
-            throw new InvalidOperationException("The first round must belong to the room that started.");
+            throw new InvalidOperationException("The first round and event must belong to the room that started.");
         }
 
         await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
@@ -46,17 +50,28 @@ public sealed class StartGameStore(ScattegoriesDbContext database) : IStartGameS
             throw new GameStartConflictException(room.Id);
         }
 
-        var entry = database.Rounds.Add(firstRound);
-        entry.Property<int>(RoundMapping.Number).CurrentValue = 1;
+        var message = new OutboxMessage
+        {
+            Id = Guid.NewGuid(),
+            EventType = nameof(GameStarted),
+            Payload = JsonSerializer.Serialize(
+                new { startedGame.Event.RoomId, RoundId = firstRound.Id },
+                JsonSerializerOptions.Web),
+            OccurredAt = firstRound.StartedAt.ToUniversalTime()
+        };
 
         try
         {
+            var roundEntry = database.Rounds.Add(firstRound);
+            roundEntry.Property<int>(RoundMapping.Number).CurrentValue = 1;
+            database.OutboxMessages.Add(message);
             await database.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
         }
         finally
         {
-            entry.State = EntityState.Detached;
+            database.Entry(firstRound).State = EntityState.Detached;
+            database.Entry(message).State = EntityState.Detached;
         }
     }
 }

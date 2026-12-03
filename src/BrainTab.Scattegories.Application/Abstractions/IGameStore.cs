@@ -1,15 +1,15 @@
+using BrainTab.Scattegories.Application.Games.Commands.StartGame;
 using BrainTab.Scattegories.Domain.Rooms;
-using BrainTab.Scattegories.Domain.Rounds;
 
 namespace BrainTab.Scattegories.Application.Abstractions;
 
-public interface IStartGameStore
+public interface IGameStore
 {
     Task<(Room Room, long Version)?> LoadRoomAsync(Guid roomId, CancellationToken cancellationToken = default);
 
     Task SaveStartedGameAsync(
         Room room,
-        Round firstRound,
+        StartGameResult startedGame,
         long expectedVersion,
         CancellationToken cancellationToken = default);
 }

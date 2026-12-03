@@ -1,12 +1,13 @@
 using BrainTab.Scattegories.Application.Exceptions;
 using BrainTab.Scattegories.Application.Games.Commands.StartGame;
 using BrainTab.Scattegories.Domain.Rooms;
-using BrainTab.Scattegories.Domain.Rounds;
+using BrainTab.Scattegories.Domain.Rooms.Events;
 using BrainTab.Scattegories.Infrastructure.Persistence;
 using BrainTab.Scattegories.Infrastructure.Persistence.Games;
 using BrainTab.Scattegories.Infrastructure.Persistence.Rooms;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using NUnit.Framework;
 using Testcontainers.PostgreSql;
 
@@ -42,7 +43,7 @@ public class StartGamePersistenceTests
     }
 
     [Test]
-    public async Task HandleAsync_PersistsTheStartedRoomAndItsFirstRound()
+    public async Task HandleAsync_PersistsTheStartedRoomItsFirstRoundAndTheOutboxMessage()
     {
         var room = await SaveLobbyAsync();
 
@@ -66,6 +67,15 @@ public class StartGamePersistenceTests
         firstRound.StartedAt.Should().Be(StartedAt);
         firstRound.EndsAt.Should().Be(new DateTimeOffset(2026, 12, 3, 12, 2, 0, TimeSpan.Zero));
         result.Event.RoomId.Should().Be(room.Id);
+
+        var messages = await ReadOutboxMessagesAsync(verificationDb, room.Id);
+        var message = messages.Should().ContainSingle().Which;
+        message.Id.Should().NotBeEmpty();
+        message.EventType.Should().Be(nameof(GameStarted));
+        message.RoomId.Should().Be(room.Id);
+        message.RoundId.Should().Be(firstRound.Id);
+        message.OccurredAt.Should().Be(StartedAt);
+        message.ProcessedAt.Should().BeNull();
     }
 
     [Test]
@@ -114,25 +124,57 @@ public class StartGamePersistenceTests
         saved.Value.Version.Should().Be(1);
         var rounds = await ReadRoundsAsync(verificationDb, room.Id);
         rounds.Should().ContainSingle().Which.Id.Should().Be(existingRoundId);
+        (await ReadOutboxMessagesAsync(verificationDb, room.Id)).Should().BeEmpty();
     }
 
     [Test]
-    public async Task StartFromTwoLoadedVersions_PersistsExactlyOneRound()
+    public async Task HandleAsync_RollsBackRoomAndRoundWhenTheOutboxInsertFails()
+    {
+        var room = await SaveLobbyAsync();
+        await using var db = new ScattegoriesDbContext(_options);
+        await db.Database.ExecuteSqlRawAsync("""
+            ALTER TABLE outbox_messages
+            ADD CONSTRAINT reject_game_started_for_test CHECK (event_type <> 'GameStarted') NOT VALID
+            """);
+
+        try
+        {
+            Func<Task> start = () => StartAsync(room);
+            var failure = await start.Should().ThrowAsync<DbUpdateException>();
+            var databaseError = failure.Which.InnerException.Should().BeOfType<PostgresException>().Which;
+            databaseError.SqlState.Should().Be(PostgresErrorCodes.CheckViolation);
+            databaseError.ConstraintName.Should().Be("reject_game_started_for_test");
+        }
+        finally
+        {
+            await db.Database.ExecuteSqlRawAsync(
+                "ALTER TABLE outbox_messages DROP CONSTRAINT reject_game_started_for_test");
+        }
+
+        var saved = await new RoomStore(db).LoadRoomAsync(room.Id);
+        saved!.Value.Room.Status.Should().Be(RoomStatus.Lobby);
+        saved.Value.Version.Should().Be(1);
+        (await ReadRoundsAsync(db, room.Id)).Should().BeEmpty();
+        (await ReadOutboxMessagesAsync(db, room.Id)).Should().BeEmpty();
+    }
+
+    [Test]
+    public async Task StartFromTwoLoadedVersions_PersistsExactlyOneRoundAndOneOutboxMessage()
     {
         var room = await SaveLobbyAsync();
         await using var firstDb = new ScattegoriesDbContext(_options);
         await using var secondDb = new ScattegoriesDbContext(_options);
-        var firstStore = new StartGameStore(firstDb);
-        var secondStore = new StartGameStore(secondDb);
+        var firstStore = new GameStore(firstDb);
+        var secondStore = new GameStore(secondDb);
         var first = (await firstStore.LoadRoomAsync(room.Id))!.Value;
         var second = (await secondStore.LoadRoomAsync(room.Id))!.Value;
         var handler = new StartGameHandler();
-        var firstRound = handler.Handle(first.Room, room.HostMemberId, StartedAt).FirstRound;
-        var secondRound = handler.Handle(second.Room, room.HostMemberId, StartedAt).FirstRound;
+        var firstStart = handler.Handle(first.Room, room.HostMemberId, StartedAt);
+        var secondStart = handler.Handle(second.Room, room.HostMemberId, StartedAt);
 
         var outcomes = await Task.WhenAll(
-            TrySaveAsync(firstStore, first.Room, firstRound, first.Version),
-            TrySaveAsync(secondStore, second.Room, secondRound, second.Version));
+            TrySaveAsync(firstStore, first.Room, firstStart, first.Version),
+            TrySaveAsync(secondStore, second.Room, secondStart, second.Version));
 
         outcomes.Should().ContainSingle(outcome => outcome);
         await using var verificationDb = new ScattegoriesDbContext(_options);
@@ -140,7 +182,9 @@ public class StartGamePersistenceTests
         saved!.Value.Room.Status.Should().Be(RoomStatus.InGame);
         saved.Value.Version.Should().Be(2);
         var rounds = await ReadRoundsAsync(verificationDb, room.Id);
-        rounds.Should().ContainSingle();
+        var round = rounds.Should().ContainSingle().Which;
+        var messages = await ReadOutboxMessagesAsync(verificationDb, room.Id);
+        messages.Should().ContainSingle().Which.RoundId.Should().Be(round.Id);
     }
 
     private async Task<Room> SaveLobbyAsync()
@@ -159,18 +203,18 @@ public class StartGamePersistenceTests
     private async Task<StartGameResult> StartAsync(Room room)
     {
         await using var db = new ScattegoriesDbContext(_options);
-        return await new StartGameHandler().HandleAsync(new StartGameStore(db), room.Id, room.HostMemberId, StartedAt);
+        return await new StartGameHandler().HandleAsync(new GameStore(db), room.Id, room.HostMemberId, StartedAt);
     }
 
     private static async Task<bool> TrySaveAsync(
-        StartGameStore store,
+        GameStore store,
         Room room,
-        Round round,
+        StartGameResult startedGame,
         long version)
     {
         try
         {
-            await store.SaveStartedGameAsync(room, round, version);
+            await store.SaveStartedGameAsync(room, startedGame, version);
             return true;
         }
         catch (GameStartConflictException)
@@ -186,5 +230,18 @@ public class StartGamePersistenceTests
             WHERE room_id = {roomId}
             """).ToListAsync();
 
+    private static Task<List<SavedOutboxMessage>> ReadOutboxMessagesAsync(ScattegoriesDbContext db, Guid roomId)
+        => db.Database.SqlQuery<SavedOutboxMessage>($"""
+            SELECT id AS "Id", event_type AS "EventType",
+                   (payload ->> 'roomId')::uuid AS "RoomId",
+                   (payload ->> 'roundId')::uuid AS "RoundId",
+                   occurred_at AS "OccurredAt", processed_at AS "ProcessedAt"
+            FROM outbox_messages
+            WHERE payload ->> 'roomId' = {roomId.ToString("D")}
+            """).ToListAsync();
+
     private sealed record SavedRound(Guid Id, int Number, DateTimeOffset StartedAt, DateTimeOffset EndsAt);
+
+    private sealed record SavedOutboxMessage(
+        Guid Id, string EventType, Guid RoomId, Guid RoundId, DateTimeOffset OccurredAt, DateTimeOffset? ProcessedAt);
 }

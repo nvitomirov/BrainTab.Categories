@@ -1,0 +1,18 @@
+using BrainTab.Scattegories.Infrastructure.Persistence.Outbox;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+
+namespace BrainTab.Scattegories.Infrastructure.Persistence.Configurations;
+
+internal sealed class OutboxMessageMapping : IEntityTypeConfiguration<OutboxMessage>
+{
+    public void Configure(EntityTypeBuilder<OutboxMessage> entity)
+    {
+        entity.ToTable("outbox_messages");
+        entity.Property(message => message.Id).HasColumnName("id").ValueGeneratedNever();
+        entity.Property(message => message.EventType).HasColumnName("event_type");
+        entity.Property(message => message.Payload).HasColumnName("payload").HasColumnType("jsonb");
+        entity.Property(message => message.OccurredAt).HasColumnName("occurred_at");
+        entity.Property(message => message.ProcessedAt).HasColumnName("processed_at");
+    }
+}

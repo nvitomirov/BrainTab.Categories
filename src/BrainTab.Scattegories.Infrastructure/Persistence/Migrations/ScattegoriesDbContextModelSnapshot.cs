@@ -17,44 +17,44 @@ namespace BrainTab.Scattegories.Infrastructure.Persistence.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.0")
+                .HasAnnotation("ProductVersion", "10.0.14")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
-            modelBuilder.Entity("BrainTab.Scattegories.Infrastructure.Persistence.Entities.RoomColumnRecord", b =>
+            modelBuilder.Entity("BrainTab.Scattegories.Domain.Rooms.Room", b =>
                 {
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
-                    b.Property<string>("Key")
+                    b.Property<string>("Code")
                         .IsRequired()
                         .HasColumnType("text")
-                        .HasColumnName("column_key");
+                        .HasColumnName("code");
 
-                    b.Property<string>("Label")
-                        .IsRequired()
-                        .HasColumnType("text")
-                        .HasColumnName("label");
-
-                    b.Property<int>("Position")
-                        .HasColumnType("integer")
-                        .HasColumnName("position");
-
-                    b.Property<Guid>("RoomId")
+                    b.Property<Guid>("HostMemberId")
                         .HasColumnType("uuid")
-                        .HasColumnName("room_id");
+                        .HasColumnName("host_member_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("status");
+
+                    b.Property<long>("Version")
+                        .HasColumnType("bigint")
+                        .HasColumnName("version");
 
                     b.HasKey("Id");
 
-                    b.HasIndex("RoomId", "Position")
+                    b.HasIndex("Code")
                         .IsUnique();
 
-                    b.ToTable("room_columns", (string)null);
+                    b.ToTable("rooms", (string)null);
                 });
 
-            modelBuilder.Entity("BrainTab.Scattegories.Infrastructure.Persistence.Entities.RoomMemberRecord", b =>
+            modelBuilder.Entity("BrainTab.Scattegories.Domain.Rooms.RoomMember", b =>
                 {
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid")
@@ -80,47 +80,7 @@ namespace BrainTab.Scattegories.Infrastructure.Persistence.Migrations
                     b.ToTable("room_members", (string)null);
                 });
 
-            modelBuilder.Entity("BrainTab.Scattegories.Infrastructure.Persistence.Entities.RoomRecord", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .HasColumnType("uuid")
-                        .HasColumnName("id");
-
-                    b.Property<string>("Code")
-                        .IsRequired()
-                        .HasColumnType("text")
-                        .HasColumnName("code");
-
-                    b.Property<Guid>("HostMemberId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("host_member_id");
-
-                    b.Property<int>("PlayerCapacity")
-                        .HasColumnType("integer")
-                        .HasColumnName("player_capacity");
-
-                    b.Property<long>("RoundDuration")
-                        .HasColumnType("bigint")
-                        .HasColumnName("round_duration_ticks");
-
-                    b.Property<string>("Status")
-                        .IsRequired()
-                        .HasColumnType("text")
-                        .HasColumnName("status");
-
-                    b.Property<long>("Version")
-                        .HasColumnType("bigint")
-                        .HasColumnName("version");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("Code")
-                        .IsUnique();
-
-                    b.ToTable("rooms", (string)null);
-                });
-
-            modelBuilder.Entity("BrainTab.Scattegories.Infrastructure.Persistence.Entities.RoundRecord", b =>
+            modelBuilder.Entity("BrainTab.Scattegories.Domain.Rounds.Round", b =>
                 {
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid")
@@ -150,37 +110,121 @@ namespace BrainTab.Scattegories.Infrastructure.Persistence.Migrations
                     b.ToTable("rounds", (string)null);
                 });
 
-            modelBuilder.Entity("BrainTab.Scattegories.Infrastructure.Persistence.Entities.RoomColumnRecord", b =>
+            modelBuilder.Entity("BrainTab.Scattegories.Infrastructure.Persistence.Outbox.OutboxMessage", b =>
                 {
-                    b.HasOne("BrainTab.Scattegories.Infrastructure.Persistence.Entities.RoomRecord", null)
-                        .WithMany("Columns")
-                        .HasForeignKey("RoomId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("EventType")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("event_type");
+
+                    b.Property<DateTimeOffset>("OccurredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("occurred_at");
+
+                    b.Property<string>("Payload")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("payload");
+
+                    b.Property<DateTimeOffset?>("ProcessedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("processed_at");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("outbox_messages", (string)null);
+                });
+
+            modelBuilder.Entity("BrainTab.Scattegories.Domain.Rooms.Room", b =>
+                {
+                    b.OwnsOne("BrainTab.Scattegories.Domain.Rooms.RoomConfiguration", "Configuration", b1 =>
+                        {
+                            b1.Property<Guid>("RoomId")
+                                .HasColumnType("uuid")
+                                .HasColumnName("id");
+
+                            b1.Property<int>("PlayerCapacity")
+                                .HasColumnType("integer")
+                                .HasColumnName("player_capacity");
+
+                            b1.Property<long>("RoundDuration")
+                                .HasColumnType("bigint")
+                                .HasColumnName("round_duration_ticks");
+
+                            b1.HasKey("RoomId");
+
+                            b1.ToTable("rooms");
+
+                            b1.WithOwner()
+                                .HasForeignKey("RoomId");
+
+                            b1.OwnsMany("BrainTab.Scattegories.Domain.Rooms.RoomColumn", "Columns", b2 =>
+                                {
+                                    b2.Property<Guid>("Id")
+                                        .ValueGeneratedOnAdd()
+                                        .HasColumnType("uuid")
+                                        .HasColumnName("id");
+
+                                    b2.Property<string>("Key")
+                                        .IsRequired()
+                                        .HasColumnType("text")
+                                        .HasColumnName("column_key");
+
+                                    b2.Property<string>("Label")
+                                        .IsRequired()
+                                        .HasColumnType("text")
+                                        .HasColumnName("label");
+
+                                    b2.Property<int>("Position")
+                                        .HasColumnType("integer")
+                                        .HasColumnName("position");
+
+                                    b2.Property<Guid>("RoomId")
+                                        .HasColumnType("uuid")
+                                        .HasColumnName("room_id");
+
+                                    b2.HasKey("Id");
+
+                                    b2.HasIndex("RoomId", "Position")
+                                        .IsUnique();
+
+                                    b2.ToTable("room_columns", (string)null);
+
+                                    b2.WithOwner()
+                                        .HasForeignKey("RoomId");
+                                });
+
+                            b1.Navigation("Columns");
+                        });
+
+                    b.Navigation("Configuration")
                         .IsRequired();
                 });
 
-            modelBuilder.Entity("BrainTab.Scattegories.Infrastructure.Persistence.Entities.RoomMemberRecord", b =>
+            modelBuilder.Entity("BrainTab.Scattegories.Domain.Rooms.RoomMember", b =>
                 {
-                    b.HasOne("BrainTab.Scattegories.Infrastructure.Persistence.Entities.RoomRecord", null)
+                    b.HasOne("BrainTab.Scattegories.Domain.Rooms.Room", null)
                         .WithMany("Members")
                         .HasForeignKey("RoomId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 
-            modelBuilder.Entity("BrainTab.Scattegories.Infrastructure.Persistence.Entities.RoundRecord", b =>
+            modelBuilder.Entity("BrainTab.Scattegories.Domain.Rounds.Round", b =>
                 {
-                    b.HasOne("BrainTab.Scattegories.Infrastructure.Persistence.Entities.RoomRecord", null)
+                    b.HasOne("BrainTab.Scattegories.Domain.Rooms.Room", null)
                         .WithMany()
                         .HasForeignKey("RoomId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 
-            modelBuilder.Entity("BrainTab.Scattegories.Infrastructure.Persistence.Entities.RoomRecord", b =>
+            modelBuilder.Entity("BrainTab.Scattegories.Domain.Rooms.Room", b =>
                 {
-                    b.Navigation("Columns");
-
                     b.Navigation("Members");
                 });
 #pragma warning restore 612, 618
