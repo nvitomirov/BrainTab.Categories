@@ -1,8 +1,12 @@
 # Mock web API
 
-This ASP.NET Core API provides fixed responses for the game flow described in the [MVP design](../../docs/superpowers/specs/2026-11-22-interesting-geography-quiz-design.md). It is intended for frontend development and contract exploration.
+This ASP.NET Core API is a mock backend for a multiplayer geography quiz. It gives the frontend predictable responses for profiles, rooms, answer entry, review, and results while the game service is being built.
 
 Run it with `dotnet run --project src/BrainTab.Scattegories.Api`. All JSON responses have an `X-Mock-Api: true` header and disable caching. The example room code is `GEOG42`, the round ID is `round-001`, and the sample players are Ana, Marko, and Iva.
+
+## OpenAPI and Swagger
+
+The HTTP contract is available as an OpenAPI 3 document at `/swagger/v1/swagger.json`. Open `/swagger` for the Swagger UI, where the routes and request bodies can be inspected and tried. The SignalR hub is listed below but is not part of the OpenAPI HTTP document.
 
 Set `X-Mock-Player: marko` or `X-Mock-Player: iva` to select another player's perspective. Omitting the header selects host Ana. Use `?phase=lobby`, `?phase=entry`, `?phase=review`, or `?phase=results` on room snapshot and resync requests. The default is `lobby`. These controls make every phase independently accessible without a running game.
 

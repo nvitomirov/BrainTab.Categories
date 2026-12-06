@@ -1,7 +1,15 @@
 using BrainTab.Scattegories.Api;
+using Microsoft.OpenApi;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddSignalR();
+builder.Services.AddEndpointsApiExplorer();
+builder.Services.AddSwaggerGen(options => options.SwaggerDoc("v1", new OpenApiInfo
+{
+    Title = "Scattegories Mock API",
+    Version = "v1",
+    Description = "Mock endpoints for the multiplayer geography quiz. Responses are sample data and are not persisted."
+}));
 
 var app = builder.Build();
 app.Use(async (context, next) =>
@@ -10,8 +18,10 @@ app.Use(async (context, next) =>
     context.Response.Headers["X-Mock-Api"] = "true";
     await next();
 });
+app.UseSwagger();
+app.UseSwaggerUI();
 
-var api = app.MapGroup("/api");
+var api = app.MapGroup("/api").WithTags("Mock game API");
 api.MapGet("/health", () => Results.Ok(new { status = "ok", mock = true }));
 
 api.MapGet("/profile", (HttpContext context) => Results.Ok(MockResponses.Profile(context)));

@@ -76,4 +76,26 @@ public sealed class ApiRoutesTests
 
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
     }
+
+    [Test]
+    public async Task SwaggerPublishesOpenApiDocumentAndUi()
+    {
+        using var app = new WebApplicationFactory<Program>();
+        using var client = app.CreateClient();
+
+        using var documentResponse = await client.GetAsync("/swagger/v1/swagger.json");
+        using var document = JsonDocument.Parse(await documentResponse.Content.ReadAsStringAsync());
+        using var uiResponse = await client.GetAsync("/swagger/index.html");
+        var ui = await uiResponse.Content.ReadAsStringAsync();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(documentResponse.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+            Assert.That(document.RootElement.GetProperty("openapi").GetString(), Does.StartWith("3."));
+            Assert.That(document.RootElement.GetProperty("paths").GetProperty("/api/rooms").TryGetProperty("post", out _), Is.True);
+            Assert.That(document.RootElement.GetProperty("paths").GetProperty("/api/rooms/{code}/rounds/{roundId}/answers/{columnId}").TryGetProperty("put", out _), Is.True);
+            Assert.That(uiResponse.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+            Assert.That(ui, Does.Contain("Swagger UI"));
+        });
+    }
 }
