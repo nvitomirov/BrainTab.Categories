@@ -106,6 +106,9 @@ public sealed class ApiRoutesTests
                     $"{operation.Method.ToUpperInvariant()} {operation.Path} summary");
                 Assert.That(operation.Value.GetProperty("description").GetString(), Is.Not.Empty,
                     $"{operation.Method.ToUpperInvariant()} {operation.Path} description");
+                Assert.That(operation.Value.GetProperty("description").GetString(),
+                    Does.Not.Match("(?i)\\b(mock|sample|fixture)\\b"),
+                    $"{operation.Method.ToUpperInvariant()} {operation.Path} description should describe the API contract");
             }
             Assert.That(uiResponse.StatusCode, Is.EqualTo(HttpStatusCode.OK));
             Assert.That(ui, Does.Contain("Swagger UI"));

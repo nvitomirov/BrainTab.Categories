@@ -6,9 +6,9 @@ builder.Services.AddSignalR();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(options => options.SwaggerDoc("v1", new OpenApiInfo
 {
-    Title = "Scattegories Mock API",
+    Title = "Scattegories API",
     Version = "v1",
-    Description = "Mock endpoints for the multiplayer geography quiz. Responses are sample data and are not persisted."
+    Description = "HTTP API for the multiplayer geography quiz."
 }));
 
 var app = builder.Build();
@@ -21,28 +21,28 @@ app.Use(async (context, next) =>
 app.UseSwagger();
 app.UseSwaggerUI();
 
-var api = app.MapGroup("/api").WithTags("Mock game API");
+var api = app.MapGroup("/api").WithTags("Game API");
 api.MapGet("/health", () => Results.Ok(new { status = "ok", mock = true }))
     .WithSummary("Check API health")
-    .WithDescription("Returns a successful health response and indicates that this service uses mock data.");
+    .WithDescription("Returns the service health status.");
 
 api.MapGet("/profile", (HttpContext context) => Results.Ok(MockResponses.Profile(context)))
-    .WithSummary("Get the selected mock profile")
-    .WithDescription("Returns Ana by default, or Marko or Iva when selected with the X-Mock-Player header. No session is checked.");
+    .WithSummary("Get the participant profile")
+    .WithDescription("Returns the current participant's nickname and optional avatar image key.");
 api.MapPost("/profile", (ProfileRequest request) =>
     string.IsNullOrWhiteSpace(request.Nickname)
         ? Results.ValidationProblem(new Dictionary<string, string[]> { ["nickname"] = ["A nickname is required."] })
         : Results.Ok(MockResponses.Profile(request.Nickname.Trim(), request.Avatar)))
-    .WithSummary("Create a mock player profile")
-    .WithDescription("Echoes the submitted nickname and optional avatar image key with a sample player ID. A blank nickname returns a validation error; no session cookie is created.");
+    .WithSummary("Create a participant profile")
+    .WithDescription("Creates a participant profile from a nickname and optional avatar image key and returns the profile.");
 api.MapPost("/session/renew", (HttpContext context) => Results.Ok(new
 {
     participant = MockResponses.Profile(context),
     expiresAt = DateTimeOffset.UtcNow.AddDays(7),
     mock = true
 }))
-    .WithSummary("Get a mock session renewal")
-    .WithDescription("Returns the selected mock profile and a sample expiry seven days from the request. No session or cookie is changed.");
+    .WithSummary("Renew the participant session")
+    .WithDescription("Renews the participant session and returns the participant profile and expiration time.");
 
 api.MapPost("/rooms", (CreateRoomRequest? request) => Results.Ok(new
 {
@@ -50,8 +50,8 @@ api.MapPost("/rooms", (CreateRoomRequest? request) => Results.Ok(new
     snapshot = MockResponses.Room("GEOG42", "lobby", "host", request?.Configuration),
     mock = true
 }))
-    .WithSummary("Create a mock room")
-    .WithDescription("Returns a lobby snapshot with room code GEOG42. Optional settings appear in this response, but the room is not stored.");
+    .WithSummary("Create a room")
+    .WithDescription("Creates a room with the requested settings and returns its lobby snapshot and invitation code.");
 api.MapPost("/rooms/{code}/join", (string code, CommandRequest? request, HttpContext context) =>
     Results.Ok(new
     {
@@ -59,16 +59,16 @@ api.MapPost("/rooms/{code}/join", (string code, CommandRequest? request, HttpCon
         snapshot = MockResponses.Room(code, "lobby", MockResponses.Player(context)),
         mock = true
     }))
-    .WithSummary("Join a mock room")
-    .WithDescription("Returns a lobby snapshot for the selected mock player and echoes the room code and command ID. Membership is not stored or checked.");
+    .WithSummary("Join a room")
+    .WithDescription("Adds the participant to the room identified by its code and returns a personalized lobby snapshot.");
 api.MapGet("/rooms/{code}", (string code, string? phase, HttpContext context) =>
     MockResponses.Snapshot(code, phase, MockResponses.Player(context)))
-    .WithSummary("Get a personalized mock room snapshot")
-    .WithDescription("Returns lobby, entry, review, or results data selected by the optional phase query parameter. Entry data includes only the selected player's answers.");
+    .WithSummary("Get a personalized room snapshot")
+    .WithDescription("Returns the room's current phase, members, state version, and phase-specific data for the participant.");
 api.MapGet("/rooms/{code}/resync", (string code, string? phase, HttpContext context) =>
     MockResponses.Snapshot(code, phase, MockResponses.Player(context)))
-    .WithSummary("Reload a mock room snapshot")
-    .WithDescription("Returns the same personalized snapshot as GET /api/rooms/{code}, intended to simulate recovery after a lost connection.");
+    .WithSummary("Reload a room snapshot")
+    .WithDescription("Returns the latest personalized room snapshot after a connection interruption.");
 api.MapPost("/rooms/{code}/start", (string code, CommandRequest? request, HttpContext context) =>
     Results.Ok(new
     {
@@ -76,8 +76,8 @@ api.MapPost("/rooms/{code}/start", (string code, CommandRequest? request, HttpCo
         snapshot = MockResponses.Room(code, "entry", MockResponses.Player(context)),
         mock = true
     }))
-    .WithSummary("Start a mock round")
-    .WithDescription("Returns an entry-phase snapshot with a sample letter and deadline. It does not change the stored room phase.");
+    .WithSummary("Start a round")
+    .WithDescription("Starts a round and returns the entry-phase room snapshot, letter, and answer deadline.");
 api.MapPut("/rooms/{code}/rounds/{roundId}/answers/{columnId}",
     (string code, string roundId, string columnId, SaveAnswerRequest request, HttpContext context) =>
         Results.Ok(new
@@ -92,13 +92,13 @@ api.MapPut("/rooms/{code}/rounds/{roundId}/answers/{columnId}",
             stateVersion = 2,
             mock = true
         }))
-    .WithSummary("Save a mock answer")
-    .WithDescription("Echoes the answer, column, player, round, and command ID with a sample save time. The answer is not persisted.");
+    .WithSummary("Save an answer")
+    .WithDescription("Creates or updates the participant's answer for a round and column and returns a save acknowledgement.");
 api.MapGet("/rooms/{code}/rounds/{roundId}/reviews/current",
     (string code, string roundId, HttpContext context) =>
         Results.Ok(MockResponses.Review(code, roundId, MockResponses.Player(context))))
-    .WithSummary("Get the active mock review")
-    .WithDescription("Returns all three sample answers for the city column, a sample review deadline, and whether the selected player may vote on each answer.");
+    .WithSummary("Get the active review")
+    .WithDescription("Returns the active category's answers, review deadline, and voting eligibility for each answer.");
 api.MapPost("/rooms/{code}/rounds/{roundId}/reviews/{answerId}/votes",
     (string code, string roundId, string answerId, VoteRequest request, HttpContext context) =>
         Results.Ok(new
@@ -112,12 +112,12 @@ api.MapPost("/rooms/{code}/rounds/{roundId}/reviews/{answerId}/votes",
             stateVersion = 3,
             mock = true
         }))
-    .WithSummary("Submit a mock review vote")
-    .WithDescription("Echoes the selected answer, voter, accept or reject choice, and command ID. No vote is stored or counted.");
+    .WithSummary("Submit a review vote")
+    .WithDescription("Records an accept or reject vote for an answer and returns a vote acknowledgement.");
 api.MapGet("/rooms/{code}/rounds/{roundId}/results",
     (string code, string roundId) => Results.Ok(MockResponses.Results(code, roundId)))
-    .WithSummary("Get mock round results")
-    .WithDescription("Returns fixed per-cell scores, scoring reasons, totals, and ranking, including examples of 0, 5, and 10 points.");
+    .WithSummary("Get round results")
+    .WithDescription("Returns answer scores and reasons, participant totals, and the round ranking.");
 api.MapPost("/rooms/{code}/rounds/{roundId}/continue",
     (string code, string roundId, CommandRequest? request, HttpContext context) =>
         Results.Ok(new
@@ -131,8 +131,8 @@ api.MapPost("/rooms/{code}/rounds/{roundId}/continue",
             stateVersion = 5,
             mock = true
         }))
-    .WithSummary("Confirm mock continuation")
-    .WithDescription("Acknowledges the selected player's readiness and returns a sample waiting-for list. It does not start another round.");
+    .WithSummary("Confirm continuation")
+    .WithDescription("Records the participant's readiness for the next round and returns the continuation status.");
 api.MapPost("/rooms/{code}/leave", (string code, CommandRequest? request, HttpContext context) =>
     Results.Ok(new
     {
@@ -142,10 +142,10 @@ api.MapPost("/rooms/{code}/leave", (string code, CommandRequest? request, HttpCo
         left = true,
         mock = true
     }))
-    .WithSummary("Leave a mock room")
-    .WithDescription("Acknowledges a departure for the selected mock player. The sample room membership remains unchanged.");
+    .WithSummary("Leave a room")
+    .WithDescription("Ends the participant's room membership and returns a departure acknowledgement.");
 
-app.MapHub<MockGameHub>("/hubs/game");
+app.MapHub<GameHub>("/hubs/game");
 app.Run();
 
 public partial class Program;

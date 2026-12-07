@@ -2,7 +2,7 @@ using Microsoft.AspNetCore.SignalR;
 
 namespace BrainTab.Scattegories.Api;
 
-public sealed class MockGameHub : Hub
+public sealed class GameHub : Hub
 {
     public async Task<object> Subscribe(string roomCode)
     {
