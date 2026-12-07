@@ -17,9 +17,9 @@ public static class MockResponses
 
     private static readonly object[] Members =
     [
-        new { playerId = "player-ana", nickname = "Ana", avatar = "🌍", isHost = true, isActive = true },
-        new { playerId = "player-marko", nickname = "Marko", avatar = "🗺️", isHost = false, isActive = true },
-        new { playerId = "player-iva", nickname = "Iva", avatar = "⛰️", isHost = false, isActive = true }
+        new { playerId = "player-ana", nickname = "Ana", avatar = "fox", isHost = true, isActive = true },
+        new { playerId = "player-marko", nickname = "Marko", avatar = "bear", isHost = false, isActive = true },
+        new { playerId = "player-iva", nickname = "Iva", avatar = "owl", isHost = false, isActive = true }
     ];
 
     public static string Player(HttpContext context) =>
@@ -41,9 +41,9 @@ public static class MockResponses
 
     private static object Profile(string player) => player switch
     {
-        "marko" => Profile("Marko", "🗺️", "player-marko"),
-        "iva" => Profile("Iva", "⛰️", "player-iva"),
-        _ => Profile("Ana", "🌍", "player-ana")
+        "marko" => Profile("Marko", "bear", "player-marko"),
+        "iva" => Profile("Iva", "owl", "player-iva"),
+        _ => Profile("Ana", "fox", "player-ana")
     };
 
     public static object Profile(string nickname, string? avatar) =>

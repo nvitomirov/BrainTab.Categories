@@ -17,7 +17,7 @@ public sealed class ApiRoutesTests
         {
             (HttpMethod.Get, "/api/health", null),
             (HttpMethod.Get, "/api/profile", null),
-            (HttpMethod.Post, "/api/profile", new { nickname = "Ana", avatar = "🌍" }),
+            (HttpMethod.Post, "/api/profile", new { nickname = "Ana", avatar = "fox" }),
             (HttpMethod.Post, "/api/session/renew", new { }),
             (HttpMethod.Post, "/api/rooms", new { commandId = "create-1" }),
             (HttpMethod.Post, "/api/rooms/GEOG42/join", new { }),
@@ -87,6 +87,11 @@ public sealed class ApiRoutesTests
         using var document = JsonDocument.Parse(await documentResponse.Content.ReadAsStringAsync());
         using var uiResponse = await client.GetAsync("/swagger/index.html");
         var ui = await uiResponse.Content.ReadAsStringAsync();
+        var operations = document.RootElement.GetProperty("paths").EnumerateObject()
+            .SelectMany(path => path.Value.EnumerateObject()
+                .Where(operation => operation.Name is "get" or "post" or "put" or "patch" or "delete")
+                .Select(operation => (Path: path.Name, Method: operation.Name, Value: operation.Value)))
+            .ToArray();
 
         Assert.Multiple(() =>
         {
@@ -94,8 +99,37 @@ public sealed class ApiRoutesTests
             Assert.That(document.RootElement.GetProperty("openapi").GetString(), Does.StartWith("3."));
             Assert.That(document.RootElement.GetProperty("paths").GetProperty("/api/rooms").TryGetProperty("post", out _), Is.True);
             Assert.That(document.RootElement.GetProperty("paths").GetProperty("/api/rooms/{code}/rounds/{roundId}/answers/{columnId}").TryGetProperty("put", out _), Is.True);
+            Assert.That(operations.Length, Is.EqualTo(15));
+            foreach (var operation in operations)
+            {
+                Assert.That(operation.Value.GetProperty("summary").GetString(), Is.Not.Empty,
+                    $"{operation.Method.ToUpperInvariant()} {operation.Path} summary");
+                Assert.That(operation.Value.GetProperty("description").GetString(), Is.Not.Empty,
+                    $"{operation.Method.ToUpperInvariant()} {operation.Path} description");
+            }
             Assert.That(uiResponse.StatusCode, Is.EqualTo(HttpStatusCode.OK));
             Assert.That(ui, Does.Contain("Swagger UI"));
+        });
+    }
+
+    [Test]
+    public async Task ProfilesAndMembersUseAvatarImageKeys()
+    {
+        using var app = new WebApplicationFactory<Program>();
+        using var client = app.CreateClient();
+
+        var profile = await client.GetFromJsonAsync<JsonElement>("/api/profile");
+        var room = await client.GetFromJsonAsync<JsonElement>("/api/rooms/GEOG42");
+        using var createdResponse = await client.PostAsJsonAsync("/api/profile", new { nickname = "Ana", avatar = "fox" });
+        var created = await createdResponse.Content.ReadFromJsonAsync<JsonElement>();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(profile.GetProperty("avatar").GetString(), Is.EqualTo("fox"));
+            Assert.That(created.GetProperty("avatar").GetString(), Is.EqualTo("fox"));
+            Assert.That(room.GetProperty("members").EnumerateArray()
+                .Select(member => member.GetProperty("avatar").GetString()),
+                Is.EqualTo(new[] { "fox", "bear", "owl" }));
         });
     }
 }
