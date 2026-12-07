@@ -2,7 +2,7 @@ using BrainTab.Scattegories.Domain.Participants;
 using FluentAssertions;
 using NUnit.Framework;
 
-namespace BrainTab.Scattegories.UnitTests.Participants;
+namespace BrainTab.Scattegories.Domain.UnitTests.Participants;
 
 public class ParticipantTests
 {

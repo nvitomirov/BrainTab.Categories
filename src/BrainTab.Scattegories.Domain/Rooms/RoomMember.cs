@@ -12,6 +12,6 @@ public sealed class RoomMember
         ParticipantId = participantId;
     }
 
-    public Guid Id { get; } = Guid.NewGuid();
+    public Guid Id { get; private set; } = Guid.NewGuid();
     public Guid ParticipantId { get; }
 }
