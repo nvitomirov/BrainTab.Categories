@@ -12,6 +12,8 @@ Set `X-Mock-Player: marko` or `X-Mock-Player: iva` to select another player's pe
 
 ## Routes
 
+The sample round uses one timeline per API process. Its entry period starts on the first request for round data. The first category's review deadline falls 15 seconds after entry closes. Choosing a phase previews that phase on the same timeline. Room reads, review reads, and resync preserve the original deadlines.
+
 | Method | Path | Description |
 |---|---|---|
 | GET | `/api/health` | Returns service health and the mock indicator. |

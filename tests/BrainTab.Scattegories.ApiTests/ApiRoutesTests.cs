@@ -9,6 +9,77 @@ namespace BrainTab.Scattegories.ApiTests;
 public sealed class ApiRoutesTests
 {
     [Test]
+    public async Task TwoPlayerLobbyContainsOnlyTwoMembersIncludingTheHost()
+    {
+        using var app = new WebApplicationFactory<Program>();
+        using var client = app.CreateClient();
+        using var response = await client.PostAsJsonAsync("/api/rooms", new { configuration = new { playerCapacity = 2 } });
+        var room = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("snapshot");
+
+        Assert.That(room.GetProperty("configuration").GetProperty("playerCapacity").GetInt32(), Is.EqualTo(2));
+        var members = room.GetProperty("members").EnumerateArray().ToArray();
+        Assert.That(members, Has.Length.EqualTo(2));
+        Assert.That(members.Any(member => member.GetProperty("isHost").GetBoolean()), Is.True);
+    }
+
+    [TestCase("host", "player-ana")]
+    [TestCase("marko", "player-marko")]
+    [TestCase("iva", "player-iva")]
+    public async Task ContinueExcludesTheReadyPlayer(string player, string playerId)
+    {
+        using var app = new WebApplicationFactory<Program>();
+        using var client = app.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Mock-Player", player);
+        using var response = await client.PostAsJsonAsync("/api/rooms/GEOG42/rounds/round-001/continue", new { });
+        var result = await response.Content.ReadFromJsonAsync<JsonElement>();
+
+        Assert.That(result.GetProperty("playerId").GetString(), Is.EqualTo(playerId));
+        Assert.That(result.GetProperty("ready").GetBoolean(), Is.True);
+        Assert.That(result.GetProperty("waitingFor").EnumerateArray().Select(id => id.GetString()),
+            Is.EqualTo(player == "iva" ? Array.Empty<string>() : ["player-iva"]));
+    }
+
+    [Test]
+    public async Task RoundDeadlinesAgreeAcrossEntryReviewAndResync()
+    {
+        using var app = new WebApplicationFactory<Program>();
+        using var client = app.CreateClient();
+        const string room = "/api/rooms/GEOG42";
+        var entry = (await client.GetFromJsonAsync<JsonElement>($"{room}?phase=entry")).GetProperty("round");
+        var review = (await client.GetFromJsonAsync<JsonElement>($"{room}?phase=review")).GetProperty("round");
+        var resync = (await client.GetFromJsonAsync<JsonElement>($"{room}/resync?phase=review")).GetProperty("round");
+        var current = await client.GetFromJsonAsync<JsonElement>($"{room}/rounds/round-001/reviews/current");
+        var startedAt = entry.GetProperty("startedAt").GetDateTimeOffset();
+        var endsAt = entry.GetProperty("endsAt").GetDateTimeOffset();
+        Assert.That(endsAt - startedAt, Is.EqualTo(TimeSpan.FromSeconds(90)));
+        foreach (var snapshot in new[] { review, resync })
+        {
+            Assert.That(snapshot.GetProperty("startedAt").GetDateTimeOffset(), Is.EqualTo(startedAt));
+            Assert.That(snapshot.GetProperty("endsAt").GetDateTimeOffset(), Is.EqualTo(endsAt));
+            Assert.That(snapshot.GetProperty("reviewEndsAt").GetDateTimeOffset(), Is.EqualTo(endsAt.AddSeconds(15)));
+            Assert.That(snapshot.GetProperty("review").GetProperty("endsAt").GetDateTimeOffset(), Is.EqualTo(endsAt.AddSeconds(15)));
+        }
+        Assert.That(current.GetProperty("endsAt").GetDateTimeOffset(), Is.EqualTo(endsAt.AddSeconds(15)));
+    }
+
+    [TestCase("/api/rooms/{code}")]
+    [TestCase("/api/rooms/{code}/resync")]
+    public async Task OpenApiDescribesTheRoomSnapshot(string path)
+    {
+        using var app = new WebApplicationFactory<Program>();
+        using var client = app.CreateClient();
+        var document = await client.GetFromJsonAsync<JsonElement>("/swagger/v1/swagger.json");
+        var response = document.GetProperty("paths").GetProperty(path).GetProperty("get")
+            .GetProperty("responses").GetProperty("200");
+        var schema = response.GetProperty("content").GetProperty("application/json").GetProperty("schema");
+        Assert.That(schema.GetProperty("$ref").GetString(), Is.EqualTo("#/components/schemas/RoomSnapshot"));
+        var properties = document.GetProperty("components").GetProperty("schemas")
+            .GetProperty("RoomSnapshot").GetProperty("properties");
+        Assert.That(properties.TryGetProperty("members", out _), Is.True);
+        Assert.That(properties.TryGetProperty("round", out _), Is.True);
+    }
+
+    [Test]
     public async Task EveryDocumentedHttpRouteReturnsMockJson()
     {
         using var app = new WebApplicationFactory<Program>();

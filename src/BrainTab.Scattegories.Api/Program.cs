@@ -63,10 +63,14 @@ api.MapPost("/rooms/{code}/join", (string code, CommandRequest? request, HttpCon
     .WithDescription("Adds the participant to the room identified by its code and returns a personalized lobby snapshot.");
 api.MapGet("/rooms/{code}", (string code, string? phase, HttpContext context) =>
     MockResponses.Snapshot(code, phase, MockResponses.Player(context)))
+    .Produces<RoomSnapshot>()
+    .ProducesValidationProblem()
     .WithSummary("Get a personalized room snapshot")
     .WithDescription("Returns the room's current phase, members, state version, and phase-specific data for the participant.");
 api.MapGet("/rooms/{code}/resync", (string code, string? phase, HttpContext context) =>
     MockResponses.Snapshot(code, phase, MockResponses.Player(context)))
+    .Produces<RoomSnapshot>()
+    .ProducesValidationProblem()
     .WithSummary("Reload a room snapshot")
     .WithDescription("Returns the latest personalized room snapshot after a connection interruption.");
 api.MapPost("/rooms/{code}/start", (string code, CommandRequest? request, HttpContext context) =>
@@ -120,17 +124,20 @@ api.MapGet("/rooms/{code}/rounds/{roundId}/results",
     .WithDescription("Returns answer scores and reasons, participant totals, and the round ranking.");
 api.MapPost("/rooms/{code}/rounds/{roundId}/continue",
     (string code, string roundId, CommandRequest? request, HttpContext context) =>
-        Results.Ok(new
+    {
+        var playerId = MockResponses.PlayerId(MockResponses.Player(context));
+        return Results.Ok(new
         {
             commandId = request?.CommandId,
             roomCode = code.ToUpperInvariant(),
             roundId,
-            playerId = MockResponses.PlayerId(MockResponses.Player(context)),
+            playerId,
             ready = true,
-            waitingFor = new[] { "player-iva" },
+            waitingFor = playerId == "player-iva" ? Array.Empty<string>() : ["player-iva"],
             stateVersion = 5,
             mock = true
-        }))
+        });
+    })
     .WithSummary("Confirm continuation")
     .WithDescription("Records the participant's readiness for the next round and returns the continuation status.");
 api.MapPost("/rooms/{code}/leave", (string code, CommandRequest? request, HttpContext context) =>

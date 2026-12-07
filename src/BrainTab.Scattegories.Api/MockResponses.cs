@@ -4,22 +4,26 @@ public static class MockResponses
 {
     public const string RoundId = "round-001";
 
-    private static readonly object[] DefaultColumns =
+    private const int DefaultDuration = 90;
+    private const int ReviewDuration = 15;
+    private static readonly Lazy<DateTimeOffset> RoundStartedAt = new(() => DateTimeOffset.UtcNow);
+
+    private static readonly ColumnRequest[] DefaultColumns =
     [
-        new { id = "city", name = "Grad" },
-        new { id = "country", name = "Država" },
-        new { id = "mountain", name = "Planina" },
-        new { id = "animal", name = "Životinja" },
-        new { id = "plant", name = "Biljka" },
-        new { id = "object", name = "Predmet" },
-        new { id = "name", name = "Ime" }
+        new("city", "Grad"),
+        new("country", "Država"),
+        new("mountain", "Planina"),
+        new("animal", "Životinja"),
+        new("plant", "Biljka"),
+        new("object", "Predmet"),
+        new("name", "Ime")
     ];
 
-    private static readonly object[] Members =
+    private static readonly MemberSnapshot[] Members =
     [
-        new { playerId = "player-ana", nickname = "Ana", avatar = "fox", isHost = true, isActive = true },
-        new { playerId = "player-marko", nickname = "Marko", avatar = "bear", isHost = false, isActive = true },
-        new { playerId = "player-iva", nickname = "Iva", avatar = "owl", isHost = false, isActive = true }
+        new("player-ana", "Ana", "fox", true, true),
+        new("player-marko", "Marko", "bear", false, true),
+        new("player-iva", "Iva", "owl", false, true)
     ];
 
     public static string Player(HttpContext context) =>
@@ -63,133 +67,73 @@ public static class MockResponses
                 new Dictionary<string, string[]> { ["phase"] = ["Use lobby, entry, review, or results."] })
         };
 
-    public static object Room(string code, string phase, string player, RoomConfigurationRequest? requested = null)
+    public static RoomSnapshot Room(string code, string phase, string player, RoomConfigurationRequest? requested = null)
     {
-        var isLobby = phase == "lobby";
-        var columns = requested?.Columns is { Length: > 0 }
-            ? requested.Columns.Select(column => (object)new { id = column.Id, name = column.Name }).ToArray()
-            : DefaultColumns;
+        var columns = requested?.Columns is { Length: > 0 } ? requested.Columns : DefaultColumns;
         var capacity = requested?.PlayerCapacity is >= 2 and <= 8 ? requested.PlayerCapacity : 4;
         var duration = requested?.RoundDurationSeconds is >= 30 and <= 300
-            ? requested.RoundDurationSeconds : 90;
-        var now = DateTimeOffset.UtcNow;
-
-        return new
+            ? requested.RoundDurationSeconds : DefaultDuration;
+        var roomCode = code.ToUpperInvariant();
+        var version = phase switch { "entry" => 2, "review" => 3, "results" => 4, _ => 1 };
+        RoundSnapshot? round = null;
+        if (phase != "lobby")
         {
-            roomId = "room-001",
-            roomCode = code.ToUpperInvariant(),
-            invitationPath = $"/join/{code.ToUpperInvariant()}",
-            stateVersion = phase switch { "entry" => 2, "review" => 3, "results" => 4, _ => 1 },
-            phase,
-            currentPlayerId = PlayerId(player),
-            hostPlayerId = "player-ana",
-            configuration = new
-            {
-                playerCapacity = capacity,
-                roundDurationSeconds = duration,
-                reviewDurationSeconds = 15,
-                columns
-            },
-            members = Members,
-            round = isLobby ? null : new
-            {
-                roundId = RoundId,
-                number = 1,
-                letter = "A",
-                startedAt = now,
-                endsAt = now.AddSeconds(duration),
-                activeColumnId = phase == "review" ? "city" : null,
-                reviewEndsAt = phase == "review" ? now.AddSeconds(15) : (DateTimeOffset?)null,
-                myAnswers = phase == "entry" ? OwnAnswers(player) : null,
-                review = phase == "review" ? Review(code, RoundId, player) : null,
-                results = phase == "results" ? Results(code, RoundId) : null
-            },
-            mock = true
-        };
+            var startedAt = RoundStartedAt.Value;
+            var endsAt = startedAt.AddSeconds(duration);
+            var review = phase == "review" ? Review(code, RoundId, player, endsAt.AddSeconds(ReviewDuration)) : null;
+            round = new RoundSnapshot(RoundId, 1, "A", startedAt, endsAt, review?.Column.Id, review?.EndsAt,
+                phase == "entry" ? [new SavedAnswer("city", player == "iva" ? "Amsterdam" : "Atina", true)] : null,
+                review, phase == "results" ? Results(code, RoundId) : null);
+        }
+
+        return new RoomSnapshot("room-001", roomCode, $"/join/{roomCode}", version, phase,
+            PlayerId(player), "player-ana", new RoomSettings(capacity, duration, ReviewDuration, columns),
+            Members.Take(capacity).ToArray(), round);
     }
 
-    private static object[] OwnAnswers(string player) => player switch
-    {
-        "marko" => [new { columnId = "city", answer = "Atina", saved = true }],
-        "iva" => [new { columnId = "city", answer = "Amsterdam", saved = true }],
-        _ => [new { columnId = "city", answer = "Atina", saved = true }]
-    };
+    public static ReviewSnapshot Review(string code, string roundId, string player) =>
+        Review(code, roundId, player, RoundStartedAt.Value.AddSeconds(DefaultDuration + ReviewDuration));
 
-    public static object Review(string code, string roundId, string player) => new
-    {
-        roomCode = code.ToUpperInvariant(),
-        roundId,
-        stateVersion = 3,
-        phase = "review",
-        column = new { id = "city", name = "Grad" },
-        endsAt = DateTimeOffset.UtcNow.AddSeconds(15),
-        answers = new object[]
-        {
-            new { answerId = "answer-ana-city", authorId = "player-ana", authorNickname = "Ana", text = "Atina", canVote = player != "host" },
-            new { answerId = "answer-marko-city", authorId = "player-marko", authorNickname = "Marko", text = "Atina", canVote = player != "marko" },
-            new { answerId = "answer-iva-city", authorId = "player-iva", authorNickname = "Iva", text = "Amsterdam", canVote = player != "iva" }
-        },
-        mock = true
-    };
+    private static ReviewSnapshot Review(string code, string roundId, string player, DateTimeOffset endsAt) =>
+        new(code.ToUpperInvariant(), roundId, 3, "review", new("city", "Grad"), endsAt,
+        [
+            new("answer-ana-city", "player-ana", "Ana", "Atina", player != "host"),
+            new("answer-marko-city", "player-marko", "Marko", "Atina", player != "marko"),
+            new("answer-iva-city", "player-iva", "Iva", "Amsterdam", player != "iva")
+        ]);
 
-    public static object Results(string code, string roundId) => new
-    {
-        roomCode = code.ToUpperInvariant(),
-        roundId,
-        stateVersion = 4,
-        phase = "results",
-        letter = "A",
-        players = new object[]
-        {
-            new
-            {
-                playerId = "player-iva", nickname = "Iva", total = 30, rank = 1,
-                cells = new object[]
-                {
-                    Cell("city", "Amsterdam", 10, "unique", 0, 2),
-                    Cell("country", "Albanija", 10, "unique", 0, 2),
-                    Cell("animal", "Antilopa", 10, "unique", 0, 2),
-                    Cell("mountain", "", 0, "empty", 0, 2),
-                    Cell("plant", "", 0, "empty", 0, 2),
-                    Cell("object", "", 0, "empty", 0, 2),
-                    Cell("name", "", 0, "empty", 0, 2)
-                }
-            },
-            new
-            {
-                playerId = "player-marko", nickname = "Marko", total = 25, rank = 2,
-                cells = new object[]
-                {
-                    Cell("city", "Atina", 5, "duplicate", 0, 2),
-                    Cell("country", "Austrija", 10, "unique", 0, 2),
-                    Cell("animal", "Aligator", 10, "unique", 0, 2),
-                    Cell("mountain", "", 0, "empty", 0, 2),
-                    Cell("plant", "", 0, "empty", 0, 2),
-                    Cell("object", "", 0, "empty", 0, 2),
-                    Cell("name", "", 0, "empty", 0, 2)
-                }
-            },
-            new
-            {
-                playerId = "player-ana", nickname = "Ana", total = 5, rank = 3,
-                cells = new object[]
-                {
-                    Cell("city", "Atina", 5, "duplicate", 0, 2),
-                    Cell("country", "", 0, "empty", 0, 2, "Argentina"),
-                    Cell("animal", "Antilopa", 0, "rejected", 2, 2),
-                    Cell("mountain", "", 0, "empty", 0, 2),
-                    Cell("plant", "", 0, "empty", 0, 2),
-                    Cell("object", "", 0, "empty", 0, 2),
-                    Cell("name", "", 0, "empty", 0, 2)
-                }
-            }
-        },
-        mock = true
-    };
-
-    private static object Cell(string columnId, string answer, int points, string reason,
-        int rejectionVotes, int eligibleVoters, string? example = null) => new
-    {
-        columnId, answer, points, reason, rejectionVotes, eligibleVoters, example
-    };
+    public static RoundResults Results(string code, string roundId) =>
+        new(code.ToUpperInvariant(), roundId, 4, "results", "A",
+        [
+            new("player-iva", "Iva", 30, 1,
+            [
+                new("city", "Amsterdam", 10, "unique", 0, 2),
+                new("country", "Albanija", 10, "unique", 0, 2),
+                new("animal", "Antilopa", 10, "unique", 0, 2),
+                new("mountain", "", 0, "empty", 0, 2),
+                new("plant", "", 0, "empty", 0, 2),
+                new("object", "", 0, "empty", 0, 2),
+                new("name", "", 0, "empty", 0, 2)
+            ]),
+            new("player-marko", "Marko", 25, 2,
+            [
+                new("city", "Atina", 5, "duplicate", 0, 2),
+                new("country", "Austrija", 10, "unique", 0, 2),
+                new("animal", "Aligator", 10, "unique", 0, 2),
+                new("mountain", "", 0, "empty", 0, 2),
+                new("plant", "", 0, "empty", 0, 2),
+                new("object", "", 0, "empty", 0, 2),
+                new("name", "", 0, "empty", 0, 2)
+            ]),
+            new("player-ana", "Ana", 5, 3,
+            [
+                new("city", "Atina", 5, "duplicate", 0, 2),
+                new("country", "", 0, "empty", 0, 2, "Argentina"),
+                new("animal", "Antilopa", 0, "rejected", 2, 2),
+                new("mountain", "", 0, "empty", 0, 2),
+                new("plant", "", 0, "empty", 0, 2),
+                new("object", "", 0, "empty", 0, 2),
+                new("name", "", 0, "empty", 0, 2)
+            ]),
+        ]);
 }

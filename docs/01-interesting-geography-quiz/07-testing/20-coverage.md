@@ -48,6 +48,7 @@ flowchart LR
 | [`StartGamePersistenceTests`](../../../tests/BrainTab.Scattegories.IntegrationTests/Games/StartGamePersistenceTests.cs) | Transactional game start and rollback |
 | [`OutboxDispatchTests`](../../../tests/BrainTab.Scattegories.IntegrationTests/Outbox/OutboxDispatchTests.cs) | Event dispatch after persistence |
 | [`MockResponsesTests`](../../../tests/BrainTab.Scattegories.ApiTests/MockResponsesTests.cs) | Mock lobby, private entry answers, review voting eligibility, and sample scoring results |
-| [`ApiRoutesTests`](../../../tests/BrainTab.Scattegories.ApiTests/ApiRoutesTests.cs) | Mock HTTP routes, OpenAPI descriptions, and avatar image keys |
+| [`ApiRoutesTests`](../../../tests/BrainTab.Scattegories.ApiTests/ApiRoutesTests.cs) | HTTP routes, room capacity, round deadlines across reads and resync, continuation acknowledgements, OpenAPI snapshot schemas, and avatar image keys |
+| [`GameHubTests`](../../../tests/BrainTab.Scattegories.ApiTests/GameHubTests.cs) | Group membership calls for the subscribing connection and room code normalization |
 
 [← Documentation index](../00-index.md)

@@ -9,7 +9,7 @@ public sealed class MockResponsesTests
     [Test]
     public void LobbyContainsDefaultColumnsAndNoRound()
     {
-        var room = JsonSerializer.SerializeToElement(MockResponses.Room("geog42", "lobby", "host"));
+        var room = JsonSerializer.SerializeToElement(MockResponses.Room("geog42", "lobby", "host"), JsonSerializerOptions.Web);
 
         Assert.Multiple(() =>
         {
@@ -24,7 +24,7 @@ public sealed class MockResponsesTests
     [TestCase("iva", "Amsterdam")]
     public void EntryOnlyContainsSelectedPlayersAnswers(string player, string expectedAnswer)
     {
-        var room = JsonSerializer.SerializeToElement(MockResponses.Room("GEOG42", "entry", player));
+        var room = JsonSerializer.SerializeToElement(MockResponses.Room("GEOG42", "entry", player), JsonSerializerOptions.Web);
         var round = room.GetProperty("round");
         var answers = round.GetProperty("myAnswers");
 
@@ -40,7 +40,7 @@ public sealed class MockResponsesTests
     [Test]
     public void ReviewShowsAllAnswersButDisablesVotingOnOwn()
     {
-        var review = JsonSerializer.SerializeToElement(MockResponses.Review("GEOG42", MockResponses.RoundId, "marko"));
+        var review = JsonSerializer.SerializeToElement(MockResponses.Review("GEOG42", MockResponses.RoundId, "marko"), JsonSerializerOptions.Web);
         var answers = review.GetProperty("answers");
 
         Assert.Multiple(() =>
@@ -54,7 +54,7 @@ public sealed class MockResponsesTests
     [Test]
     public void ResultsContainConsistentTotalsAndAllScoringOutcomes()
     {
-        var results = JsonSerializer.SerializeToElement(MockResponses.Results("GEOG42", MockResponses.RoundId));
+        var results = JsonSerializer.SerializeToElement(MockResponses.Results("GEOG42", MockResponses.RoundId), JsonSerializerOptions.Web);
         var players = results.GetProperty("players").EnumerateArray().ToArray();
         var points = players.SelectMany(player => player.GetProperty("cells").EnumerateArray())
             .Select(cell => cell.GetProperty("points").GetInt32()).Distinct().Order().ToArray();
