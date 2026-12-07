@@ -55,7 +55,7 @@ public sealed class GameStore(ScattegoriesDbContext database) : IGameStore
             Id = Guid.NewGuid(),
             EventType = nameof(GameStarted),
             Payload = JsonSerializer.Serialize(
-                new { startedGame.Event.RoomId, RoundId = firstRound.Id },
+                new GameStartedPayload(startedGame.Event.RoomId, firstRound.Id),
                 JsonSerializerOptions.Web),
             OccurredAt = firstRound.StartedAt.ToUniversalTime()
         };

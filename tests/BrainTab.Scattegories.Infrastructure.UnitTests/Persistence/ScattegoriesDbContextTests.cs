@@ -36,6 +36,15 @@ public class ScattegoriesDbContextTests
         version.GetColumnName(StoreObjectIdentifier.Table("rooms", null)).Should().Be("version");
     }
 
+    [Test]
+    public void Migrations_IncludeOutboxRetryStateAndMatchTheModel()
+    {
+        using var db = CreateContext();
+
+        db.Database.GetMigrations().Should().Contain("20261206191100_AddOutboxRetryState");
+        db.Database.HasPendingModelChanges().Should().BeFalse();
+    }
+
     private static ScattegoriesDbContext CreateContext()
         => new(new DbContextOptionsBuilder<ScattegoriesDbContext>().UseNpgsql().Options);
 }

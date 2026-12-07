@@ -1,3 +1,4 @@
+using BrainTab.Scattegories.Application.Abstractions;
 using BrainTab.Scattegories.Application.Exceptions;
 using BrainTab.Scattegories.Application.Games.Commands.StartGame;
 using BrainTab.Scattegories.Domain.Rooms;
@@ -168,13 +169,10 @@ public class StartGamePersistenceTests
         var secondStore = new GameStore(secondDb);
         var first = (await firstStore.LoadRoomAsync(room.Id))!.Value;
         var second = (await secondStore.LoadRoomAsync(room.Id))!.Value;
-        var handler = new StartGameHandler();
-        var firstStart = handler.Handle(first.Room, room.HostMemberId, StartedAt);
-        var secondStart = handler.Handle(second.Room, room.HostMemberId, StartedAt);
 
         var outcomes = await Task.WhenAll(
-            TrySaveAsync(firstStore, first.Room, firstStart, first.Version),
-            TrySaveAsync(secondStore, second.Room, secondStart, second.Version));
+            TryStartAsync(new GameStoreWithLoadedRoom(firstStore, first), room),
+            TryStartAsync(new GameStoreWithLoadedRoom(secondStore, second), room));
 
         outcomes.Should().ContainSingle(outcome => outcome);
         await using var verificationDb = new ScattegoriesDbContext(_options);
@@ -206,21 +204,28 @@ public class StartGamePersistenceTests
         return await new StartGameHandler().HandleAsync(new GameStore(db), room.Id, room.HostMemberId, StartedAt);
     }
 
-    private static async Task<bool> TrySaveAsync(
-        GameStore store,
-        Room room,
-        StartGameResult startedGame,
-        long version)
+    private static async Task<bool> TryStartAsync(IGameStore store, Room room)
     {
         try
         {
-            await store.SaveStartedGameAsync(room, startedGame, version);
+            await new StartGameHandler().HandleAsync(store, room.Id, room.HostMemberId, StartedAt);
             return true;
         }
         catch (GameStartConflictException)
         {
             return false;
         }
+    }
+
+    private sealed class GameStoreWithLoadedRoom(GameStore store, (Room Room, long Version) snapshot) : IGameStore
+    {
+        public Task<(Room Room, long Version)?> LoadRoomAsync(
+            Guid roomId, CancellationToken cancellationToken = default)
+            => Task.FromResult<(Room, long)?>(snapshot.Room.Id == roomId ? snapshot : null);
+
+        public Task SaveStartedGameAsync(
+            Room room, StartGameResult startedGame, long expectedVersion, CancellationToken cancellationToken = default)
+            => store.SaveStartedGameAsync(room, startedGame, expectedVersion, cancellationToken);
     }
 
     private static Task<List<SavedRound>> ReadRoundsAsync(ScattegoriesDbContext db, Guid roomId)

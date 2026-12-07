@@ -18,13 +18,13 @@ public sealed class StartGameHandler
         var (room, version) = await store.LoadRoomAsync(roomId, cancellationToken)
             ?? throw new KeyNotFoundException($"Room '{roomId}' was not found.");
 
-        var result = Handle(room, requestingMemberId, startedAt);
+        var result = StartGame(room, requestingMemberId, startedAt);
         await store.SaveStartedGameAsync(room, result, version, cancellationToken);
 
         return result;
     }
 
-    public StartGameResult Handle(Room room, Guid requestingMemberId, DateTimeOffset startedAt)
+    private static StartGameResult StartGame(Room room, Guid requestingMemberId, DateTimeOffset startedAt)
     {
         ArgumentNullException.ThrowIfNull(room);
 
