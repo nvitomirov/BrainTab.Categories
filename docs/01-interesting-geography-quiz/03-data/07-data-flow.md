@@ -1,6 +1,6 @@
 # 07. Data flow
 
-How one player's command changes persistent state and how others learn about the change.
+The diagram shows the planned path from a player's command to persistent state and notifications. The game-start handler, PostgreSQL store, and outbox dispatcher are implemented, but the API still returns mock responses and does not invoke the handler. The browser and live SignalR delivery remain planned.
 
 ```mermaid
 flowchart LR

@@ -6,6 +6,10 @@ Proposed architecture for a responsive web game opened from an invitation link. 
 
 Diagrams **01–20** follow the numbering from the original discussion. Documents **21–27** contain rules, the development plan, and verification and release procedures. Each diagram can be opened separately in a Markdown viewer that supports Mermaid.
 
+## Current implementation
+
+The solution contains nine .NET projects: a mock API, domain, application, infrastructure, and five test projects. The application and infrastructure layers implement game start, PostgreSQL persistence, a transactional outbox, and an event dispatch worker. The API exposes sample HTTP responses and room subscriptions but is not yet connected to those layers. The web client, production API handlers, sessions, authorization, and live updates remain planned. See the [domain components](02-components/05-dotnet-components.md), [project diagram](02-components/06-dotnet-projects.md), and [mock API guide](../../src/BrainTab.Scattegories.Api/README.md).
+
 ## 01. System overview
 
 - [01. System context](01-overview/01-system-context.md)
@@ -15,8 +19,8 @@ Diagrams **01–20** follow the numbering from the original discussion. Document
 
 - [03. React components](02-components/03-react-components.md)
 - [04. Frontend features](02-components/04-frontend-features.md)
-- [05. ASP.NET Core components](02-components/05-dotnet-components.md)
-- [06. Projects in the .NET solution](02-components/06-dotnet-projects.md)
+- [05. Current .NET domain components](02-components/05-dotnet-components.md)
+- [06. Current and planned .NET projects](02-components/06-dotnet-projects.md)
 
 ## 03. Data flow and model
 
@@ -59,6 +63,8 @@ Diagrams **01–20** follow the numbering from the original discussion. Document
 
 ## Responsibilities
 
+The table describes the target architecture. Domain rules, game-start processing, PostgreSQL persistence, and outbox dispatch have initial implementations; the API still serves mock responses.
+
 | Component | Responsibility |
 |---|---|
 | React | UI, routing, local draft, state display |
@@ -71,7 +77,3 @@ Diagrams **01–20** follow the numbering from the original discussion. Document
 | Round worker | Round expiration, finalization, and cleanup |
 | Playwright | Browser E2E tests |
 | CI/CD | Build, test, deployment, and migrations |
-
-## Current design specification
-
-The [MVP design specification](../superpowers/specs/2026-11-22-interesting-geography-quiz-design.md) was originally drafted on November 22, 2026 and updated on December 3, 2026. It summarizes the current web prototype plan; the numbered documents above provide the detailed design.

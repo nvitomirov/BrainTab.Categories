@@ -1,6 +1,6 @@
 # 20. Coverage by layer
 
-Where the browser, business rules, concurrency, and recovery are tested.
+The diagram shows planned coverage. Current tests cover domain, application, infrastructure, mock API, and PostgreSQL integration behavior. Frontend, security, and operational suites remain planned.
 
 ```mermaid
 flowchart LR
@@ -36,5 +36,18 @@ flowchart LR
         Chaos["Reconnect and<br/>failure test"]
     end
 ```
+
+| Current test class | Covered type |
+|---|---|
+| [`ParticipantTests`](../../../tests/BrainTab.Scattegories.Domain.UnitTests/Participants/ParticipantTests.cs) | `Participant` creation, optional avatar, and duplicate nicknames |
+| [`RoomConfigurationTests`](../../../tests/BrainTab.Scattegories.Domain.UnitTests/Rooms/RoomConfigurationTests.cs) | Round and review duration configuration |
+| [`RoomTests`](../../../tests/BrainTab.Scattegories.Domain.UnitTests/Rooms/RoomTests.cs) | Room creation, membership, capacity, columns, and game start |
+| [`RoundTests`](../../../tests/BrainTab.Scattegories.Domain.UnitTests/Rounds/RoundTests.cs) | Round identity and deadlines |
+| [`StartGameHandlerTests`](../../../tests/BrainTab.Scattegories.Application.UnitTests/Games/StartGameHandlerTests.cs) | Game-start command behavior |
+| [`ScattegoriesDbContextTests`](../../../tests/BrainTab.Scattegories.Infrastructure.UnitTests/Persistence/ScattegoriesDbContextTests.cs) | Persistence mapping |
+| [`StartGamePersistenceTests`](../../../tests/BrainTab.Scattegories.IntegrationTests/Games/StartGamePersistenceTests.cs) | Transactional game start and rollback |
+| [`OutboxDispatchTests`](../../../tests/BrainTab.Scattegories.IntegrationTests/Outbox/OutboxDispatchTests.cs) | Event dispatch after persistence |
+| [`MockResponsesTests`](../../../tests/BrainTab.Scattegories.ApiTests/MockResponsesTests.cs) | Mock lobby, private entry answers, review voting eligibility, and sample scoring results |
+| [`ApiRoutesTests`](../../../tests/BrainTab.Scattegories.ApiTests/ApiRoutesTests.cs) | Mock HTTP routes, OpenAPI descriptions, and avatar image keys |
 
 [← Documentation index](../00-index.md)
