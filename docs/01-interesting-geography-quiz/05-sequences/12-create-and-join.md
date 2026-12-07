@@ -1,6 +1,6 @@
 # 12. Creating and joining a room
 
-A new player first chooses a nickname and optional avatar, then creates or joins a room. A returning player with a valid session uses the existing profile. The invitation link retains the room code while the nickname is chosen.
+A new player first chooses a nickname and optional avatar, then creates or joins a room. A returning player with a valid session uses the existing profile. The invitation link retains the room code while the nickname is chosen. The sequence describes the target behavior. The current API has mock create and join responses and a SignalR room subscription; session handling and production create/join handlers remain planned.
 
 ```mermaid
 sequenceDiagram
@@ -75,9 +75,9 @@ sequenceDiagram
     Hub-->>Player: GameStarted
 ```
 
-## Proposed delivery of the PlayerJoined event
+## Current domain behavior and proposed event delivery
 
-`Room.Join` returns `true` when it adds a membership and records the `PlayerJoined(roomId, memberId)` domain event on the aggregate. If it finds an existing member, it returns `false` and the application handler returns the current state. A rejected request to join a full room ends with an error.
+The current `Room.Join` returns `true` when it adds a membership and records `PlayerJoined(RoomId, MemberId)` on the room. If it finds an existing member, it returns `false`; a new participant cannot join a full room. `PlayerJoined` currently has no room-version field. Application-handler responses and persistence are planned.
 
 Once persistence is introduced, the application handler will save the membership, new room version, and event delivery record (transactional outbox) in one transaction. Checking the expected room version protects the last free place from concurrent writes. On conflict, the handler reloads the room and checks the request again. If MassTransit is introduced for state management, its outbox will be considered at the same time.
 
