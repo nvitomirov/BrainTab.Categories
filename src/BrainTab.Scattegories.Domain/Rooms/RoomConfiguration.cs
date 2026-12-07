@@ -22,16 +22,24 @@ public sealed class RoomConfiguration
         new("name", "Ime")
     ]);
 
-    private RoomConfiguration(int playerCapacity, IReadOnlyList<RoomColumn> columns, TimeSpan roundDuration)
+    private readonly List<RoomColumn> _columns = [];
+
+    private RoomConfiguration()
+    {
+        Columns = _columns.AsReadOnly();
+    }
+
+    private RoomConfiguration(int playerCapacity, IEnumerable<RoomColumn> columns, TimeSpan roundDuration)
+        : this()
     {
         PlayerCapacity = playerCapacity;
-        Columns = columns;
+        _columns.AddRange(columns);
         RoundDuration = roundDuration;
     }
 
-    public int PlayerCapacity { get; }
+    public int PlayerCapacity { get; private set; }
     public IReadOnlyList<RoomColumn> Columns { get; }
-    public TimeSpan RoundDuration { get; }
+    public TimeSpan RoundDuration { get; private set; }
     public TimeSpan ReviewDurationPerCategory { get; } = TimeSpan.FromSeconds(15);
 
     public static RoomConfiguration Create(
@@ -46,7 +54,9 @@ public sealed class RoomConfiguration
         ArgumentOutOfRangeException.ThrowIfLessThan(duration, MinimumRoundDuration, nameof(roundDuration));
         ArgumentOutOfRangeException.ThrowIfGreaterThan(duration, MaximumRoundDuration, nameof(roundDuration));
 
-        var configuredColumns = columns is null ? DefaultColumns : Array.AsReadOnly(columns.ToArray());
-        return new RoomConfiguration(playerCapacity, configuredColumns, duration);
+        return new RoomConfiguration(playerCapacity, columns ?? DefaultColumns, duration);
     }
+
+    internal RoomConfiguration Copy()
+        => new(PlayerCapacity, Columns.Select(column => column with { }), RoundDuration);
 }

@@ -4,7 +4,7 @@ using BrainTab.Scattegories.Domain.Rooms.Events;
 using FluentAssertions;
 using NUnit.Framework;
 
-namespace BrainTab.Scattegories.UnitTests.Rooms;
+namespace BrainTab.Scattegories.Domain.UnitTests.Rooms;
 
 public class RoomTests
 {
@@ -206,5 +206,55 @@ public class RoomTests
         join.Should().Throw<ArgumentException>().WithParameterName("participantId");
         room.PlayerCount.Should().Be(1);
         room.PlayerJoinedEvents.Should().BeEmpty();
+    }
+
+    [Test]
+    public void StartGame_RejectsAGuestWithoutChangingTheRoomStatus()
+    {
+        var room = Room.Create(Guid.NewGuid(), InvitationCode);
+        var guestParticipantId = Guid.NewGuid();
+        room.Join(guestParticipantId);
+        var guestMember = room.Members.Single(member => member.ParticipantId == guestParticipantId);
+
+        Action startAsGuest = () => room.StartGame(guestMember.Id);
+
+        startAsGuest.Should().Throw<UnauthorizedAccessException>();
+        room.Status.Should().Be(RoomStatus.Lobby);
+    }
+
+    [Test]
+    public void StartGame_MovesTheRoomToInGameAndReturnsAnEventWhenTheHostStartsIt()
+    {
+        var room = Room.Create(Guid.NewGuid(), InvitationCode, playerCapacity: 4);
+        room.Join(Guid.NewGuid());
+
+        var gameStarted = room.StartGame(room.HostMemberId);
+
+        room.Status.Should().Be(RoomStatus.InGame);
+        gameStarted.Should().Be(new GameStarted(room.Id));
+    }
+
+    [Test]
+    public void StartGame_RejectsTheHostWhenThereIsOnlyOnePlayer()
+    {
+        var room = Room.Create(Guid.NewGuid(), InvitationCode);
+
+        Action start = () => room.StartGame(room.HostMemberId);
+
+        start.Should().Throw<InvalidOperationException>();
+        room.Status.Should().Be(RoomStatus.Lobby);
+    }
+
+    [Test]
+    public void StartGame_RejectsASecondStart()
+    {
+        var room = Room.Create(Guid.NewGuid(), InvitationCode);
+        room.Join(Guid.NewGuid());
+        room.StartGame(room.HostMemberId);
+
+        Action startAgain = () => room.StartGame(room.HostMemberId);
+
+        startAgain.Should().Throw<InvalidOperationException>();
+        room.Status.Should().Be(RoomStatus.InGame);
     }
 }

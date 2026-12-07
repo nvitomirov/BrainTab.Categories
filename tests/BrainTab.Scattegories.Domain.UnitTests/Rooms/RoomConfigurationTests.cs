@@ -2,7 +2,7 @@ using BrainTab.Scattegories.Domain.Rooms;
 using FluentAssertions;
 using NUnit.Framework;
 
-namespace BrainTab.Scattegories.UnitTests.Rooms;
+namespace BrainTab.Scattegories.Domain.UnitTests.Rooms;
 
 public class RoomConfigurationTests
 {
