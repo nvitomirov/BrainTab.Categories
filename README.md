@@ -23,6 +23,23 @@ The checklist reflects the current implementation and the work planned for the p
 - [ ] **Observability** — Measure command duration and correlate operations by room, round, and command ID to support investigation of delays and failures.
 - [x] **Integration tests** — Tests cover transaction rollback and failed event publication.
 
+## Run the mock API with Docker
+
+With Docker running in Linux container mode and Docker Compose installed, run this command from the repository root.
+
+```sh
+docker compose up --build
+```
+
+Open [Swagger UI](http://localhost:5188/swagger) to try the endpoints. The [health endpoint](http://localhost:5188/api/health) returns `{"status":"ok","mock":true}`. The API listens on the local machine and serves mock data without a database.
+
+To follow the API logs or stop and remove the container, use these commands from a second terminal.
+
+```sh
+docker compose logs -f api
+docker compose down
+```
+
 ## Development
 
 I use OpenAI Codex and the Superpowers skill in the development workflow, alongside the project's design, implementation, and testing practices.
