@@ -7,11 +7,11 @@ namespace BrainTab.Scattegories.Domain.UnitTests.Rooms;
 public class RoomConfigurationTests
 {
     [Test]
-    public void Create_SetsFifteenSecondsForReviewingEachCategory()
+    public void Create_SetsTwentySecondsForReviewingEachCategory()
     {
         var configuration = RoomConfiguration.Create();
 
-        configuration.ReviewDurationPerCategory.Should().Be(TimeSpan.FromSeconds(15));
+        configuration.ReviewDurationPerCategory.Should().Be(TimeSpan.FromSeconds(20));
     }
 
     [Test]

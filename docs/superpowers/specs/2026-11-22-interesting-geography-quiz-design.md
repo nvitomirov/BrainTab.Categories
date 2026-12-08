@@ -20,7 +20,7 @@ The earlier React Native + Expo + Supabase proposal has been superseded for this
 
 - A player chooses a nickname and optional avatar before creating or joining a room. The profile is reused across rooms through an anonymous session backed by a secure HttpOnly cookie. Nicknames and avatars need not be unique.
 - The default columns are City, Country, Mountain, Animal, Plant, Object, and Name. The host can change the selection and add custom columns. Custom columns do not require automatic validators or examples.
-- Proposed pilot capacity is 2–8 players, with 4 as the default. Answer entry defaults to 90 seconds and is configurable from 30 seconds to 5 minutes. Review lasts 15 seconds per category.
+- Proposed pilot capacity is 2–8 players, with 4 as the default. Answer entry defaults to 90 seconds and is configurable from 30 seconds to 5 minutes. Review lasts 20 seconds per category.
 - The proposed alphabet is Serbian Latin, including diacritics and the digraphs Lj, Nj, and Dž. The server chooses the letter and uses server timestamps for all deadlines.
 - Each player sees only their own answer text during entry. After the round deadline, the server rejects edits and opens one review category at a time. All players see the active category's answers together.
 - The round's eligible voter set is frozen before review. A player may vote on another player's filled answer but not their own. A filled answer is accepted by default and is rejected only if more than half of all other eligible players vote to reject before the category deadline. Abstentions count toward the denominator. With three players, rejection needs 2 of 2 votes; with four, 2 of 3; with five, 3 of 4.

@@ -2,7 +2,7 @@
 
 | Level | Cases that must be covered |
 |---|---|
-| Domain and boundaries | 0/5/10 points, Unicode, surrounding whitespace, different columns and rounds, rejected duplicate, empty answer, missing example, acceptance with no votes or exactly half voting to reject, rejection with 2 of 2, 2 of 3, and 3 of 4 votes, prohibited self-vote, vote exactly at deadline, transition after 15 seconds. |
+| Domain and boundaries | 0/5/10 points, Unicode, surrounding whitespace, different columns and rounds, rejected duplicate, empty answer, missing example, acceptance with no votes or exactly half voting to reject, rejection with 2 of 2, 2 of 3, and 3 of 4 votes, prohibited self-vote, vote exactly at deadline, transition after 20 seconds. |
 | Application and API | Permitted phases and transitions, invalid parameters, full and closed room, case-insensitive code, expired session, host-only round start, repeated command with the same ID. |
 | PostgreSQL | Database creation through migrations and upgrade from the previous schema, seed data, one answer per player and column, one vote per voter and answer, atomic scores and command receipt. |
 | Concurrency | Two requests for the last place, parallel starts, simultaneous final votes and confirmations, two workers finalizing one round, retry after a lost HTTP response. |

@@ -11,6 +11,8 @@ public sealed class RoomConfiguration
     private static readonly TimeSpan MinimumRoundDuration = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan MaximumRoundDuration = TimeSpan.FromMinutes(5);
 
+    public static TimeSpan DefaultReviewDurationPerCategory { get; } = TimeSpan.FromSeconds(20);
+
     public static IReadOnlyList<RoomColumn> DefaultColumns { get; } = Array.AsReadOnly<RoomColumn>(
     [
         new("city", "Grad"),
@@ -40,7 +42,7 @@ public sealed class RoomConfiguration
     public int PlayerCapacity { get; private set; }
     public IReadOnlyList<RoomColumn> Columns { get; }
     public TimeSpan RoundDuration { get; private set; }
-    public TimeSpan ReviewDurationPerCategory { get; } = TimeSpan.FromSeconds(15);
+    public TimeSpan ReviewDurationPerCategory { get; } = DefaultReviewDurationPerCategory;
 
     public static RoomConfiguration Create(
         int playerCapacity = DefaultPlayerCapacity,

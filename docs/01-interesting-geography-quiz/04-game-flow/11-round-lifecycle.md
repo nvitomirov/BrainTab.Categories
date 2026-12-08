@@ -13,7 +13,7 @@ flowchart LR
     Lock[Lock answers]
     BroadcastReview["SignalR:<br/>ReviewStarted"]
     Review["Players review<br/>the active<br/>category<br/>together"]
-    ReviewDeadline["Category's<br/>15-second<br/>deadline passes"]
+    ReviewDeadline["Category's<br/>20-second<br/>deadline passes"]
     NextCategory{"Another<br/>category?"}
     Finalize["Finalize and<br/>score"]
     PersistScore[Persist scores]

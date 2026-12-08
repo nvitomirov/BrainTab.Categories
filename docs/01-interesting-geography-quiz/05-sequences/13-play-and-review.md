@@ -1,6 +1,6 @@
 # 13. Entering answers and starting review
 
-When answer entry ends, the server opens categories for review in order. All players see the active category's answers at the same time and share the same 15-second server deadline.
+When answer entry ends, the server opens categories for review in order. All players see the active category's answers at the same time and share the same 20-second server deadline.
 
 ```mermaid
 sequenceDiagram
@@ -27,7 +27,7 @@ sequenceDiagram
     Worker->>Hub: Publishes review start
 
     loop Each category in room<br/>order
-        Worker->>DB: Opens category with a<br/>15-second deadline
+        Worker->>DB: Opens category with a<br/>20-second deadline
         Worker->>Hub: Publishes active category<br/>and deadline
         Hub-->>Browser: Active category changed
         Browser->>API: Fetches all players'<br/>answers in active category
