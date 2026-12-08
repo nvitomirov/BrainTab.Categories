@@ -1,0 +1,30 @@
+# Scattergories
+
+**Work in progress** · A software engineering project by Nebojsa Vitomirov
+
+Scattergories is a multiplayer game prototype that explores the engineering challenges behind a shared, real-time experience. Players join a room, answer categories using a common letter, and review their results together. The project demonstrates my approach to software design, with particular attention to reliability, reconciliation, and observability.
+
+The backend is designed as a single ASP.NET Core microservice following Clean Architecture. Domain and application logic are separated from infrastructure concerns such as PostgreSQL persistence and event dispatch. The planned React client will use HTTP for commands and snapshots and SignalR for live updates.
+
+## Engineering practices and progress
+
+The checklist reflects the current implementation and the work planned for the prototype.
+
+- [x] **Transactional outbox** — Starting a game persists the room transition, first round, and `GameStarted` event in one PostgreSQL transaction. A configured worker can publish the event after a restart if it remains pending.
+- [x] **Retry with backoff** — Publication timeouts schedule another attempt using exponential backoff and jitter, with the delay capped at 60 seconds. Retries retain the event ID so consumers can identify repeat deliveries.
+- [ ] **Idempotent event processing** — Handle repeat event deliveries without applying the same effect more than once.
+- [x] **Mock API** — An ASP.NET Core API provides sample responses for frontend development. The mock host runs independently of the outbox worker.
+- [x] **SignalR room subscriptions** — The hub supports joining and leaving room groups.
+- [ ] **Live game updates** — Publish game changes to subscribed clients through SignalR.
+- [ ] **React frontend** — Build the browser client and connect it to the API and live updates.
+- [ ] **Caching** — Use Redis for short-lived game data and coordination.
+- [ ] **Reconciliation** — Restore a player's view from a personalized snapshot after reconnection and use versions to avoid applying stale responses.
+- [x] **Failure logging** — The outbox worker logs dispatch failures.
+- [ ] **Observability** — Measure command duration and correlate operations by room, round, and command ID to support investigation of delays and failures.
+- [x] **Integration tests** — Tests cover transaction rollback and failed event publication.
+
+## Development
+
+I use OpenAI Codex and the Superpowers skill in the development workflow, alongside the project's design, implementation, and testing practices.
+
+The [project documentation](docs/01-interesting-geography-quiz/00-index.md) covers the architecture, game flow, testing strategy, and implementation plan. The [mock API README](src/BrainTab.Scattegories.Api/README.md) describes the available endpoints.

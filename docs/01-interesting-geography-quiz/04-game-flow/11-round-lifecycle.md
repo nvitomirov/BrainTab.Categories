@@ -1,6 +1,6 @@
 # 11. Round lifecycle
 
-The sequence from choosing a letter to the final confirmation for a new round.
+The diagram shows the planned sequence from choosing a letter to the final confirmation for a new round. `Round.Start` creates a round ID, assigns a room ID, and calculates `EndsAt` from `StartedAt` and a positive duration. The game-start handler persists the first round; letter selection, deadline processing, review, and scoring remain planned.
 
 ```mermaid
 flowchart LR

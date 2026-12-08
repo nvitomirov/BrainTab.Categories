@@ -1,6 +1,6 @@
 # 10. Room and round states
 
-Events that trigger transitions among the lobby, play, review, results, and closure.
+The diagram shows planned transitions among the lobby, play, review, results, and closure. `Room.StartGame` currently changes status from `Lobby` to `InGame` when the host starts with at least two players; later transitions remain planned.
 
 ```mermaid
 flowchart TB
