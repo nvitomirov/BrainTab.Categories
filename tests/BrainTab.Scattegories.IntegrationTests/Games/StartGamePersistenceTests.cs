@@ -3,6 +3,7 @@ using BrainTab.Scattegories.Application.Exceptions;
 using BrainTab.Scattegories.Application.Games.Commands.StartGame;
 using BrainTab.Scattegories.Domain.Rooms;
 using BrainTab.Scattegories.Domain.Rooms.Events;
+using BrainTab.Scattegories.Domain.Rounds;
 using BrainTab.Scattegories.Infrastructure.Persistence;
 using BrainTab.Scattegories.Infrastructure.Persistence.Games;
 using BrainTab.Scattegories.Infrastructure.Persistence.Rooms;
@@ -67,6 +68,12 @@ public class StartGamePersistenceTests
         firstRound.Number.Should().Be(1);
         firstRound.StartedAt.Should().Be(StartedAt);
         firstRound.EndsAt.Should().Be(new DateTimeOffset(2026, 12, 3, 12, 2, 0, TimeSpan.Zero));
+        var round = await verificationDb.Set<Round>().AsNoTracking().SingleAsync(round => round.Id == firstRound.Id);
+        round.Submissions.Select(submission => submission.MemberId)
+            .Should().BeEquivalentTo(room.Members.Select(member => member.Id));
+        round.Categories.OrderBy(category => category.Position).Select(category => category.Key)
+            .Should().Equal(room.Columns.Select(column => column.Key));
+        round.ReviewDuration.Should().Be(room.Configuration.ReviewDurationPerCategory);
         result.Event.RoomId.Should().Be(room.Id);
 
         var messages = await ReadOutboxMessagesAsync(verificationDb, room.Id);

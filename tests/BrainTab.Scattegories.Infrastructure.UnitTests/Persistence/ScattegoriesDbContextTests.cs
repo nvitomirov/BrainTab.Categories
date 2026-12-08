@@ -14,6 +14,8 @@ public class ScattegoriesDbContextTests
     [TestCase(typeof(RoomMember), "room_members")]
     [TestCase(typeof(RoomColumn), "room_columns")]
     [TestCase(typeof(Round), "rounds")]
+    [TestCase(typeof(RoundCategory), "round_categories")]
+    [TestCase(typeof(RoundSubmission), "round_submissions")]
     public void Model_MapsDomainTypesToTheirTables(Type domainType, string table)
     {
         using var db = CreateContext();
@@ -37,11 +39,12 @@ public class ScattegoriesDbContextTests
     }
 
     [Test]
-    public void Migrations_IncludeOutboxRetryStateAndMatchTheModel()
+    public void Migrations_IncludeRoundStartSnapshotAndMatchTheModel()
     {
         using var db = CreateContext();
 
         db.Database.GetMigrations().Should().Contain("20261206191100_AddOutboxRetryState");
+        db.Database.GetMigrations().Should().Contain("20261207120000_AddRoundStartSnapshot");
         db.Database.HasPendingModelChanges().Should().BeFalse();
     }
 

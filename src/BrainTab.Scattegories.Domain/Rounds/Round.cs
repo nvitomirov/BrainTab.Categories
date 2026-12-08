@@ -5,10 +5,10 @@ namespace BrainTab.Scattegories.Domain.Rounds;
 
 public sealed class Round
 {
-    private readonly Dictionary<Guid, RoundSubmission> _submissions = [];
-    private readonly Dictionary<string, RoundCategory> _categories = new(StringComparer.Ordinal);
-    private TimeSpan _reviewDuration;
+    private readonly List<RoundSubmission> _submissions = [];
+    private readonly List<RoundCategory> _categories = [];
     private RoundReviewStarted? _review;
+    private long ReviewDurationTicks { get; set; } = RoomConfiguration.DefaultReviewDurationPerCategory.Ticks;
 
     private Round(Guid roomId, DateTimeOffset startedAt, DateTimeOffset endsAt)
     {
@@ -21,28 +21,23 @@ public sealed class Round
     public Guid RoomId { get; }
     public DateTimeOffset StartedAt { get; }
     public DateTimeOffset EndsAt { get; }
+    public TimeSpan ReviewDuration => TimeSpan.FromTicks(ReviewDurationTicks);
+    public IReadOnlyList<RoundCategory> Categories => _categories.AsReadOnly();
+    public IReadOnlyList<RoundSubmission> Submissions => _submissions.AsReadOnly();
     public RoundPhase Phase => _review is null ? RoundPhase.Answering : RoundPhase.Reviewing;
 
     public static Round Start(Room room, DateTimeOffset startedAt)
     {
         ArgumentNullException.ThrowIfNull(room);
-        if (room.Columns.Count == 0)
+        if (room.Columns.Count == 0 || room.Columns.Select(column => column.Key).Distinct(StringComparer.Ordinal).Count() != room.Columns.Count)
         {
-            throw new InvalidOperationException("A round must have at least one category.");
+            throw new InvalidOperationException("A round must have at least one category and each category key must be unique.");
         }
 
         var round = Start(room.Id, startedAt, room.Configuration.RoundDuration);
-        round._reviewDuration = room.Configuration.ReviewDurationPerCategory;
-
-        foreach (var (column, position) in room.Columns.Select((column, position) => (column, position)))
-        {
-            round._categories.Add(column.Key, new RoundCategory(column.Key, position));
-        }
-
-        foreach (var member in room.Members)
-        {
-            round._submissions.Add(member.Id, new RoundSubmission(member.Id));
-        }
+        round.ReviewDurationTicks = room.Configuration.ReviewDurationPerCategory.Ticks;
+        round._categories.AddRange(room.Columns.Select((column, position) => new RoundCategory(column.Key, position)));
+        round._submissions.AddRange(room.Members.Select(member => new RoundSubmission(member.Id)));
 
         return round;
     }
@@ -60,9 +55,8 @@ public sealed class Round
     }
 
     public RoundSubmission GetSubmission(Guid memberId)
-        => _submissions.TryGetValue(memberId, out var submission)
-            ? submission
-            : throw new InvalidOperationException("The member is not a participant in this round.");
+        => _submissions.Find(submission => submission.MemberId == memberId)
+            ?? throw new InvalidOperationException("The member is not a participant in this round.");
 
     public void SaveDraft(Guid memberId, IReadOnlyList<RoundAnswer> answers, DateTimeOffset now)
         => SaveAnswers(memberId, answers, now, submittedAt: null);
@@ -71,7 +65,7 @@ public sealed class Round
     {
         SaveAnswers(memberId, answers, now, submittedAt: now);
 
-        return _submissions.Values.All(submission => submission.SubmittedAt.HasValue)
+        return _submissions.All(submission => submission.SubmittedAt.HasValue)
             ? StartReview(now)
             : null;
     }
@@ -96,7 +90,7 @@ public sealed class Round
         var categories = new HashSet<string>(StringComparer.Ordinal);
         foreach (var answer in answers)
         {
-            if (!_categories.ContainsKey(answer.CategoryKey) || !categories.Add(answer.CategoryKey))
+            if (!_categories.Exists(category => category.Key == answer.CategoryKey) || !categories.Add(answer.CategoryKey))
             {
                 throw new ArgumentException("Each answer must belong to a distinct category in this round.", nameof(answers));
             }
@@ -107,10 +101,10 @@ public sealed class Round
 
     private RoundReviewStarted StartReview(DateTimeOffset now)
     {
-        var firstCategory = _categories.Values.MinBy(category => category.Position)
+        var firstCategory = _categories.MinBy(category => category.Position)
             ?? throw new InvalidOperationException("The round has no review categories.");
 
-        _review = new RoundReviewStarted(RoomId, Id, firstCategory.Key, now, now + _reviewDuration);
+        _review = new RoundReviewStarted(RoomId, Id, firstCategory.Key, now, now + ReviewDuration);
         return _review;
     }
 }

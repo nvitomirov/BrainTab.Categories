@@ -28,7 +28,7 @@ public sealed class StartGameHandler
     {
         ArgumentNullException.ThrowIfNull(room);
 
-        var firstRound = Round.Start(room.Id, startedAt, room.Configuration.RoundDuration);
+        var firstRound = Round.Start(room, startedAt);
         var gameStarted = room.StartGame(requestingMemberId);
 
         return new StartGameResult(firstRound, gameStarted);

@@ -35,7 +35,7 @@ public class RoundTests
         var review = round.Expire(round.EndsAt)!;
 
         review.CategoryKey.Should().Be("country");
-        review.ReviewEndsAt.Should().Be(round.EndsAt.AddSeconds(15));
+        review.ReviewEndsAt.Should().Be(round.EndsAt.AddSeconds(20));
         round.Phase.Should().Be(RoundPhase.Reviewing);
         round.GetSubmission(ana).Answers.Should().Equal(anaAnswers);
         round.GetSubmission(marko).Answers.Should().Equal(markoDraft);
@@ -54,7 +54,7 @@ public class RoundTests
         var review = round.SubmitAnswers(marko, [new("country", "Sweden")], submittedAt)!;
 
         round.Phase.Should().Be(RoundPhase.Reviewing);
-        review.ReviewEndsAt.Should().Be(submittedAt.AddSeconds(15));
+        review.ReviewEndsAt.Should().Be(submittedAt.AddSeconds(20));
         round.Expire(round.EndsAt).Should().BeNull();
     }
 

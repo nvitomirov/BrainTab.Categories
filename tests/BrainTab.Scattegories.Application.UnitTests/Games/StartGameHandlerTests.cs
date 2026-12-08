@@ -27,6 +27,14 @@ public class StartGameHandlerTests
         result.FirstRound.RoomId.Should().Be(room.Id);
         result.FirstRound.StartedAt.Should().Be(StartedAt);
         result.FirstRound.EndsAt.Should().Be(new DateTimeOffset(2026, 12, 3, 12, 2, 0, TimeSpan.Zero));
+        foreach (var member in room.Members)
+        {
+            result.FirstRound.GetSubmission(member.Id).MemberId.Should().Be(member.Id);
+        }
+
+        var review = result.FirstRound.Expire(result.FirstRound.EndsAt)!;
+        review.CategoryKey.Should().Be(configuration.Columns[0].Key);
+        review.ReviewEndsAt.Should().Be(result.FirstRound.EndsAt + configuration.ReviewDurationPerCategory);
         result.Event.Should().Be(new GameStarted(room.Id));
         var saved = store.SavedGames.Should().ContainSingle().Which;
         saved.Room.Should().BeSameAs(room);

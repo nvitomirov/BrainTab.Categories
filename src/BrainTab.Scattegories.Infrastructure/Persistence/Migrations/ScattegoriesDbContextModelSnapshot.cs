@@ -94,6 +94,12 @@ namespace BrainTab.Scattegories.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("round_number");
 
+                    b.Property<long>("ReviewDurationTicks")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("review_duration_ticks")
+                        .HasDefaultValue(200000000L);
+
                     b.Property<Guid>("RoomId")
                         .HasColumnType("uuid")
                         .HasColumnName("room_id");
@@ -239,6 +245,28 @@ namespace BrainTab.Scattegories.Infrastructure.Persistence.Migrations
                         .HasForeignKey("RoomId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.OwnsMany("BrainTab.Scattegories.Domain.Rounds.RoundCategory", "Categories", b1 =>
+                        {
+                            b1.Property<Guid>("RoundId").HasColumnType("uuid").HasColumnName("round_id");
+                            b1.Property<int>("Position").HasColumnType("integer").HasColumnName("position");
+                            b1.Property<string>("Key").IsRequired().HasColumnType("text").HasColumnName("category_key");
+                            b1.HasKey("RoundId", "Position");
+                            b1.ToTable("round_categories", (string)null);
+                            b1.WithOwner().HasForeignKey("RoundId");
+                        });
+
+                    b.OwnsMany("BrainTab.Scattegories.Domain.Rounds.RoundSubmission", "Submissions", b1 =>
+                        {
+                            b1.Property<Guid>("RoundId").HasColumnType("uuid").HasColumnName("round_id");
+                            b1.Property<Guid>("MemberId").HasColumnType("uuid").HasColumnName("member_id");
+                            b1.HasKey("RoundId", "MemberId");
+                            b1.ToTable("round_submissions", (string)null);
+                            b1.WithOwner().HasForeignKey("RoundId");
+                        });
+
+                    b.Navigation("Categories");
+                    b.Navigation("Submissions");
                 });
 
             modelBuilder.Entity("BrainTab.Scattegories.Domain.Rooms.Room", b =>
