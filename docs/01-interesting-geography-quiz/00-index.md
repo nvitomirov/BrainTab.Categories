@@ -77,3 +77,7 @@ The table describes the target architecture. Domain rules, game-start processing
 | Round worker | Round expiration, finalization, and cleanup |
 | Playwright | Browser E2E tests |
 | CI/CD | Build, test, deployment, and migrations |
+
+## Current design specification
+
+The [MVP design specification](../superpowers/specs/interesting-geography-quiz-design.md) was originally drafted on November 22, 2026 and updated on December 3, 2026. It summarizes the current web prototype plan. The numbered documents above provide the detailed design.

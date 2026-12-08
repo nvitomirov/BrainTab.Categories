@@ -22,7 +22,7 @@ The earlier React Native + Expo + Supabase proposal has been superseded for this
 - The default columns are City, Country, Mountain, Animal, Plant, Object, and Name. The host can change the selection and add custom columns. Custom columns do not require automatic validators or examples.
 - Proposed pilot capacity is 2–8 players, with 4 as the default. Answer entry defaults to 90 seconds and is configurable from 30 seconds to 5 minutes. Review lasts 20 seconds per category.
 - The proposed alphabet is Serbian Latin, including diacritics and the digraphs Lj, Nj, and Dž. The server chooses the letter and uses server timestamps for all deadlines.
-- Each player sees only their own answer text during entry. After the round deadline, the server rejects edits and opens one review category at a time. All players see the active category's answers together.
+- Each player sees only their own answer text during entry. The browser automatically saves the current draft after a short typing pause and shows when the server has accepted it. Players can submit and lock their answers early. At the server deadline, the round closes using each player's final submission or latest accepted draft. Review then shows one category at a time, with all players seeing the active category's answers together.
 - The round's eligible voter set is frozen before review. A player may vote on another player's filled answer but not their own. A filled answer is accepted by default and is rejected only if more than half of all other eligible players vote to reject before the category deadline. Abstentions count toward the denominator. With three players, rejection needs 2 of 2 votes; with four, 2 of 3; with five, 3 of 4.
 - Empty and rejected answers score 0. An accepted unique answer scores 10; an accepted duplicate in the same category and round scores 5 per player. Duplicate comparison trims surrounding whitespace, applies consistent Unicode normalization, and folds case. Original entries remain visible in results.
 - A verified example may be shown for an empty cell after the round. It does not earn points or determine validity. If no example exists, the UI says so.
@@ -56,6 +56,7 @@ Accounts, passwords, public profiles, friends, public matchmaking, persistent pl
 
 ## Open decisions
 
+- For production, consider sending draft changes immediately in the final seconds so a pending typing delay cannot hold back a completed answer. Network latency can still push an update past the server deadline. Decide whether to allow a short window for final drafts to arrive after the browser locks input at zero. If we adopt that window, the server will open review after it closes. Define the window and its acceptance rules during production implementation, since arrival time alone cannot establish when a player finished typing.
 - Confirm the return period, behavior with one remaining player, answer length limits, and maximum custom columns.
 - Confirm the invitation URL format and behavior when it is reopened.
 - Define and seed the verified example set by category and letter.
