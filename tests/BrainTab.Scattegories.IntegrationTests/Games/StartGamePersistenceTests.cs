@@ -14,6 +14,8 @@ using BrainTab.Scattegories.Infrastructure.Persistence.Rooms;
 using BrainTab.Scattegories.Infrastructure.Persistence.Rounds;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Npgsql;
 using NUnit.Framework;
 using Testcontainers.PostgreSql;
@@ -282,6 +284,50 @@ public class StartGamePersistenceTests
         }
     }
 
+    [Test]
+    public async Task RoundExpirationWorkers_PickUpOverdueRoundsAndLeaveFutureRoundsOpen()
+    {
+        var room = await SaveLobbyAsync();
+        var overdue = (await StartAsync(room)).FirstRound;
+        var futureRoom = await SaveLobbyAsync();
+        var future = (await StartAsync(futureRoom, overdue.EndsAt)).FirstRound;
+        var draft = new RoundAnswer("city", "Beograd");
+        await new SaveRoundDraftHandler(new RoundStore(_options), new FixedClock(StartedAt))
+            .HandleAsync(overdue.Id, room.HostMemberId, [draft]);
+
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddDbContext<ScattegoriesDbContext>(options => options.UseNpgsql(_postgres!.GetConnectionString()));
+        services.AddSingleton<TimeProvider>(new FixedClock(overdue.EndsAt));
+        services.AddRoundExpiration();
+        await using var firstHost = services.BuildServiceProvider();
+        await using var secondHost = services.BuildServiceProvider();
+        var workers = new[] { firstHost.GetRequiredService<IHostedService>(), secondHost.GetRequiredService<IHostedService>() };
+
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        try
+        {
+            await Task.WhenAll(workers.Select(worker => worker.StartAsync(timeout.Token)));
+            while ((await ReloadRoundAsync(overdue.Id)).Phase == RoundPhase.Answering)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(50), timeout.Token);
+            }
+        }
+        finally
+        {
+            await Task.WhenAll(workers.Select(worker => worker.StopAsync(CancellationToken.None)));
+        }
+
+        var saved = await ReloadRoundAsync(overdue.Id);
+        saved.GetSubmission(room.HostMemberId).Answers.Should().Equal(draft);
+        (await ReloadRoundAsync(future.Id)).Phase.Should().Be(RoundPhase.Answering);
+        await using var db = new ScattegoriesDbContext(_options);
+        (await ReadOutboxMessagesAsync(db, room.Id))
+            .Should().ContainSingle(message => message.EventType == nameof(RoundReviewStarted));
+        (await ReadOutboxMessagesAsync(db, futureRoom.Id))
+            .Should().ContainSingle().Which.EventType.Should().Be(nameof(GameStarted));
+    }
+
     private async Task<Round> ReloadRoundAsync(Guid roundId)
     {
         await using var db = new ScattegoriesDbContext(_options);
@@ -306,10 +352,10 @@ public class StartGamePersistenceTests
         return room;
     }
 
-    private async Task<StartGameResult> StartAsync(Room room)
+    private async Task<StartGameResult> StartAsync(Room room, DateTimeOffset? startedAt = null)
     {
         await using var db = new ScattegoriesDbContext(_options);
-        return await new StartGameHandler().HandleAsync(new GameStore(db), room.Id, room.HostMemberId, StartedAt);
+        return await new StartGameHandler().HandleAsync(new GameStore(db), room.Id, room.HostMemberId, startedAt ?? StartedAt);
     }
 
     private static async Task<bool> TryStartAsync(IGameStore store, Room room)

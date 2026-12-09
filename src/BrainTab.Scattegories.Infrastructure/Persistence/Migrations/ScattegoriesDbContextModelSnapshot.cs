@@ -114,6 +114,10 @@ namespace BrainTab.Scattegories.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("EndsAt", "Id")
+                        .HasDatabaseName("ix_rounds_pending_expiration")
+                        .HasFilter("review IS NULL");
+
                     b.HasIndex("RoomId", "Number")
                         .IsUnique();
 
