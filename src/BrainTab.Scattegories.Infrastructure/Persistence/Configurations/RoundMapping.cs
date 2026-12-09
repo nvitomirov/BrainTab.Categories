@@ -26,6 +26,9 @@ internal sealed class RoundMapping : IEntityTypeConfiguration<Round>
             .HasConversion(timestamp => timestamp.ToUniversalTime(), timestamp => timestamp);
         entity.HasOne<Room>().WithMany().HasForeignKey(round => round.RoomId);
         entity.HasIndex(nameof(Round.RoomId), Number).IsUnique();
+        entity.HasIndex(round => new { round.EndsAt, round.Id })
+            .HasDatabaseName("ix_rounds_pending_expiration")
+            .HasFilter("review IS NULL");
         entity.Property<long>("ReviewDurationTicks")
             .HasColumnName("review_duration_ticks")
             .HasDefaultValue(RoomConfiguration.DefaultReviewDurationPerCategory.Ticks);
