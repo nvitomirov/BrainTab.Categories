@@ -97,8 +97,8 @@ namespace BrainTab.Scattegories.Infrastructure.Persistence.Migrations
                     b.Property<long>("ReviewDurationTicks")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("bigint")
-                        .HasColumnName("review_duration_ticks")
-                        .HasDefaultValue(200000000L);
+                        .HasDefaultValue(200000000L)
+                        .HasColumnName("review_duration_ticks");
 
                     b.Property<Guid>("RoomId")
                         .HasColumnType("uuid")
@@ -107,6 +107,10 @@ namespace BrainTab.Scattegories.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("StartedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("started_at");
+
+                    b.Property<string>("_review")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("review");
 
                     b.HasKey("Id");
 
@@ -125,8 +129,8 @@ namespace BrainTab.Scattegories.Infrastructure.Persistence.Migrations
                     b.Property<int>("AttemptCount")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("integer")
-                        .HasColumnName("attempt_count")
-                        .HasDefaultValue(0);
+                        .HasDefaultValue(0)
+                        .HasColumnName("attempt_count");
 
                     b.Property<string>("EventType")
                         .IsRequired()
@@ -248,24 +252,58 @@ namespace BrainTab.Scattegories.Infrastructure.Persistence.Migrations
 
                     b.OwnsMany("BrainTab.Scattegories.Domain.Rounds.RoundCategory", "Categories", b1 =>
                         {
-                            b1.Property<Guid>("RoundId").HasColumnType("uuid").HasColumnName("round_id");
-                            b1.Property<int>("Position").HasColumnType("integer").HasColumnName("position");
-                            b1.Property<string>("Key").IsRequired().HasColumnType("text").HasColumnName("category_key");
+                            b1.Property<Guid>("RoundId")
+                                .HasColumnType("uuid")
+                                .HasColumnName("round_id");
+
+                            b1.Property<int>("Position")
+                                .HasColumnType("integer")
+                                .HasColumnName("position");
+
+                            b1.Property<string>("Key")
+                                .IsRequired()
+                                .HasColumnType("text")
+                                .HasColumnName("category_key");
+
                             b1.HasKey("RoundId", "Position");
+
                             b1.ToTable("round_categories", (string)null);
-                            b1.WithOwner().HasForeignKey("RoundId");
+
+                            b1.WithOwner()
+                                .HasForeignKey("RoundId");
                         });
 
                     b.OwnsMany("BrainTab.Scattegories.Domain.Rounds.RoundSubmission", "Submissions", b1 =>
                         {
-                            b1.Property<Guid>("RoundId").HasColumnType("uuid").HasColumnName("round_id");
-                            b1.Property<Guid>("MemberId").HasColumnType("uuid").HasColumnName("member_id");
+                            b1.Property<Guid>("RoundId")
+                                .HasColumnType("uuid")
+                                .HasColumnName("round_id");
+
+                            b1.Property<Guid>("MemberId")
+                                .HasColumnType("uuid")
+                                .HasColumnName("member_id");
+
+                            b1.Property<string>("Answers")
+                                .IsRequired()
+                                .ValueGeneratedOnAdd()
+                                .HasColumnType("jsonb")
+                                .HasColumnName("answers")
+                                .HasDefaultValueSql("'[]'::jsonb");
+
+                            b1.Property<DateTimeOffset?>("SubmittedAt")
+                                .HasColumnType("timestamp with time zone")
+                                .HasColumnName("submitted_at");
+
                             b1.HasKey("RoundId", "MemberId");
+
                             b1.ToTable("round_submissions", (string)null);
-                            b1.WithOwner().HasForeignKey("RoundId");
+
+                            b1.WithOwner()
+                                .HasForeignKey("RoundId");
                         });
 
                     b.Navigation("Categories");
+
                     b.Navigation("Submissions");
                 });
 
