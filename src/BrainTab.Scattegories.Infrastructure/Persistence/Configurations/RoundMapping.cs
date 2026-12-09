@@ -1,6 +1,9 @@
+using System.Text.Json;
 using BrainTab.Scattegories.Domain.Rooms;
 using BrainTab.Scattegories.Domain.Rounds;
+using BrainTab.Scattegories.Domain.Rounds.Events;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace BrainTab.Scattegories.Infrastructure.Persistence.Configurations;
@@ -26,6 +29,12 @@ internal sealed class RoundMapping : IEntityTypeConfiguration<Round>
         entity.Property<long>("ReviewDurationTicks")
             .HasColumnName("review_duration_ticks")
             .HasDefaultValue(RoomConfiguration.DefaultReviewDurationPerCategory.Ticks);
+        entity.Property<RoundReviewStarted?>("_review")
+            .HasColumnName("review")
+            .HasColumnType("jsonb")
+            .HasConversion(
+                review => JsonSerializer.Serialize(review, JsonSerializerOptions.Web),
+                json => JsonSerializer.Deserialize<RoundReviewStarted>(json, JsonSerializerOptions.Web));
 
         entity.OwnsMany(round => round.Categories, category =>
         {
@@ -45,8 +54,20 @@ internal sealed class RoundMapping : IEntityTypeConfiguration<Round>
             submission.Property<Guid>("RoundId").HasColumnName("round_id");
             submission.Property(item => item.MemberId).HasColumnName("member_id").ValueGeneratedNever();
             submission.HasKey("RoundId", nameof(RoundSubmission.MemberId));
-            submission.Ignore(item => item.Answers);
-            submission.Ignore(item => item.SubmittedAt);
+            submission.Property(item => item.Answers)
+                .HasColumnName("answers")
+                .HasColumnType("jsonb")
+                .HasDefaultValueSql("'[]'::jsonb")
+                .HasConversion(
+                    answers => JsonSerializer.Serialize(answers, JsonSerializerOptions.Web),
+                    json => Array.AsReadOnly(JsonSerializer.Deserialize<RoundAnswer[]>(json, JsonSerializerOptions.Web)!),
+                    new ValueComparer<IReadOnlyList<RoundAnswer>>(
+                        (left, right) => left!.SequenceEqual(right!),
+                        answers => answers.Aggregate(0, (hash, answer) => HashCode.Combine(hash, answer)),
+                        answers => answers));
+            submission.Property(item => item.SubmittedAt)
+                .HasColumnName("submitted_at")
+                .HasConversion(timestamp => timestamp!.Value.ToUniversalTime(), timestamp => timestamp);
         });
         entity.Navigation(round => round.Submissions).HasField("_submissions").UsePropertyAccessMode(PropertyAccessMode.Field);
     }
