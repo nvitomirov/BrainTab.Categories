@@ -1,5 +1,41 @@
+x-api: &api
+  build: .
+  image: braintab-scattegories-api:local
+  environment:
+    BRAINTAB_POSTGRESQL: "Host=postgres;Database=scattegories;Username=scattegories"
+    BRAINTAB_POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in your local .env file}
+
 services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: scattegories
+      POSTGRES_USER: scattegories
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in your local .env file}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  migrate:
+    <<: *api
+    command: ["migrate"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   api:
-    build: .
+    <<: *api
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     ports:
       - "127.0.0.1:5188:8080"
+
+volumes:
+  postgres-data:

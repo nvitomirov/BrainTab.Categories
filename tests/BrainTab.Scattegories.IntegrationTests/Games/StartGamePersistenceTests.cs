@@ -285,8 +285,10 @@ public class StartGamePersistenceTests
     }
 
     [Test]
-    public async Task RoundExpirationWorkers_PickUpOverdueRoundsAndLeaveFutureRoundsOpen()
+    public async Task RoundExpirationWorkers_SkipLockedRoundAndPickItUpAfterRelease()
     {
+        var lockedRoom = await SaveLobbyAsync();
+        var locked = (await StartAsync(lockedRoom, StartedAt.AddSeconds(-1))).FirstRound;
         var room = await SaveLobbyAsync();
         var overdue = (await StartAsync(room)).FirstRound;
         var futureRoom = await SaveLobbyAsync();
@@ -305,10 +307,22 @@ public class StartGamePersistenceTests
         var workers = new[] { firstHost.GetRequiredService<IHostedService>(), secondHost.GetRequiredService<IHostedService>() };
 
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        await using var lockDb = new ScattegoriesDbContext(_options);
+        await using var hold = await lockDb.Database.BeginTransactionAsync(timeout.Token);
+        await lockDb.Database.SqlQuery<Guid>($"""
+            SELECT id FROM rounds WHERE id = {locked.Id} FOR UPDATE
+            """).ToListAsync(timeout.Token);
         try
         {
             await Task.WhenAll(workers.Select(worker => worker.StartAsync(timeout.Token)));
             while ((await ReloadRoundAsync(overdue.Id)).Phase == RoundPhase.Answering)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(50), timeout.Token);
+            }
+
+            (await ReloadRoundAsync(locked.Id)).Phase.Should().Be(RoundPhase.Answering);
+            await hold.RollbackAsync(timeout.Token);
+            while ((await ReloadRoundAsync(locked.Id)).Phase == RoundPhase.Answering)
             {
                 await Task.Delay(TimeSpan.FromMilliseconds(50), timeout.Token);
             }
@@ -323,6 +337,8 @@ public class StartGamePersistenceTests
         (await ReloadRoundAsync(future.Id)).Phase.Should().Be(RoundPhase.Answering);
         await using var db = new ScattegoriesDbContext(_options);
         (await ReadOutboxMessagesAsync(db, room.Id))
+            .Should().ContainSingle(message => message.EventType == nameof(RoundReviewStarted));
+        (await ReadOutboxMessagesAsync(db, lockedRoom.Id))
             .Should().ContainSingle(message => message.EventType == nameof(RoundReviewStarted));
         (await ReadOutboxMessagesAsync(db, futureRoom.Id))
             .Should().ContainSingle().Which.EventType.Should().Be(nameof(GameStarted));

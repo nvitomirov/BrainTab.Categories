@@ -21,4 +21,12 @@ Proposed tools are k6 for HTTP traffic and a player simulator for SignalR. Use i
 
 The report includes command errors, worker lag, PostgreSQL CPU and connections, lock waits, Redis latency, SignalR reconnections, and process memory. After interruptions, inspect actual test room records and compare results with expectations.
 
+## Round expiration backlog
+
+Measure how many overdue rounds are waiting for review, how long the oldest has been waiting, and the time from `EndsAt` to the start of review. After a load spike, check whether these values return to baseline. A backlog delays review while answer submission still closes at `EndsAt`.
+
+Each PostgreSQL-backed API replica runs one expiration worker. A worker processes one round per transaction and immediately looks for another due round. PostgreSQL's `FOR UPDATE SKIP LOCKED` lets replicas process different rounds concurrently.
+
+If the backlog keeps growing or transitions repeatedly miss the 5-second pilot target, compare the rate at which rounds expire with the rate at which they enter review. Check PostgreSQL CPU, connection usage, and lock waits before adding replicas. If PostgreSQL has capacity and the API needs more replicas, scale the API and workers together. If the API has enough capacity and round expiration remains the bottleneck, consider a separate worker deployment so it can scale independently. Repeat the load trial to verify that the backlog drains and each round produces exactly one review-start event.
+
 [← Documentation index](../00-index.md)

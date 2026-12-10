@@ -1,4 +1,3 @@
-using BrainTab.Scattegories.Application.Rounds.Commands.ExpireRound;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -11,7 +10,6 @@ internal sealed class RoundExpirationWorker(
     TimeProvider clock,
     ILogger<RoundExpirationWorker> logger) : BackgroundService
 {
-    private const int BatchSize = 100;
     private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(1);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -41,15 +39,17 @@ internal sealed class RoundExpirationWorker(
     private async Task ExpireDueRoundsAsync(CancellationToken cancellationToken)
     {
         await using var scope = scopeFactory.CreateAsyncScope();
-        var database = scope.ServiceProvider.GetRequiredService<ScattegoriesDbContext>();
-        var handler = scope.ServiceProvider.GetRequiredService<ExpireRoundHandler>();
+        var options = scope.ServiceProvider.GetRequiredService<DbContextOptions<ScattegoriesDbContext>>();
         var cutoff = clock.GetUtcNow();
         DueRound? after = null;
 
         while (true)
         {
+            await using var database = new ScattegoriesDbContext(options);
+            await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
+
             // Rounds created before the start snapshot migration have no review categories.
-            var batch = await database.Database.SqlQuery<DueRound>($"""
+            var claimed = await database.Database.SqlQuery<DueRound>($"""
                 SELECT round.id AS "Id", round.ends_at AS "EndsAt"
                 FROM rounds AS round
                 WHERE round.review IS NULL
@@ -58,27 +58,27 @@ internal sealed class RoundExpirationWorker(
                        OR (round.ends_at, round.id) > ({after?.EndsAt}, {after?.Id}))
                   AND EXISTS (SELECT 1 FROM round_categories WHERE round_id = round.id)
                 ORDER BY round.ends_at, round.id
-                LIMIT {BatchSize}
+                LIMIT 1
+                FOR UPDATE OF round SKIP LOCKED
                 """).ToListAsync(cancellationToken);
-
-            foreach (var round in batch)
-            {
-                try
-                {
-                    await handler.HandleAsync(round.Id, cancellationToken);
-                }
-                catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
-                {
-                    logger.LogError(exception, "Could not expire round {RoundId}. The round will be retried.", round.Id);
-                }
-            }
-
-            if (batch.Count < BatchSize)
+            var candidate = claimed.SingleOrDefault();
+            if (candidate is null)
             {
                 return;
             }
 
-            after = batch[^1];
+            // Advance past a failed round for this scan so later deadlines can still be processed.
+            after = candidate;
+            try
+            {
+                await RoundStore.ApplyLockedUpdateAsync(
+                    database, candidate.Id, round => round.Expire(clock.GetUtcNow()), cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+            }
+            catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+            {
+                logger.LogError(exception, "Could not expire round {RoundId}. The round will be retried.", candidate.Id);
+            }
         }
     }
 

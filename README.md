@@ -25,13 +25,17 @@ The checklist reflects the current implementation and the work planned for the p
 
 ## Run the mock API with Docker
 
-With Docker running in Linux container mode and Docker Compose installed, run this command from the repository root.
+With Docker running in Linux container mode and Docker Compose installed, copy `.env.example` to `.env` in the repository root and set `POSTGRES_PASSWORD` to your local database password. For an existing database volume, use the current PostgreSQL password. For a deployment, supply the password from the deployment's secret manager.
+
+Run this command from the repository root.
 
 ```sh
 docker compose up --build
 ```
 
-Open [Swagger UI](http://localhost:5188/swagger) to try the endpoints. The [health endpoint](http://localhost:5188/api/health) returns `{"status":"ok","mock":true}`. The API listens on the local machine and serves mock data without a database.
+Compose starts PostgreSQL, applies the database migrations, and starts the API and round expiration worker. The `postgres-data` volume keeps the database across restarts. PostgreSQL is available to the Compose services on the internal network.
+
+Open [Swagger UI](http://localhost:5188/swagger) to try the mock HTTP endpoints. The [health endpoint](http://localhost:5188/api/health) returns `{"status":"ok","mock":true}`.
 
 To follow the API logs or stop and remove the container, use these commands from a second terminal.
 

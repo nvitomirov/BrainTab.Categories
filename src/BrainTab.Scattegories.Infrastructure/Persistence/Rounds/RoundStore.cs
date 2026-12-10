@@ -32,6 +32,17 @@ public sealed class RoundStore(DbContextOptions<ScattegoriesDbContext> options) 
             throw new KeyNotFoundException($"Round {roundId} does not exist.");
         }
 
+        var review = await ApplyLockedUpdateAsync(database, roundId, update, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return review;
+    }
+
+    internal static async Task<RoundReviewStarted?> ApplyLockedUpdateAsync(
+        ScattegoriesDbContext database,
+        Guid roundId,
+        Func<Round, RoundReviewStarted?> update,
+        CancellationToken cancellationToken)
+    {
         var round = await database.Rounds.AsTracking().AsSplitQuery()
             .SingleAsync(round => round.Id == roundId, cancellationToken);
         var review = update(round);
@@ -47,7 +58,6 @@ public sealed class RoundStore(DbContextOptions<ScattegoriesDbContext> options) 
         }
 
         await database.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
         return review;
     }
 }
