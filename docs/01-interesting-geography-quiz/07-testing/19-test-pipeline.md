@@ -1,6 +1,6 @@
 # 19. Checks from pull request to production
 
-The diagram is the target release pipeline. Current pull requests to `main` run `dotnet test BrainTab.Scattegories.sln --configuration Release` and a Gitleaks secret scan. The solution includes domain, application, infrastructure, API, and PostgreSQL integration tests. Frontend, deployment, and load checks shown below remain planned.
+The diagram is the target release pipeline. Current pull requests to `main` run `dotnet test BrainTab.Categories.sln --configuration Release` and a Gitleaks secret scan. The solution includes domain, application, infrastructure, API, and PostgreSQL integration tests. Frontend, deployment, and load checks shown below remain planned.
 
 ```mermaid
 flowchart TB

@@ -8,7 +8,7 @@ Diagrams **01–20** follow the numbering from the original discussion. Document
 
 ## Current implementation
 
-The solution contains nine .NET projects: a mock API, domain, application, infrastructure, and five test projects. The application and infrastructure layers implement game start, PostgreSQL persistence, a transactional outbox, and an event dispatch worker. The API exposes sample HTTP responses and room subscriptions but is not yet connected to those layers. The web client, production API handlers, sessions, authorization, and live updates remain planned. See the [domain components](02-components/05-dotnet-components.md), [project diagram](02-components/06-dotnet-projects.md), and [mock API guide](../../src/BrainTab.Scattegories.Api/README.md).
+The solution contains nine .NET projects: a mock API, domain, application, infrastructure, and five test projects. The application and infrastructure layers implement game start, PostgreSQL persistence, a transactional outbox, and an event dispatch worker. The API exposes sample HTTP responses and room subscriptions but is not yet connected to those layers. The web client, production API handlers, sessions, authorization, and live updates remain planned. See the [domain components](02-components/05-dotnet-components.md), [project diagram](02-components/06-dotnet-projects.md), and [mock API guide](../../src/BrainTab.Categories.Api/README.md).
 
 ## 01. System overview
 

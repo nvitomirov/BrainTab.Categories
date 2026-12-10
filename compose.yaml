@@ -1,16 +1,16 @@
 x-api: &api
   build: .
-  image: braintab-scattegories-api:local
+  image: braintab-categories-api:local
   environment:
-    BRAINTAB_POSTGRESQL: "Host=postgres;Database=scattegories;Username=scattegories"
+    BRAINTAB_POSTGRESQL: "Host=postgres;Database=${POSTGRES_DB:-BrainTabCategories};Username=${POSTGRES_USER:-BrainTabCategories}"
     BRAINTAB_POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in your local .env file}
 
 services:
   postgres:
     image: postgres:17-alpine
     environment:
-      POSTGRES_DB: scattegories
-      POSTGRES_USER: scattegories
+      POSTGRES_DB: ${POSTGRES_DB:-BrainTabCategories}
+      POSTGRES_USER: ${POSTGRES_USER:-BrainTabCategories}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in your local .env file}
     volumes:
       - postgres-data:/var/lib/postgresql/data

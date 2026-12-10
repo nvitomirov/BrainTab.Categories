@@ -1,8 +1,8 @@
-# Scattergories
+# Categories
 
 **Work in progress** · A software engineering project by Nebojsa Vitomirov
 
-Scattergories is a multiplayer game prototype that explores the engineering challenges behind a shared, real-time experience. Players join a room, answer categories using a common letter, and review their results together. The project demonstrates my approach to software design, with particular attention to reliability, reconciliation, and observability.
+Categories is a multiplayer game prototype that explores the engineering challenges behind a shared, real-time experience. Players join a room, answer categories using a common letter, and review their results together. The project demonstrates my approach to software design, with particular attention to reliability, reconciliation, and observability.
 
 The backend is designed as a single ASP.NET Core microservice following Clean Architecture. Domain and application logic are separated from infrastructure concerns such as PostgreSQL persistence and event dispatch. The planned React client will use HTTP for commands and snapshots and SignalR for live updates.
 
@@ -25,7 +25,7 @@ The checklist reflects the current implementation and the work planned for the p
 
 ## Run the mock API with Docker
 
-With Docker running in Linux container mode and Docker Compose installed, copy `.env.example` to `.env` in the repository root and set `POSTGRES_PASSWORD` to your local database password. For an existing database volume, use the current PostgreSQL password. For a deployment, supply the password from the deployment's secret manager.
+With Docker running in Linux container mode and Docker Compose installed, copy `.env.example` to `.env` in the repository root and set `POSTGRES_PASSWORD` to your local database password. For a new volume, `POSTGRES_DB` and `POSTGRES_USER` both default to `BrainTabCategories`. For an existing volume, set `POSTGRES_DB`, `POSTGRES_USER`, and `POSTGRES_PASSWORD` in `.env` to the values used when the volume was initialized. For a deployment, supply the password from the deployment's secret manager.
 
 Run this command from the repository root.
 
@@ -48,4 +48,4 @@ docker compose down
 
 I use OpenAI Codex and the Superpowers skill in the development workflow, alongside the project's design, implementation, and testing practices.
 
-The [project documentation](docs/01-interesting-geography-quiz/00-index.md) covers the architecture, game flow, testing strategy, and implementation plan. The [mock API README](src/BrainTab.Scattegories.Api/README.md) describes the available endpoints.
+The [project documentation](docs/01-interesting-geography-quiz/00-index.md) covers the architecture, game flow, testing strategy, and implementation plan. The [mock API README](src/BrainTab.Categories.Api/README.md) describes the available endpoints.

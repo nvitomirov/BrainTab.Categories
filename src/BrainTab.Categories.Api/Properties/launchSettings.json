@@ -1,0 +1,13 @@
+{
+  "profiles": {
+    "BrainTab.Categories.Api": {
+      "commandName": "Project",
+      "launchBrowser": true,
+      "launchUrl": "swagger/index.html",
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      },
+      "applicationUrl": "https://localhost:6301;http://localhost:6302"
+    }
+  }
+}

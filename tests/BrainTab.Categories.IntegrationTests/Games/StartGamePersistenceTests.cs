@@ -1,0 +1,422 @@
+using BrainTab.Categories.Application.Abstractions;
+using BrainTab.Categories.Application.Exceptions;
+using BrainTab.Categories.Application.Games.Commands.StartGame;
+using BrainTab.Categories.Application.Rounds.Commands.SaveRoundDraft;
+using BrainTab.Categories.Application.Rounds.Commands.SubmitRoundAnswers;
+using BrainTab.Categories.Application.Rounds.Commands.ExpireRound;
+using BrainTab.Categories.Domain.Rooms;
+using BrainTab.Categories.Domain.Rooms.Events;
+using BrainTab.Categories.Domain.Rounds;
+using BrainTab.Categories.Domain.Rounds.Events;
+using BrainTab.Categories.Infrastructure.Persistence;
+using BrainTab.Categories.Infrastructure.Persistence.Games;
+using BrainTab.Categories.Infrastructure.Persistence.Rooms;
+using BrainTab.Categories.Infrastructure.Persistence.Rounds;
+using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Npgsql;
+using NUnit.Framework;
+using Testcontainers.PostgreSql;
+
+namespace BrainTab.Categories.IntegrationTests.Games;
+
+public class StartGamePersistenceTests
+{
+    private static readonly DateTimeOffset StartedAt = new(2026, 12, 3, 12, 0, 0, TimeSpan.Zero);
+
+    private PostgreSqlContainer? _postgres;
+    private DbContextOptions<CategoriesDbContext> _options = null!;
+
+    [OneTimeSetUp]
+    public async Task SetUpDatabase()
+    {
+        _postgres = new PostgreSqlBuilder("postgres:17-alpine").Build();
+        await _postgres.StartAsync();
+        _options = new DbContextOptionsBuilder<CategoriesDbContext>()
+            .UseNpgsql(_postgres.GetConnectionString())
+            .Options;
+
+        await using var db = new CategoriesDbContext(_options);
+        await db.Database.MigrateAsync();
+    }
+
+    [OneTimeTearDown]
+    public async Task TearDownDatabase()
+    {
+        if (_postgres is not null)
+        {
+            await _postgres.DisposeAsync();
+        }
+    }
+
+    [Test]
+    public async Task HandleAsync_PersistsTheStartedRoomItsFirstRoundAndTheOutboxMessage()
+    {
+        var room = await SaveLobbyAsync();
+
+        var result = await StartAsync(room);
+
+        await using var verificationDb = new CategoriesDbContext(_options);
+        var saved = await new RoomStore(verificationDb).LoadRoomAsync(room.Id);
+        saved.Should().NotBeNull();
+        saved!.Value.Room.Status.Should().Be(RoomStatus.InGame);
+        saved.Value.Room.HostMemberId.Should().Be(room.HostMemberId);
+        saved.Value.Room.Members.Select(member => member.Id)
+            .Should().Equal(room.Members.Select(member => member.Id));
+        saved.Value.Room.Configuration.Columns.Should().Equal(room.Configuration.Columns);
+        saved.Value.Room.PlayerJoinedEvents.Should().BeEmpty();
+        saved.Value.Version.Should().Be(2);
+
+        var rounds = await ReadRoundsAsync(verificationDb, room.Id);
+        var firstRound = rounds.Should().ContainSingle().Which;
+        firstRound.Id.Should().Be(result.FirstRound.Id);
+        firstRound.Number.Should().Be(1);
+        firstRound.StartedAt.Should().Be(StartedAt);
+        firstRound.EndsAt.Should().Be(new DateTimeOffset(2026, 12, 3, 12, 2, 0, TimeSpan.Zero));
+        var round = await verificationDb.Set<Round>().AsNoTracking().SingleAsync(round => round.Id == firstRound.Id);
+        round.Submissions.Select(submission => submission.MemberId)
+            .Should().BeEquivalentTo(room.Members.Select(member => member.Id));
+        round.Categories.OrderBy(category => category.Position).Select(category => category.Key)
+            .Should().Equal(room.Columns.Select(column => column.Key));
+        round.ReviewDuration.Should().Be(room.Configuration.ReviewDurationPerCategory);
+        result.Event.RoomId.Should().Be(room.Id);
+
+        var messages = await ReadOutboxMessagesAsync(verificationDb, room.Id);
+        var message = messages.Should().ContainSingle().Which;
+        message.Id.Should().NotBeEmpty();
+        message.EventType.Should().Be(nameof(GameStarted));
+        message.RoomId.Should().Be(room.Id);
+        message.RoundId.Should().Be(firstRound.Id);
+        message.OccurredAt.Should().Be(StartedAt);
+        message.ProcessedAt.Should().BeNull();
+    }
+
+    [Test]
+    public async Task AddRoomAsync_PersistsSeparateRoomsCreatedWithTheSameConfiguration()
+    {
+        var configuration = RoomConfiguration.Create();
+        var first = Room.Create(Guid.NewGuid(), Guid.NewGuid().ToString("N"), configuration);
+        var second = Room.Create(Guid.NewGuid(), Guid.NewGuid().ToString("N"), configuration);
+        await using (var db = new CategoriesDbContext(_options))
+        {
+            var store = new RoomStore(db);
+            await store.AddRoomAsync(first);
+            await store.AddRoomAsync(second);
+        }
+
+        await using var verificationDb = new CategoriesDbContext(_options);
+        var verificationStore = new RoomStore(verificationDb);
+        var savedFirst = (await verificationStore.LoadRoomAsync(first.Id))!.Value.Room;
+        var savedSecond = (await verificationStore.LoadRoomAsync(second.Id))!.Value.Room;
+
+        savedFirst.Columns.Should().Equal(configuration.Columns);
+        savedSecond.Columns.Should().Equal(configuration.Columns);
+        savedFirst.HostMemberId.Should().Be(first.HostMemberId);
+        savedSecond.HostMemberId.Should().Be(second.HostMemberId);
+    }
+
+    [Test]
+    public async Task HandleAsync_RollsBackTheRoomChangeWhenTheRoundInsertFails()
+    {
+        var room = await SaveLobbyAsync();
+        var existingRoundId = Guid.NewGuid();
+        await using (var db = new CategoriesDbContext(_options))
+        {
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO rounds (id, room_id, round_number, started_at, ends_at)
+                VALUES ({existingRoundId}, {room.Id}, 1, {StartedAt}, {StartedAt.AddMinutes(2)})
+                """);
+        }
+
+        Func<Task> start = () => StartAsync(room);
+
+        await start.Should().ThrowAsync<DbUpdateException>();
+        await using var verificationDb = new CategoriesDbContext(_options);
+        var saved = await new RoomStore(verificationDb).LoadRoomAsync(room.Id);
+        saved!.Value.Room.Status.Should().Be(RoomStatus.Lobby);
+        saved.Value.Version.Should().Be(1);
+        var rounds = await ReadRoundsAsync(verificationDb, room.Id);
+        rounds.Should().ContainSingle().Which.Id.Should().Be(existingRoundId);
+        (await ReadOutboxMessagesAsync(verificationDb, room.Id)).Should().BeEmpty();
+    }
+
+    [Test]
+    public async Task HandleAsync_RollsBackRoomAndRoundWhenTheOutboxInsertFails()
+    {
+        var room = await SaveLobbyAsync();
+        await using var db = new CategoriesDbContext(_options);
+        await db.Database.ExecuteSqlRawAsync("""
+            ALTER TABLE outbox_messages
+            ADD CONSTRAINT reject_game_started_for_test CHECK (event_type <> 'GameStarted') NOT VALID
+            """);
+
+        try
+        {
+            Func<Task> start = () => StartAsync(room);
+            var failure = await start.Should().ThrowAsync<DbUpdateException>();
+            var databaseError = failure.Which.InnerException.Should().BeOfType<PostgresException>().Which;
+            databaseError.SqlState.Should().Be(PostgresErrorCodes.CheckViolation);
+            databaseError.ConstraintName.Should().Be("reject_game_started_for_test");
+        }
+        finally
+        {
+            await db.Database.ExecuteSqlRawAsync(
+                "ALTER TABLE outbox_messages DROP CONSTRAINT reject_game_started_for_test");
+        }
+
+        var saved = await new RoomStore(db).LoadRoomAsync(room.Id);
+        saved!.Value.Room.Status.Should().Be(RoomStatus.Lobby);
+        saved.Value.Version.Should().Be(1);
+        (await ReadRoundsAsync(db, room.Id)).Should().BeEmpty();
+        (await ReadOutboxMessagesAsync(db, room.Id)).Should().BeEmpty();
+    }
+
+    [Test]
+    public async Task StartFromTwoLoadedVersions_PersistsExactlyOneRoundAndOneOutboxMessage()
+    {
+        var room = await SaveLobbyAsync();
+        await using var firstDb = new CategoriesDbContext(_options);
+        await using var secondDb = new CategoriesDbContext(_options);
+        var firstStore = new GameStore(firstDb);
+        var secondStore = new GameStore(secondDb);
+        var first = (await firstStore.LoadRoomAsync(room.Id))!.Value;
+        var second = (await secondStore.LoadRoomAsync(room.Id))!.Value;
+
+        var outcomes = await Task.WhenAll(
+            TryStartAsync(new GameStoreWithLoadedRoom(firstStore, first), room),
+            TryStartAsync(new GameStoreWithLoadedRoom(secondStore, second), room));
+
+        outcomes.Should().ContainSingle(outcome => outcome);
+        await using var verificationDb = new CategoriesDbContext(_options);
+        var saved = await new RoomStore(verificationDb).LoadRoomAsync(room.Id);
+        saved!.Value.Room.Status.Should().Be(RoomStatus.InGame);
+        saved.Value.Version.Should().Be(2);
+        var rounds = await ReadRoundsAsync(verificationDb, room.Id);
+        var round = rounds.Should().ContainSingle().Which;
+        var messages = await ReadOutboxMessagesAsync(verificationDb, room.Id);
+        messages.Should().ContainSingle().Which.RoundId.Should().Be(round.Id);
+    }
+
+    [Test]
+    public async Task SaveDraft_CanReloadAndClearAnswers()
+    {
+        var room = await SaveLobbyAsync();
+        var round = (await StartAsync(room)).FirstRound;
+        var handler = new SaveRoundDraftHandler(new RoundStore(_options), new FixedClock(StartedAt));
+        var answer = new RoundAnswer("city", "Beograd");
+
+        await handler.HandleAsync(round.Id, room.HostMemberId, [answer]);
+        (await ReloadRoundAsync(round.Id)).GetSubmission(room.HostMemberId).Answers.Should().Equal(answer);
+
+        await handler.HandleAsync(round.Id, room.HostMemberId, []);
+        var saved = await ReloadRoundAsync(round.Id);
+        saved.GetSubmission(room.HostMemberId).Answers.Should().BeEmpty();
+        saved.Phase.Should().Be(RoundPhase.Answering);
+        await using var db = new CategoriesDbContext(_options);
+        (await ReadOutboxMessagesAsync(db, room.Id)).Should().ContainSingle().Which.EventType.Should().Be(nameof(GameStarted));
+    }
+
+    [Test]
+    public async Task FinalSubmissionAndExpiration_StartReviewOnlyOnce()
+    {
+        var room = await SaveLobbyAsync();
+        var round = (await StartAsync(room)).FirstRound;
+        var store = new RoundStore(_options);
+        var submit = new SubmitRoundAnswersHandler(store, new FixedClock(round.EndsAt.AddSeconds(-1)));
+        var expire = new ExpireRoundHandler(store, new FixedClock(round.EndsAt));
+        var lastMember = room.Members.Single(member => member.Id != room.HostMemberId);
+        await submit.HandleAsync(round.Id, room.HostMemberId, [new("country", "Srbija")]);
+
+        var submission = TrySubmitLastAsync();
+        var expiration = expire.HandleAsync(round.Id);
+        await Task.WhenAll(submission, expiration);
+
+        new[] { await submission, await expiration }.OfType<RoundReviewStarted>().Should().ContainSingle();
+        (await expire.HandleAsync(round.Id)).Should().BeNull();
+        var saved = await ReloadRoundAsync(round.Id);
+        saved.Phase.Should().Be(RoundPhase.Reviewing);
+        saved.GetSubmission(room.HostMemberId).SubmittedAt.Should().Be(round.EndsAt.AddSeconds(-1));
+        await using var db = new CategoriesDbContext(_options);
+        (await ReadOutboxMessagesAsync(db, room.Id))
+            .Should().ContainSingle(message => message.EventType == nameof(RoundReviewStarted));
+
+        async Task<RoundReviewStarted?> TrySubmitLastAsync()
+        {
+            try
+            {
+                return await submit.HandleAsync(round.Id, lastMember.Id, [new("city", "Beograd")]);
+            }
+            catch (InvalidOperationException exception) when (exception.Message == "Answer entry is closed.")
+            {
+                return null;
+            }
+        }
+    }
+
+    [Test]
+    public async Task FinalSubmission_RollsBackAnswersAndReviewWhenOutboxInsertFails()
+    {
+        var room = await SaveLobbyAsync();
+        var round = (await StartAsync(room)).FirstRound;
+        var submit = new SubmitRoundAnswersHandler(new RoundStore(_options), new FixedClock(StartedAt));
+        var lastMember = room.Members.Single(member => member.Id != room.HostMemberId);
+        await submit.HandleAsync(round.Id, room.HostMemberId, []);
+        await using var db = new CategoriesDbContext(_options);
+        await db.Database.ExecuteSqlRawAsync("""
+            ALTER TABLE outbox_messages ADD CONSTRAINT reject_round_review_for_test
+            CHECK (event_type <> 'RoundReviewStarted') NOT VALID
+            """);
+        try
+        {
+            var exception = Assert.ThrowsAsync<DbUpdateException>(
+                async () => await submit.HandleAsync(round.Id, lastMember.Id, [new("city", "Beograd")]));
+            ((PostgresException)exception!.InnerException!).ConstraintName.Should().Be("reject_round_review_for_test");
+            var saved = await ReloadRoundAsync(round.Id);
+            saved.Phase.Should().Be(RoundPhase.Answering);
+            saved.GetSubmission(lastMember.Id).SubmittedAt.Should().BeNull();
+            saved.GetSubmission(lastMember.Id).Answers.Should().BeEmpty();
+        }
+        finally
+        {
+            await db.Database.ExecuteSqlRawAsync("ALTER TABLE outbox_messages DROP CONSTRAINT reject_round_review_for_test");
+        }
+    }
+
+    [Test]
+    public async Task RoundExpirationWorkers_SkipLockedRoundAndPickItUpAfterRelease()
+    {
+        var lockedRoom = await SaveLobbyAsync();
+        var locked = (await StartAsync(lockedRoom, StartedAt.AddSeconds(-1))).FirstRound;
+        var room = await SaveLobbyAsync();
+        var overdue = (await StartAsync(room)).FirstRound;
+        var futureRoom = await SaveLobbyAsync();
+        var future = (await StartAsync(futureRoom, overdue.EndsAt)).FirstRound;
+        var draft = new RoundAnswer("city", "Beograd");
+        await new SaveRoundDraftHandler(new RoundStore(_options), new FixedClock(StartedAt))
+            .HandleAsync(overdue.Id, room.HostMemberId, [draft]);
+
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddDbContext<CategoriesDbContext>(options => options.UseNpgsql(_postgres!.GetConnectionString()));
+        services.AddSingleton<TimeProvider>(new FixedClock(overdue.EndsAt));
+        services.AddRoundExpiration();
+        await using var firstHost = services.BuildServiceProvider();
+        await using var secondHost = services.BuildServiceProvider();
+        var workers = new[] { firstHost.GetRequiredService<IHostedService>(), secondHost.GetRequiredService<IHostedService>() };
+
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        await using var lockDb = new CategoriesDbContext(_options);
+        await using var hold = await lockDb.Database.BeginTransactionAsync(timeout.Token);
+        await lockDb.Database.SqlQuery<Guid>($"""
+            SELECT id FROM rounds WHERE id = {locked.Id} FOR UPDATE
+            """).ToListAsync(timeout.Token);
+        try
+        {
+            await Task.WhenAll(workers.Select(worker => worker.StartAsync(timeout.Token)));
+            while ((await ReloadRoundAsync(overdue.Id)).Phase == RoundPhase.Answering)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(50), timeout.Token);
+            }
+
+            (await ReloadRoundAsync(locked.Id)).Phase.Should().Be(RoundPhase.Answering);
+            await hold.RollbackAsync(timeout.Token);
+            while ((await ReloadRoundAsync(locked.Id)).Phase == RoundPhase.Answering)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(50), timeout.Token);
+            }
+        }
+        finally
+        {
+            await Task.WhenAll(workers.Select(worker => worker.StopAsync(CancellationToken.None)));
+        }
+
+        var saved = await ReloadRoundAsync(overdue.Id);
+        saved.GetSubmission(room.HostMemberId).Answers.Should().Equal(draft);
+        (await ReloadRoundAsync(future.Id)).Phase.Should().Be(RoundPhase.Answering);
+        await using var db = new CategoriesDbContext(_options);
+        (await ReadOutboxMessagesAsync(db, room.Id))
+            .Should().ContainSingle(message => message.EventType == nameof(RoundReviewStarted));
+        (await ReadOutboxMessagesAsync(db, lockedRoom.Id))
+            .Should().ContainSingle(message => message.EventType == nameof(RoundReviewStarted));
+        (await ReadOutboxMessagesAsync(db, futureRoom.Id))
+            .Should().ContainSingle().Which.EventType.Should().Be(nameof(GameStarted));
+    }
+
+    private async Task<Round> ReloadRoundAsync(Guid roundId)
+    {
+        await using var db = new CategoriesDbContext(_options);
+        return await db.Set<Round>().AsNoTracking().AsSplitQuery().SingleAsync(round => round.Id == roundId);
+    }
+
+    private sealed class FixedClock(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+    }
+
+    private async Task<Room> SaveLobbyAsync()
+    {
+        var configuration = RoomConfiguration.Create(
+            columns: [new("country", "Država"), new("city", "Grad")],
+            roundDuration: TimeSpan.FromMinutes(2));
+        var room = Room.Create(Guid.NewGuid(), Guid.NewGuid().ToString("N"), configuration);
+        room.Join(Guid.NewGuid());
+
+        await using var db = new CategoriesDbContext(_options);
+        await new RoomStore(db).AddRoomAsync(room);
+        return room;
+    }
+
+    private async Task<StartGameResult> StartAsync(Room room, DateTimeOffset? startedAt = null)
+    {
+        await using var db = new CategoriesDbContext(_options);
+        return await new StartGameHandler().HandleAsync(new GameStore(db), room.Id, room.HostMemberId, startedAt ?? StartedAt);
+    }
+
+    private static async Task<bool> TryStartAsync(IGameStore store, Room room)
+    {
+        try
+        {
+            await new StartGameHandler().HandleAsync(store, room.Id, room.HostMemberId, StartedAt);
+            return true;
+        }
+        catch (GameStartConflictException)
+        {
+            return false;
+        }
+    }
+
+    private sealed class GameStoreWithLoadedRoom(GameStore store, (Room Room, long Version) snapshot) : IGameStore
+    {
+        public Task<(Room Room, long Version)?> LoadRoomAsync(
+            Guid roomId, CancellationToken cancellationToken = default)
+            => Task.FromResult<(Room, long)?>(snapshot.Room.Id == roomId ? snapshot : null);
+
+        public Task SaveStartedGameAsync(
+            Room room, StartGameResult startedGame, long expectedVersion, CancellationToken cancellationToken = default)
+            => store.SaveStartedGameAsync(room, startedGame, expectedVersion, cancellationToken);
+    }
+
+    private static Task<List<SavedRound>> ReadRoundsAsync(CategoriesDbContext db, Guid roomId)
+        => db.Database.SqlQuery<SavedRound>($"""
+            SELECT id AS "Id", round_number AS "Number", started_at AS "StartedAt", ends_at AS "EndsAt"
+            FROM rounds
+            WHERE room_id = {roomId}
+            """).ToListAsync();
+
+    private static Task<List<SavedOutboxMessage>> ReadOutboxMessagesAsync(CategoriesDbContext db, Guid roomId)
+        => db.Database.SqlQuery<SavedOutboxMessage>($"""
+            SELECT id AS "Id", event_type AS "EventType",
+                   (payload ->> 'roomId')::uuid AS "RoomId",
+                   (payload ->> 'roundId')::uuid AS "RoundId",
+                   occurred_at AS "OccurredAt", processed_at AS "ProcessedAt"
+            FROM outbox_messages
+            WHERE payload ->> 'roomId' = {roomId.ToString("D")}
+            """).ToListAsync();
+
+    private sealed record SavedRound(Guid Id, int Number, DateTimeOffset StartedAt, DateTimeOffset EndsAt);
+
+    private sealed record SavedOutboxMessage(
+        Guid Id, string EventType, Guid RoomId, Guid RoundId, DateTimeOffset OccurredAt, DateTimeOffset? ProcessedAt);
+}

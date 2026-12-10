@@ -2,27 +2,27 @@
 
 ## Repository organization
 
-The solution contains nine .NET projects. See the [current project diagram](../02-components/06-dotnet-projects.md), [current domain types](../02-components/05-dotnet-components.md), and [mock API guide](../../../src/BrainTab.Scattegories.Api/README.md).
+The solution contains nine .NET projects. See the [current project diagram](../02-components/06-dotnet-projects.md), [current domain types](../02-components/05-dotnet-components.md), and [mock API guide](../../../src/BrainTab.Categories.Api/README.md).
 
 | Status | Project or component | Role | Types or libraries |
 |---|---|---|---|
-| Current | `BrainTab.Scattegories.Domain` | Domain rules independent of transport and storage | `Participant`, `Room`, `RoomMember`, `RoomConfiguration`, `RoomColumn`, `RoomStatus`, `PlayerJoined` |
-| Current | `BrainTab.Scattegories.Domain.UnitTests` | Tests for the current domain model | NUnit, FluentAssertions, NUnit3TestAdapter, Microsoft.NET.Test.Sdk |
-| Current mock | `BrainTab.Scattegories.Api` | Static REST responses and a mock SignalR subscription hub | ASP.NET Core, SignalR, Swagger/OpenAPI; no sessions, persistence, authorization, or event publishing |
-| Current | `BrainTab.Scattegories.ApiTests` | Tests for mock fixtures, routes, and OpenAPI | NUnit, WebApplicationFactory, Microsoft.NET.Test.Sdk |
-| Current | `BrainTab.Scattegories.Application` | Processes game-start commands | `StartGameHandler`, `IGameStore`, `IGameStartedPublisher` |
-| Current | `BrainTab.Scattegories.Application.UnitTests` | Tests game-start behavior | NUnit, FluentAssertions |
-| Current | `BrainTab.Scattegories.Infrastructure` | PostgreSQL persistence and outbox dispatch | EF Core, Npgsql, migrations, `OutboxWorker` |
-| Current | `BrainTab.Scattegories.Infrastructure.UnitTests` | Tests mappings and outbox behavior | NUnit, FluentAssertions |
-| Current | `BrainTab.Scattegories.IntegrationTests` | Tests transaction rollback and event dispatch | NUnit, Testcontainers, PostgreSQL |
+| Current | `BrainTab.Categories.Domain` | Domain rules independent of transport and storage | `Participant`, `Room`, `RoomMember`, `RoomConfiguration`, `RoomColumn`, `RoomStatus`, `PlayerJoined` |
+| Current | `BrainTab.Categories.Domain.UnitTests` | Tests for the current domain model | NUnit, FluentAssertions, NUnit3TestAdapter, Microsoft.NET.Test.Sdk |
+| Current mock | `BrainTab.Categories.Api` | Static REST responses and a mock SignalR subscription hub | ASP.NET Core, SignalR, Swagger/OpenAPI; no sessions, persistence, authorization, or event publishing |
+| Current | `BrainTab.Categories.ApiTests` | Tests for mock fixtures, routes, and OpenAPI | NUnit, WebApplicationFactory, Microsoft.NET.Test.Sdk |
+| Current | `BrainTab.Categories.Application` | Processes game-start commands | `StartGameHandler`, `IGameStore`, `IGameStartedPublisher` |
+| Current | `BrainTab.Categories.Application.UnitTests` | Tests game-start behavior | NUnit, FluentAssertions |
+| Current | `BrainTab.Categories.Infrastructure` | PostgreSQL persistence and outbox dispatch | EF Core, Npgsql, migrations, `OutboxWorker` |
+| Current | `BrainTab.Categories.Infrastructure.UnitTests` | Tests mappings and outbox behavior | NUnit, FluentAssertions |
+| Current | `BrainTab.Categories.IntegrationTests` | Tests transaction rollback and event dispatch | NUnit, Testcontainers, PostgreSQL |
 | Planned | `apps/web` | React SPA for mobile and desktop | TypeScript, Vite, React Router, React Hook Form, Zod |
 | Planned | `apps/web` state and transport | HTTP commands, room snapshots, local drafts, live connection | TanStack Query, Zustand, SignalR JavaScript client; service names remain proposals |
-| Planned expansion | `BrainTab.Scattegories.Api` | Replace fixtures with authorized commands, room subscriptions, and event delivery | Application handlers, error and rate-limiting middleware |
-| Planned | `BrainTab.Scattegories.Contracts` | Input commands, responses, snapshots, and events | Command ID, round ID, state version, validation errors |
-| Planned expansion | `BrainTab.Scattegories.Application` | Additional commands | CreateRoom, JoinRoom, SaveAnswer, SubmitReview, FinalizeRound, ContinueGame, LeaveRoom, Resync handlers |
-| Planned expansion | `BrainTab.Scattegories.Infrastructure` | Redis coordination and SignalR publishing | StackExchange.Redis, SignalR Redis backplane |
+| Planned expansion | `BrainTab.Categories.Api` | Replace fixtures with authorized commands, room subscriptions, and event delivery | Application handlers, error and rate-limiting middleware |
+| Planned | `BrainTab.Categories.Contracts` | Input commands, responses, snapshots, and events | Command ID, round ID, state version, validation errors |
+| Planned expansion | `BrainTab.Categories.Application` | Additional commands | CreateRoom, JoinRoom, SaveAnswer, SubmitReview, FinalizeRound, ContinueGame, LeaveRoom, Resync handlers |
+| Planned expansion | `BrainTab.Categories.Infrastructure` | Redis coordination and SignalR publishing | StackExchange.Redis, SignalR Redis backplane |
 | Planned | Round deadline worker | Delayed transitions and abandoned rooms | .NET BackgroundService using application handlers |
-| Planned | `BrainTab.Scattegories.ArchitectureTests` | Dependency boundary tests | NUnit |
+| Planned | `BrainTab.Categories.ArchitectureTests` | Dependency boundary tests | NUnit |
 | Planned | Web test suites | UI, component, and browser tests | Vitest, React Testing Library, Playwright |
 
 `Round.Start` sets `StartedAt` and calculates `EndsAt` from the configured duration. GameStateMachine, RoomPolicy, ReviewPolicy, AnswerNormalizer, and ScoreCalculator remain design concepts, not current classes.

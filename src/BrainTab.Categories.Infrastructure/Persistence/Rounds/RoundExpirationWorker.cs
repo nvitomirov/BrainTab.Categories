@@ -1,0 +1,86 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+
+namespace BrainTab.Categories.Infrastructure.Persistence.Rounds;
+
+internal sealed class RoundExpirationWorker(
+    IServiceScopeFactory scopeFactory,
+    TimeProvider clock,
+    ILogger<RoundExpirationWorker> logger) : BackgroundService
+{
+    private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(1);
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        try
+        {
+            using var timer = new PeriodicTimer(PollInterval, clock);
+            do
+            {
+                try
+                {
+                    await ExpireDueRoundsAsync(stoppingToken);
+                }
+                catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
+                {
+                    logger.LogError(exception, "Could not scan for expired rounds. The scan will be retried.");
+                }
+            }
+            while (await timer.WaitForNextTickAsync(stoppingToken));
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            // Normal shutdown.
+        }
+    }
+
+    private async Task ExpireDueRoundsAsync(CancellationToken cancellationToken)
+    {
+        await using var scope = scopeFactory.CreateAsyncScope();
+        var options = scope.ServiceProvider.GetRequiredService<DbContextOptions<CategoriesDbContext>>();
+        var cutoff = clock.GetUtcNow();
+        DueRound? after = null;
+
+        while (true)
+        {
+            await using var database = new CategoriesDbContext(options);
+            await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
+
+            // Rounds created before the start snapshot migration have no review categories.
+            var claimed = await database.Database.SqlQuery<DueRound>($"""
+                SELECT round.id AS "Id", round.ends_at AS "EndsAt"
+                FROM rounds AS round
+                WHERE round.review IS NULL
+                  AND round.ends_at <= {cutoff}
+                  AND ({after?.EndsAt}::timestamptz IS NULL
+                       OR (round.ends_at, round.id) > ({after?.EndsAt}, {after?.Id}))
+                  AND EXISTS (SELECT 1 FROM round_categories WHERE round_id = round.id)
+                ORDER BY round.ends_at, round.id
+                LIMIT 1
+                FOR UPDATE OF round SKIP LOCKED
+                """).ToListAsync(cancellationToken);
+            var candidate = claimed.SingleOrDefault();
+            if (candidate is null)
+            {
+                return;
+            }
+
+            // Advance past a failed round for this scan so later deadlines can still be processed.
+            after = candidate;
+            try
+            {
+                await RoundStore.ApplyLockedUpdateAsync(
+                    database, candidate.Id, round => round.Expire(clock.GetUtcNow()), cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+            }
+            catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+            {
+                logger.LogError(exception, "Could not expire round {RoundId}. The round will be retried.", candidate.Id);
+            }
+        }
+    }
+
+    private sealed record DueRound(Guid Id, DateTimeOffset EndsAt);
+}
