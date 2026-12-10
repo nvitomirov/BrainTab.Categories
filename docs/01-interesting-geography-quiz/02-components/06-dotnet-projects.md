@@ -17,15 +17,15 @@ flowchart TB
 
 | Project | Current role |
 |---|---|
-| [`BrainTab.Scattegories.Api`](../../../src/BrainTab.Scattegories.Api/BrainTab.Scattegories.Api.csproj) | Mock REST endpoints, OpenAPI, and SignalR room subscriptions |
-| [`BrainTab.Scattegories.Application`](../../../src/BrainTab.Scattegories.Application/BrainTab.Scattegories.Application.csproj) | Game-start command handler and contracts for persistence and publishing |
-| [`BrainTab.Scattegories.Domain`](../../../src/BrainTab.Scattegories.Domain/BrainTab.Scattegories.Domain.csproj) | Room, round, participant, and game-start rules |
-| [`BrainTab.Scattegories.Infrastructure`](../../../src/BrainTab.Scattegories.Infrastructure/BrainTab.Scattegories.Infrastructure.csproj) | EF Core persistence, migrations, transactional outbox, and event dispatch worker |
-| [`BrainTab.Scattegories.ApiTests`](../../../tests/BrainTab.Scattegories.ApiTests/BrainTab.Scattegories.ApiTests.csproj) | Mock API and OpenAPI tests |
-| [`BrainTab.Scattegories.Application.UnitTests`](../../../tests/BrainTab.Scattegories.Application.UnitTests/BrainTab.Scattegories.Application.UnitTests.csproj) | Game-start handler tests |
-| [`BrainTab.Scattegories.Domain.UnitTests`](../../../tests/BrainTab.Scattegories.Domain.UnitTests/BrainTab.Scattegories.Domain.UnitTests.csproj) | Domain model tests |
-| [`BrainTab.Scattegories.Infrastructure.UnitTests`](../../../tests/BrainTab.Scattegories.Infrastructure.UnitTests/BrainTab.Scattegories.Infrastructure.UnitTests.csproj) | Persistence mapping and outbox tests |
-| [`BrainTab.Scattegories.IntegrationTests`](../../../tests/BrainTab.Scattegories.IntegrationTests/BrainTab.Scattegories.IntegrationTests.csproj) | PostgreSQL transaction and event dispatch tests |
+| [`BrainTab.Categories.Api`](../../../src/BrainTab.Categories.Api/BrainTab.Categories.Api.csproj) | Mock REST endpoints, OpenAPI, and SignalR room subscriptions |
+| [`BrainTab.Categories.Application`](../../../src/BrainTab.Categories.Application/BrainTab.Categories.Application.csproj) | Game-start command handler and contracts for persistence and publishing |
+| [`BrainTab.Categories.Domain`](../../../src/BrainTab.Categories.Domain/BrainTab.Categories.Domain.csproj) | Room, round, participant, and game-start rules |
+| [`BrainTab.Categories.Infrastructure`](../../../src/BrainTab.Categories.Infrastructure/BrainTab.Categories.Infrastructure.csproj) | EF Core persistence, migrations, transactional outbox, and event dispatch worker |
+| [`BrainTab.Categories.ApiTests`](../../../tests/BrainTab.Categories.ApiTests/BrainTab.Categories.ApiTests.csproj) | Mock API and OpenAPI tests |
+| [`BrainTab.Categories.Application.UnitTests`](../../../tests/BrainTab.Categories.Application.UnitTests/BrainTab.Categories.Application.UnitTests.csproj) | Game-start handler tests |
+| [`BrainTab.Categories.Domain.UnitTests`](../../../tests/BrainTab.Categories.Domain.UnitTests/BrainTab.Categories.Domain.UnitTests.csproj) | Domain model tests |
+| [`BrainTab.Categories.Infrastructure.UnitTests`](../../../tests/BrainTab.Categories.Infrastructure.UnitTests/BrainTab.Categories.Infrastructure.UnitTests.csproj) | Persistence mapping and outbox tests |
+| [`BrainTab.Categories.IntegrationTests`](../../../tests/BrainTab.Categories.IntegrationTests/BrainTab.Categories.IntegrationTests.csproj) | PostgreSQL transaction and event dispatch tests |
 
 The API still needs production handlers, authorization, persistence integration, and live event delivery. See the [project plan](../08-plan/22-projects-libraries-and-contracts.md).
 
