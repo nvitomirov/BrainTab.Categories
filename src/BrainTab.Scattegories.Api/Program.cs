@@ -1,7 +1,37 @@
 using BrainTab.Scattegories.Api;
+using BrainTab.Scattegories.Infrastructure.Persistence;
+using BrainTab.Scattegories.Infrastructure.Persistence.Rounds;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.OpenApi;
+using Npgsql;
 
 var builder = WebApplication.CreateBuilder(args);
+var postgres = builder.Configuration["BRAINTAB_POSTGRESQL"];
+var postgresPassword = builder.Configuration["BRAINTAB_POSTGRES_PASSWORD"];
+if (!string.IsNullOrWhiteSpace(postgres) && !string.IsNullOrEmpty(postgresPassword))
+{
+    postgres = new NpgsqlConnectionStringBuilder(postgres) { Password = postgresPassword }.ConnectionString;
+}
+
+if (args is ["migrate"])
+{
+    if (string.IsNullOrWhiteSpace(postgres))
+    {
+        throw new InvalidOperationException("Set BRAINTAB_POSTGRESQL before running database migrations.");
+    }
+
+    var options = new DbContextOptionsBuilder<ScattegoriesDbContext>().UseNpgsql(postgres).Options;
+    await using var database = new ScattegoriesDbContext(options);
+    await database.Database.MigrateAsync();
+    return;
+}
+
+if (!string.IsNullOrWhiteSpace(postgres))
+{
+    builder.Services.AddDbContext<ScattegoriesDbContext>(options => options.UseNpgsql(postgres));
+    builder.Services.AddRoundExpiration();
+}
+
 builder.Services.AddSignalR();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(options => options.SwaggerDoc("v1", new OpenApiInfo

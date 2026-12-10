@@ -4,6 +4,10 @@ This ASP.NET Core API is a mock backend for a multiplayer geography quiz. It giv
 
 Run it with `dotnet run --project src/BrainTab.Scattegories.Api`. All JSON responses have an `X-Mock-Api: true` header and disable caching. The example room code is `GEOG42`, the round ID is `round-001`, and the sample players are Ana, Marko, and Iva.
 
+## Round expiration
+
+Docker Compose configures PostgreSQL and applies migrations before starting the API. When running the API directly, set `BRAINTAB_POSTGRESQL` to a PostgreSQL database with the infrastructure migrations applied. Each configured API replica runs a round expiration worker. Replicas can process different expired rounds concurrently. HTTP routes continue to serve sample responses.
+
 ## OpenAPI and Swagger
 
 The HTTP contract is available as an OpenAPI 3 document at `/swagger/v1/swagger.json`. Open `/swagger` for the Swagger UI, where every HTTP route has a summary and description. The SignalR hub is listed below but is not part of the OpenAPI HTTP document.
