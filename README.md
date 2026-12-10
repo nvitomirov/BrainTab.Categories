@@ -25,7 +25,7 @@ The checklist reflects the current implementation and the work planned for the p
 
 ## Run the mock API with Docker
 
-With Docker running in Linux container mode and Docker Compose installed, copy `.env.example` to `.env` in the repository root and set `POSTGRES_PASSWORD` to your local database password. For an existing database volume, set POSTGRES_DB, POSTGRES_USER, and POSTGRES_PASSWORD in .env to the database name, user, and password used when the volume was initialized. For a deployment, supply the password from the deployment's secret manager.
+With Docker running in Linux container mode and Docker Compose installed, copy `.env.example` to `.env` in the repository root and set `POSTGRES_PASSWORD` to your local database password. For a new volume, `POSTGRES_DB` and `POSTGRES_USER` both default to `BrainTabCategories`. For an existing volume, set `POSTGRES_DB`, `POSTGRES_USER`, and `POSTGRES_PASSWORD` in `.env` to the values used when the volume was initialized. For a deployment, supply the password from the deployment's secret manager.
 
 Run this command from the repository root.
 
