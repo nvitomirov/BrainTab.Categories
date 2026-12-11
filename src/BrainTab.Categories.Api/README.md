@@ -1,18 +1,22 @@
-# Mock web API
+# Categories web API
 
-This ASP.NET Core API is a mock backend for a multiplayer geography quiz. It gives the frontend predictable responses for profiles, rooms, answer entry, review, and results while the game service is being built.
+This ASP.NET Core API serves a multiplayer geography quiz. Review reads and votes use PostgreSQL. Profiles, rooms, answer entry, and results still serve sample responses.
 
-Run it with `dotnet run --project src/BrainTab.Categories.Api`. Sample responses have an `X-Mock-Api: true` header, and the API disables caching. The example room code is `GEOG42`, the round ID is `round-001`, and the sample players are Ana, Marko, and Iva.
+Run it with `dotnet run --project src/BrainTab.Categories.Api`. The API disables caching. The example room code is `GEOG42`, the sample round ID is `round-001`, and the sample players are Ana, Marko, and Iva.
 
 ## Round expiration
 
-Docker Compose configures PostgreSQL and applies migrations before starting the API. When running the API directly, set `BRAINTAB_POSTGRESQL` to a PostgreSQL database with the infrastructure migrations applied. Each configured API replica runs a round expiration worker. Replicas can process different expired rounds concurrently. See [persisted review votes](#persisted-review-votes) for the PostgreSQL-backed write route.
+Docker Compose configures PostgreSQL and applies migrations before starting the API. When running the API directly, set `BRAINTAB_POSTGRESQL` to a PostgreSQL database with the infrastructure migrations applied. Each configured API replica runs a round expiration worker. Replicas can process different expired rounds concurrently. See [persisted reviews](#persisted-reviews) for the PostgreSQL-backed routes.
 
-## Persisted review votes
+## Persisted reviews
 
-With PostgreSQL configured, the vote route accepts a stored round's UUID, the answer author's room membership UUID as `answerId`, and the active column key in the request body. For example, send `{"accepted":false,"columnId":"city"}` to reject an answer. The API resolves the voter from the authenticated principal's name identifier claim, which must be the participant UUID. It uses the round's saved voter set to check eligibility. The sample round `round-001` still supports the mock flow.
+With PostgreSQL configured, `GET /api/rooms/{code}/rounds/{roundId}/reviews/current` returns the active category, its deadline, and its filled answers to members of the round. Before review starts, it returns HTTP 409. Each answer includes the ID to use when voting and a `canVote` flag. The flag is false for the player's own answer and for all answers after the deadline. Participant profiles and review response versions remain planned, so the response has null author nicknames and omits the state version.
 
-Anonymous session authentication and the live review read route are pending. To try the write route against a prepared database in the `Development` environment, set `ReviewVoting__AllowDevelopmentIdentity=true` and send `X-Development-Participant-Id` with the stored participant UUID. The API accepts this header only in `Development` with that setting enabled.
+### Persisted review votes
+
+The vote route accepts the stored round UUID, an `answerId` returned by the review GET route, and the active column key in the request body. For example, send `{"accepted":false,"columnId":"city"}` to reject an answer. Both routes resolve the player from the authenticated principal's name identifier claim, which must be the participant UUID. They use the round's saved membership to check access.
+
+Both routes return HTTP 503 when PostgreSQL is unconfigured and HTTP 401 when a configured host receives a request without a participant identity. Anonymous session authentication remains planned. HTTP integration tests exercise the routes with an authentication scheme provided by the test host.
 
 ## OpenAPI and Swagger
 
@@ -36,7 +40,7 @@ The sample round uses one timeline per API process. Its entry period starts on t
 | GET | `/api/rooms/{code}/resync` | Returns the same snapshot as the room read to simulate recovery after a connection loss. |
 | POST | `/api/rooms/{code}/start` | Returns an entry-phase snapshot with a sample letter and deadline; the room state is unchanged. |
 | PUT | `/api/rooms/{code}/rounds/{roundId}/answers/{columnId}` | Echoes the submitted answer and identifiers with a sample save time; the answer is not stored. |
-| GET | `/api/rooms/{code}/rounds/{roundId}/reviews/current` | Returns all three sample city answers, a review deadline, and voting eligibility for each answer. |
+| GET | `/api/rooms/{code}/rounds/{roundId}/reviews/current` | Returns the active category's filled answers, review deadline, and voting eligibility for each answer. |
 | POST | `/api/rooms/{code}/rounds/{roundId}/reviews/{answerId}/votes` | Acknowledges the vote. With PostgreSQL and a stored round, persists the decision for the resolved voter. |
 | GET | `/api/rooms/{code}/rounds/{roundId}/results` | Returns fixed per-cell scores, reasons, totals, and ranking with 0, 5, and 10 point examples. |
 | POST | `/api/rooms/{code}/rounds/{roundId}/continue` | Acknowledges readiness and returns a sample waiting-for list; no next round starts. |

@@ -1,5 +1,8 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.Claims;
+using System.Text.Encodings.Web;
+using System.Text.Json;
 using BrainTab.Categories.Application.Abstractions;
 using BrainTab.Categories.Application.Exceptions;
 using BrainTab.Categories.Application.Games.Commands.StartGame;
@@ -16,12 +19,15 @@ using BrainTab.Categories.Infrastructure.Persistence.Games;
 using BrainTab.Categories.Infrastructure.Persistence.Rooms;
 using BrainTab.Categories.Infrastructure.Persistence.Rounds;
 using FluentAssertions;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Npgsql;
 using NUnit.Framework;
 using Testcontainers.PostgreSql;
@@ -391,7 +397,9 @@ public class StartGamePersistenceTests
         using var development = CreateVotingApp(Environments.Development, review!.ReviewStartedAt);
         using var client = development.CreateClient();
         (await client.PostAsJsonAsync(route, body)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
-        client.DefaultRequestHeaders.Add("X-Development-Participant-Id", voter.ParticipantId.ToString());
+        client.DefaultRequestHeaders.Add("X-Development-Participant-Id", room.Members[0].ParticipantId.ToString());
+        (await client.PostAsJsonAsync(route, body)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        client.DefaultRequestHeaders.Add(TestParticipantAuthentication.Header, voter.ParticipantId.ToString());
         (await client.PostAsJsonAsync(route.Replace(room.Code, "wrong-room"), body))
             .StatusCode.Should().Be(HttpStatusCode.NotFound);
         (await client.PostAsJsonAsync(route, new { columnId = "country" }))
@@ -414,6 +422,67 @@ public class StartGamePersistenceTests
         vote.IsRejection.Should().BeTrue();
     }
 
+    [Test]
+    public async Task GetReviewOverHttp_ReturnsOnlyActiveAnswersToRoundMembers()
+    {
+        var room = await SaveLobbyAsync();
+        var round = (await StartAsync(room)).FirstRound;
+        var store = new RoundStore(_options);
+        var draft = new SaveRoundDraftHandler(store, new FixedClock(StartedAt));
+        var host = room.Members.Single(member => member.Id == room.HostMemberId);
+        var guest = room.Members.Single(member => member.Id != room.HostMemberId);
+        await draft.HandleAsync(round.Id, host.Id, [new("country", "Serbia"), new("city", "Belgrade")]);
+        await draft.HandleAsync(round.Id, guest.Id, [new("country", "Sweden"), new("city", "Stockholm")]);
+
+        var route = $"/api/rooms/{room.Code}/rounds/{round.Id}/reviews/current";
+        using var development = CreateVotingApp(Environments.Development, round.EndsAt);
+        using var client = development.CreateClient();
+        using var anonymous = await client.GetAsync(route);
+        anonymous.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        const string participantHeader = TestParticipantAuthentication.Header;
+        client.DefaultRequestHeaders.Add(participantHeader, Guid.NewGuid().ToString());
+        using var outsider = await client.GetAsync(route);
+        outsider.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        client.DefaultRequestHeaders.Remove(participantHeader);
+        client.DefaultRequestHeaders.Add(participantHeader, host.ParticipantId.ToString());
+        using var answering = await client.GetAsync(route);
+        answering.StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        var review = await new ExpireRoundHandler(store, new FixedClock(round.EndsAt)).HandleAsync(round.Id);
+        using var response = await client.GetAsync(route);
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        response.Headers.Contains("X-Mock-Api").Should().BeFalse();
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        body.GetProperty("mock").GetBoolean().Should().BeFalse();
+        body.GetProperty("column").GetProperty("id").GetString().Should().Be("country");
+        body.GetProperty("column").GetProperty("name").GetString().Should().Be("Država");
+        body.GetProperty("endsAt").GetDateTimeOffset().Should().Be(review!.ReviewEndsAt);
+        var answers = body.GetProperty("answers").EnumerateArray()
+            .ToDictionary(answer => answer.GetProperty("answerId").GetGuid());
+        answers.Keys.Should().BeEquivalentTo(new[] { host.Id, guest.Id });
+        answers[host.Id].GetProperty("text").GetString().Should().Be("Serbia");
+        answers[host.Id].GetProperty("canVote").GetBoolean().Should().BeFalse();
+        answers[guest.Id].GetProperty("text").GetString().Should().Be("Sweden");
+        answers[guest.Id].GetProperty("canVote").GetBoolean().Should().BeTrue();
+
+        var answerId = answers[guest.Id].GetProperty("answerId").GetGuid();
+        using var vote = await client.PostAsJsonAsync(
+            $"/api/rooms/{room.Code}/rounds/{round.Id}/reviews/{answerId}/votes",
+            new { columnId = "country", accepted = true });
+        vote.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await ReloadRoundAsync(round.Id)).Votes.Should().ContainSingle()
+            .Which.AuthorId.Should().Be(guest.Id);
+
+        using var afterDeadline = CreateVotingApp(Environments.Development, review.ReviewEndsAt);
+        using var lateClient = afterDeadline.CreateClient();
+        lateClient.DefaultRequestHeaders.Add(participantHeader, host.ParticipantId.ToString());
+        using var lateResponse = await lateClient.GetAsync(route);
+        lateResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        var lateBody = await lateResponse.Content.ReadFromJsonAsync<JsonElement>();
+        lateBody.GetProperty("answers").EnumerateArray().Should()
+            .OnlyContain(answer => !answer.GetProperty("canVote").GetBoolean());
+    }
+
     private WebApplicationFactory<Program> CreateVotingApp(string environment, DateTimeOffset now)
         => new VotingApp(environment, now, _postgres!.GetConnectionString());
 
@@ -429,10 +498,30 @@ public class StartGamePersistenceTests
             {
                 services.AddDbContext<CategoriesDbContext>(options => options.UseNpgsql(connectionString));
                 services.AddSingleton<TimeProvider>(new FixedClock(now));
-                services.AddScoped<IRoundStore, RoundStore>();
-                services.AddScoped<RoomStore>();
-                services.AddScoped<CastRoundVoteHandler>();
+                services.AddRoundReviews();
+                services.AddAuthentication(TestParticipantAuthentication.SchemeName)
+                    .AddScheme<AuthenticationSchemeOptions, TestParticipantAuthentication>(
+                        TestParticipantAuthentication.SchemeName, _ => { });
             });
+        }
+    }
+
+    private sealed class TestParticipantAuthentication(
+        IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder)
+        : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
+    {
+        public const string Header = "X-Test-Participant-Id";
+        public const string SchemeName = "TestParticipant";
+
+        protected override Task<AuthenticateResult> HandleAuthenticateAsync()
+        {
+            if (!Guid.TryParse(Request.Headers[Header], out var participantId))
+            {
+                return Task.FromResult(AuthenticateResult.NoResult());
+            }
+
+            var identity = new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, participantId.ToString())], SchemeName);
+            return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(identity), SchemeName)));
         }
     }
 

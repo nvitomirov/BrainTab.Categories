@@ -1,0 +1,7 @@
+namespace BrainTab.Categories.Api;
+
+public sealed record ReviewSnapshot(
+    string RoomCode, string RoundId, int StateVersion, string Phase, ColumnRequest Column,
+    DateTimeOffset EndsAt, ReviewAnswer[] Answers, bool Mock = true);
+
+public sealed record ReviewAnswer(string AnswerId, string AuthorId, string? AuthorNickname, string Text, bool CanVote);
