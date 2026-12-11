@@ -28,6 +28,8 @@ public sealed class Round
     public IReadOnlyList<RoundVote> Votes => _votes.AsReadOnly();
     public RoundPhase Phase => _review is null ? RoundPhase.Answering : RoundPhase.Reviewing;
 
+    public RoundReviewStarted? GetCurrentReview() => _review;
+
     public static Round Start(Room room, DateTimeOffset startedAt)
     {
         ArgumentNullException.ThrowIfNull(room);

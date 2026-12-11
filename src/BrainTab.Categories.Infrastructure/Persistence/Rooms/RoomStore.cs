@@ -1,10 +1,11 @@
+using BrainTab.Categories.Application.Abstractions;
 using BrainTab.Categories.Domain.Rooms;
 using BrainTab.Categories.Infrastructure.Persistence.Configurations;
 using Microsoft.EntityFrameworkCore;
 
 namespace BrainTab.Categories.Infrastructure.Persistence.Rooms;
 
-public sealed class RoomStore(CategoriesDbContext database)
+public sealed class RoomStore(CategoriesDbContext database) : IReviewRoomLookup
 {
     public async Task AddRoomAsync(Room room, CancellationToken cancellationToken = default)
     {
@@ -52,4 +53,12 @@ public sealed class RoomStore(CategoriesDbContext database)
                 where member.ParticipantId == participantId
                 select (Guid?)member.Id).SingleOrDefaultAsync(cancellationToken);
     }
+
+    public Task<string?> FindColumnLabelAsync(
+        Guid roomId, string columnKey, CancellationToken cancellationToken = default)
+        => database.Rooms.Where(room => room.Id == roomId)
+            .SelectMany(room => room.Configuration.Columns)
+            .Where(column => column.Key == columnKey)
+            .Select(column => column.Label)
+            .SingleOrDefaultAsync(cancellationToken);
 }

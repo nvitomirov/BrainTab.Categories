@@ -7,8 +7,15 @@ using Microsoft.EntityFrameworkCore;
 
 namespace BrainTab.Categories.Infrastructure.Persistence.Rounds;
 
-public sealed class RoundStore(DbContextOptions<CategoriesDbContext> options) : IRoundStore
+public sealed class RoundStore(DbContextOptions<CategoriesDbContext> options) : IRoundStore, IRoundReviewReader
 {
+    public async Task<Round?> LoadAsync(Guid roundId, CancellationToken cancellationToken = default)
+    {
+        await using var database = new CategoriesDbContext(options);
+        return await database.Rounds.AsNoTracking().AsSplitQuery()
+            .SingleOrDefaultAsync(round => round.Id == roundId, cancellationToken);
+    }
+
     public async Task<RoundReviewStarted?> UpdateAsync(
         Guid roundId,
         Func<Round, RoundReviewStarted?> update,

@@ -91,9 +91,6 @@ public static class MockResponses
             Members.Take(capacity).ToArray(), round);
     }
 
-    public static ReviewSnapshot Review(string code, string roundId, string player) =>
-        Review(code, roundId, player, RoundStartedAt.Value.AddSeconds(DefaultDuration + ReviewDuration));
-
     private static ReviewSnapshot Review(string code, string roundId, string player, DateTimeOffset endsAt) =>
         new(code.ToUpperInvariant(), roundId, 3, "review", new("city", "Grad"), endsAt,
         [

@@ -38,9 +38,10 @@ public sealed class MockResponsesTests
     }
 
     [Test]
-    public void ReviewShowsAllAnswersButDisablesVotingOnOwn()
+    public void SampleRoomReviewShowsAllAnswersButDisablesVotingOnOwn()
     {
-        var review = JsonSerializer.SerializeToElement(MockResponses.Review("GEOG42", MockResponses.RoundId, "marko"), JsonSerializerOptions.Web);
+        var room = JsonSerializer.SerializeToElement(MockResponses.Room("GEOG42", "review", "marko"), JsonSerializerOptions.Web);
+        var review = room.GetProperty("round").GetProperty("review");
         var answers = review.GetProperty("answers");
 
         Assert.Multiple(() =>

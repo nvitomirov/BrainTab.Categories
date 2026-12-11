@@ -48,7 +48,6 @@ public sealed class ApiRoutesTests
         var entry = (await client.GetFromJsonAsync<JsonElement>($"{room}?phase=entry")).GetProperty("round");
         var review = (await client.GetFromJsonAsync<JsonElement>($"{room}?phase=review")).GetProperty("round");
         var resync = (await client.GetFromJsonAsync<JsonElement>($"{room}/resync?phase=review")).GetProperty("round");
-        var current = await client.GetFromJsonAsync<JsonElement>($"{room}/rounds/round-001/reviews/current");
         var startedAt = entry.GetProperty("startedAt").GetDateTimeOffset();
         var endsAt = entry.GetProperty("endsAt").GetDateTimeOffset();
         Assert.That(endsAt - startedAt, Is.EqualTo(TimeSpan.FromSeconds(90)));
@@ -59,7 +58,6 @@ public sealed class ApiRoutesTests
             Assert.That(snapshot.GetProperty("reviewEndsAt").GetDateTimeOffset(), Is.EqualTo(endsAt.AddSeconds(15)));
             Assert.That(snapshot.GetProperty("review").GetProperty("endsAt").GetDateTimeOffset(), Is.EqualTo(endsAt.AddSeconds(15)));
         }
-        Assert.That(current.GetProperty("endsAt").GetDateTimeOffset(), Is.EqualTo(endsAt.AddSeconds(15)));
     }
 
     [TestCase("/api/rooms/{code}")]
@@ -80,7 +78,7 @@ public sealed class ApiRoutesTests
     }
 
     [Test]
-    public async Task EveryDocumentedHttpRouteReturnsMockJson()
+    public async Task SampleRoutesReturnJsonWithoutTheMockHeader()
     {
         using var app = new WebApplicationFactory<Program>();
         using var client = app.CreateClient();
@@ -96,8 +94,6 @@ public sealed class ApiRoutesTests
             (HttpMethod.Get, "/api/rooms/GEOG42/resync?phase=entry", null),
             (HttpMethod.Post, "/api/rooms/GEOG42/start", new { commandId = "start-1" }),
             (HttpMethod.Put, "/api/rooms/GEOG42/rounds/round-001/answers/city", new { commandId = "save-1", answer = "Atina" }),
-            (HttpMethod.Get, "/api/rooms/GEOG42/rounds/round-001/reviews/current", null),
-            (HttpMethod.Post, "/api/rooms/GEOG42/rounds/round-001/reviews/answer-marko-city/votes", new { commandId = "vote-1", accepted = true }),
             (HttpMethod.Get, "/api/rooms/GEOG42/rounds/round-001/results", null),
             (HttpMethod.Post, "/api/rooms/GEOG42/rounds/round-001/continue", new { commandId = "continue-1" }),
             (HttpMethod.Post, "/api/rooms/GEOG42/leave", new { commandId = "leave-1" })
@@ -112,10 +108,24 @@ public sealed class ApiRoutesTests
             Assert.Multiple(() =>
             {
                 Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK), path);
-                Assert.That(response.Headers.GetValues("X-Mock-Api").Single(), Is.EqualTo("true"), path);
+                Assert.That(response.Headers.Contains("X-Mock-Api"), Is.False, path);
                 Assert.That(response.Content.Headers.ContentType?.MediaType, Is.EqualTo("application/json"), path);
             });
         }
+    }
+
+    [Test]
+    public async Task ReviewRoutesRejectSampleIdsInsteadOfReturningMockData()
+    {
+        using var app = new WebApplicationFactory<Program>();
+        using var client = app.CreateClient();
+        const string reviewPath = "/api/rooms/GEOG42/rounds/round-001/reviews";
+        using var review = await client.GetAsync($"{reviewPath}/current");
+        using var vote = await client.PostAsJsonAsync($"{reviewPath}/answer-marko-city/votes",
+            new { accepted = true, columnId = "city" });
+
+        Assert.That(review.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+        Assert.That(vote.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
     }
 
     [Test]

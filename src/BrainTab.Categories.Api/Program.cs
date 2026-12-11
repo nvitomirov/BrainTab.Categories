@@ -1,7 +1,6 @@
 using BrainTab.Categories.Api;
-using BrainTab.Categories.Application.Rounds.Commands.CastRoundVote;
+using BrainTab.Categories.Application.Abstractions;
 using BrainTab.Categories.Infrastructure.Persistence;
-using BrainTab.Categories.Infrastructure.Persistence.Rooms;
 using BrainTab.Categories.Infrastructure.Persistence.Rounds;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.OpenApi;
@@ -32,10 +31,12 @@ if (!string.IsNullOrWhiteSpace(postgres))
 {
     builder.Services.AddDbContext<CategoriesDbContext>(options => options.UseNpgsql(postgres));
     builder.Services.AddRoundExpiration();
-    builder.Services.AddScoped<RoomStore>();
-    builder.Services.AddScoped<CastRoundVoteHandler>();
+    builder.Services.AddRoundReviews();
 }
 
+builder.Services.AddAuthentication();
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<ICurrentParticipant, HttpCurrentParticipant>();
 builder.Services.AddSignalR();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(options => options.SwaggerDoc("v1", new OpenApiInfo
@@ -49,7 +50,6 @@ var app = builder.Build();
 app.Use(async (context, next) =>
 {
     context.Response.Headers.CacheControl = "private, no-store";
-    context.Response.Headers["X-Mock-Api"] = "true";
     await next();
 });
 app.UseSwagger();
@@ -132,12 +132,12 @@ api.MapPut("/rooms/{code}/rounds/{roundId}/answers/{columnId}",
         }))
     .WithSummary("Save an answer")
     .WithDescription("Creates or updates the participant's answer for a round and column and returns a save acknowledgement.");
-api.MapGet("/rooms/{code}/rounds/{roundId}/reviews/current",
-    (string code, string roundId, HttpContext context) =>
-        Results.Ok(MockResponses.Review(code, roundId, MockResponses.Player(context))))
+var reviews = api.MapGroup("/rooms/{code}/rounds/{roundId}/reviews")
+    .AddEndpointFilter(ApplicationRequestFilter.InvokeAsync);
+reviews.MapGet("/current", ReviewEndpoints.GetCurrentAsync)
     .WithSummary("Get the active review")
     .WithDescription("Returns the active category's answers, review deadline, and voting eligibility for each answer.");
-api.MapPost("/rooms/{code}/rounds/{roundId}/reviews/{answerId}/votes", ReviewVoting.SubmitAsync)
+reviews.MapPost("/{answerId}/votes", ReviewEndpoints.SubmitAsync)
     .WithSummary("Submit a review vote")
     .WithDescription("Records an accept or reject vote for an answer and returns a vote acknowledgement.");
 api.MapGet("/rooms/{code}/rounds/{roundId}/results",
