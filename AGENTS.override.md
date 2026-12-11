@@ -1,5 +1,7 @@
 # Local repository instructions
 
+Follow the [plan approval and test-driven development requirements](AGENTS.md#plan-approval-and-test-driven-development) before making repository changes.
+
 ## Documentation
 
 - Write all documentation in English, including Markdown prose, headings, tables, diagrams, captions, and documentation file and directory names.

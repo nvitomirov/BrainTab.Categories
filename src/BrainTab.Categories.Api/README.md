@@ -1,6 +1,6 @@
 # Categories web API
 
-This ASP.NET Core API serves a multiplayer geography quiz. Review reads and votes use PostgreSQL. Profiles, rooms, answer entry, and results still serve sample responses.
+This ASP.NET Core API serves a multiplayer geography quiz. Profiles, anonymous sessions, review reads, and votes use PostgreSQL. Room commands, answer entry, and results still serve sample responses.
 
 Run it with `dotnet run --project src/BrainTab.Categories.Api`. The API disables caching. The example room code is `GEOG42`, the sample round ID is `round-001`, and the sample players are Ana, Marko, and Iva.
 
@@ -8,15 +8,21 @@ Run it with `dotnet run --project src/BrainTab.Categories.Api`. The API disables
 
 Docker Compose configures PostgreSQL and applies migrations before starting the API. When running the API directly, set `BRAINTAB_POSTGRESQL` to a PostgreSQL database with the infrastructure migrations applied. Each configured API replica runs a round expiration worker. Replicas can process different expired rounds concurrently. See [persisted reviews](#persisted-reviews) for the PostgreSQL-backed routes.
 
+## Anonymous sessions
+
+Serve session requests over HTTPS. For local browser testing, run the project with its HTTPS launch profile and a migrated PostgreSQL database. `POST /api/profile` creates a participant and issues a `__Host-braintab-session` cookie with `Secure`, `HttpOnly`, and `SameSite=Lax`. PostgreSQL stores the token hash. If the browser already has a valid session, the route returns its existing profile.
+
+The browser sends the cookie when reading the profile or using the persisted review routes. `POST /api/session/renew` extends a valid session and sets the updated cookie expiry. Sessions last seven days from creation or renewal. Profile reads and renewal return HTTP 401 for missing, invalid, or expired sessions. These routes return HTTP 503 when PostgreSQL is unconfigured.
+
 ## Persisted reviews
 
-With PostgreSQL configured, `GET /api/rooms/{code}/rounds/{roundId}/reviews/current` returns the active category, its deadline, and its filled answers to members of the round. Before review starts, it returns HTTP 409. Each answer includes the ID to use when voting and a `canVote` flag. The flag is false for the player's own answer and for all answers after the deadline. Participant profiles and review response versions remain planned, so the response has null author nicknames and omits the state version.
+With PostgreSQL configured, `GET /api/rooms/{code}/rounds/{roundId}/reviews/current` returns the active category, its deadline, and its filled answers to members of the round. Before review starts, it returns HTTP 409. Each answer includes the ID to use when voting and a `canVote` flag. The flag is false for the player's own answer and for all answers after the deadline. Author nicknames and state versions remain to be connected to the review response.
 
 ### Persisted review votes
 
 The vote route accepts the stored round UUID, an `answerId` returned by the review GET route, and the active column key in the request body. For example, send `{"accepted":false,"columnId":"city"}` to reject an answer. Both routes resolve the player from the authenticated principal's name identifier claim, which must be the participant UUID. They use the round's saved membership to check access.
 
-Both routes return HTTP 503 when PostgreSQL is unconfigured and HTTP 401 when a configured host receives a request without a participant identity. Anonymous session authentication remains planned. HTTP integration tests exercise the routes with an authentication scheme provided by the test host.
+Both routes accept the anonymous session cookie and return HTTP 401 without a valid participant identity. They return HTTP 503 when PostgreSQL is unconfigured.
 
 ## OpenAPI and Swagger
 
@@ -31,9 +37,9 @@ The sample round uses one timeline per API process. Its entry period starts on t
 | Method | Path | Description |
 |---|---|---|
 | GET | `/api/health` | Returns service health and the mock indicator. |
-| GET | `/api/profile` | Returns the player selected by `X-Mock-Player`; no session is checked. |
-| POST | `/api/profile` | Echoes a nickname and optional avatar image key with a sample player ID. A blank nickname returns a validation error; no cookie is created. |
-| POST | `/api/session/renew` | Returns the selected player and a sample expiry seven days ahead; no session is renewed. |
+| GET | `/api/profile` | Returns the participant for the current session. |
+| POST | `/api/profile` | Creates a profile and issues a session cookie, or returns the profile for an existing valid session. |
+| POST | `/api/session/renew` | Extends a valid session and returns the participant and updated expiry. |
 | POST | `/api/rooms` | Echoes optional room settings in a lobby snapshot with code `GEOG42`; no room is stored. |
 | POST | `/api/rooms/{code}/join` | Returns a lobby snapshot for the selected player and echoes the command ID; no membership is stored. |
 | GET | `/api/rooms/{code}` | Returns a personalized lobby, entry, review, or results snapshot selected by `phase`. Entry contains only the selected player's answers. |
@@ -51,4 +57,4 @@ Request bodies are JSON. `POST /api/profile` accepts `{ "nickname": "Ana", "avat
 
 The entry snapshot includes only the selected player's answer text. The review snapshot exposes answers for the active category. The results fixture demonstrates a rejected answer worth 0, an accepted duplicate worth 5, and a unique answer worth 10.
 
-All HTTP routes in the planned player flow have mock handlers, but this is not a complete game backend. This mock does not create sessions or cookies, store commands, change room state, enforce deadlines or permissions, or publish live events. Replace these fixtures with application handlers, authorization, persistence, and event delivery before deployment as a real game service.
+Room creation, joining, answer entry, results, and SignalR subscriptions still use sample data or acknowledgements. These areas remain to be connected to application handlers, persistence, and authorization.

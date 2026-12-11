@@ -8,7 +8,7 @@ public sealed class Participant
         AvatarKey = avatarKey;
     }
 
-    public Guid Id { get; } = Guid.NewGuid();
+    public Guid Id { get; private set; } = Guid.NewGuid();
     public string Nickname { get; }
     public string? AvatarKey { get; }
 

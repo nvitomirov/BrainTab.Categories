@@ -1,7 +1,10 @@
 using BrainTab.Categories.Api;
 using BrainTab.Categories.Application.Abstractions;
+using BrainTab.Categories.Application.Participants;
 using BrainTab.Categories.Infrastructure.Persistence;
+using BrainTab.Categories.Infrastructure.Persistence.Participants;
 using BrainTab.Categories.Infrastructure.Persistence.Rounds;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.OpenApi;
 using Npgsql;
@@ -32,9 +35,13 @@ if (!string.IsNullOrWhiteSpace(postgres))
     builder.Services.AddDbContext<CategoriesDbContext>(options => options.UseNpgsql(postgres));
     builder.Services.AddRoundExpiration();
     builder.Services.AddRoundReviews();
+    builder.Services.AddScoped<IParticipantSessionStore, ParticipantSessionStore>();
+    builder.Services.AddScoped<ParticipantSessionService>();
 }
 
-builder.Services.AddAuthentication();
+builder.Services.AddAuthentication(AnonymousSessionAuthenticationHandler.SchemeName)
+    .AddScheme<AuthenticationSchemeOptions, AnonymousSessionAuthenticationHandler>(
+        AnonymousSessionAuthenticationHandler.SchemeName, _ => { });
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ICurrentParticipant, HttpCurrentParticipant>();
 builder.Services.AddSignalR();
@@ -60,21 +67,13 @@ api.MapGet("/health", () => Results.Ok(new { status = "ok", mock = true }))
     .WithSummary("Check API health")
     .WithDescription("Returns the service health status.");
 
-api.MapGet("/profile", (HttpContext context) => Results.Ok(MockResponses.Profile(context)))
+api.MapGet("/profile", ParticipantEndpoints.GetAsync)
     .WithSummary("Get the participant profile")
     .WithDescription("Returns the current participant's nickname and optional avatar image key.");
-api.MapPost("/profile", (ProfileRequest request) =>
-    string.IsNullOrWhiteSpace(request.Nickname)
-        ? Results.ValidationProblem(new Dictionary<string, string[]> { ["nickname"] = ["A nickname is required."] })
-        : Results.Ok(MockResponses.Profile(request.Nickname.Trim(), request.Avatar)))
+api.MapPost("/profile", ParticipantEndpoints.CreateAsync)
     .WithSummary("Create a participant profile")
     .WithDescription("Creates a participant profile from a nickname and optional avatar image key and returns the profile.");
-api.MapPost("/session/renew", (HttpContext context) => Results.Ok(new
-{
-    participant = MockResponses.Profile(context),
-    expiresAt = DateTimeOffset.UtcNow.AddDays(7),
-    mock = true
-}))
+api.MapPost("/session/renew", ParticipantEndpoints.RenewAsync)
     .WithSummary("Renew the participant session")
     .WithDescription("Renews the participant session and returns the participant profile and expiration time.");
 
