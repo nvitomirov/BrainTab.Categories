@@ -13,7 +13,7 @@ public class RoundTests
         var room = Room.Create(Guid.NewGuid(), "K7M4PX");
         var startedAt = new DateTimeOffset(2026, 12, 2, 12, 0, 0, TimeSpan.Zero);
 
-        var round = Round.Start(room.Id, startedAt, room.Configuration.RoundDuration);
+        var round = Round.Start(room, startedAt);
 
         round.Id.Should().NotBeEmpty();
         round.RoomId.Should().Be(room.Id);
@@ -83,6 +83,50 @@ public class RoundTests
 
         edit.Should().Throw<InvalidOperationException>();
         round.GetSubmission(ana).Answers.Should().Equal(finalAnswers);
+    }
+
+    [Test]
+    public void Voting_RejectsIneligibleVotesAndVotesAtTheDeadline()
+    {
+        var (round, ana, marko) = StartRound();
+        round.SaveDraft(ana, [new("country", "Serbia")], round.StartedAt);
+        round.SaveDraft(marko, [new("country", " ")], round.StartedAt);
+        var review = round.Expire(round.EndsAt)!;
+        var now = review.ReviewStartedAt;
+
+        Assert.Throws<InvalidOperationException>(() => round.CastVote("city", marko, ana, true, now));
+        Assert.Throws<InvalidOperationException>(() => round.CastVote("country", ana, ana, true, now));
+        Assert.Throws<InvalidOperationException>(() => round.CastVote("country", ana, marko, true, now));
+        Assert.Throws<InvalidOperationException>(() => round.CastVote("country", Guid.NewGuid(), ana, true, now));
+        Assert.Throws<InvalidOperationException>(() => round.CastVote("country", marko, ana, true, review.ReviewEndsAt));
+        round.Votes.Should().BeEmpty();
+    }
+
+    [Test]
+    public void Voting_RequiresMoreThanHalfOfAllEligibleVotersToRejectAnAnswer()
+    {
+        var configuration = RoomConfiguration.Create(playerCapacity: 5, columns: [new("country", "Country")]);
+        var room = Room.Create(Guid.NewGuid(), "K7M4PX", configuration);
+        for (var index = 0; index < 4; index++)
+        {
+            room.Join(Guid.NewGuid());
+        }
+
+        var round = Round.Start(room, new DateTimeOffset(2026, 12, 2, 12, 0, 0, TimeSpan.Zero));
+        var authorId = room.HostMemberId;
+        var voters = room.Members.Where(member => member.Id != authorId).Select(member => member.Id).ToArray();
+        round.SaveDraft(authorId, [new("country", "Serbia")], round.StartedAt);
+        round.Expire(round.EndsAt);
+
+        round.IsAnswerRejected("country", authorId).Should().BeFalse();
+        round.CastVote("country", voters[0], authorId, true, round.EndsAt);
+        round.CastVote("country", voters[1], authorId, true, round.EndsAt);
+        round.IsAnswerRejected("country", authorId).Should().BeFalse();
+        round.CastVote("country", voters[2], authorId, true, round.EndsAt);
+        round.IsAnswerRejected("country", authorId).Should().BeTrue();
+        round.CastVote("country", voters[2], authorId, false, round.EndsAt);
+        round.IsAnswerRejected("country", authorId).Should().BeFalse();
+        round.Votes.Should().HaveCount(3);
     }
 
     private static (Round Round, Guid Ana, Guid Marko) StartRound()

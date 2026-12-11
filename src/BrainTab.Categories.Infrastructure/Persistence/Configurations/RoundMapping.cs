@@ -73,5 +73,18 @@ internal sealed class RoundMapping : IEntityTypeConfiguration<Round>
                 .HasConversion(timestamp => timestamp!.Value.ToUniversalTime(), timestamp => timestamp);
         });
         entity.Navigation(round => round.Submissions).HasField("_submissions").UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        entity.OwnsMany(round => round.Votes, vote =>
+        {
+            vote.ToTable("round_votes");
+            vote.WithOwner().HasForeignKey("RoundId");
+            vote.Property<Guid>("RoundId").HasColumnName("round_id");
+            vote.Property(item => item.CategoryKey).HasColumnName("category_key");
+            vote.Property(item => item.AuthorId).HasColumnName("author_id");
+            vote.Property(item => item.VoterId).HasColumnName("voter_id");
+            vote.Property(item => item.IsRejection).HasColumnName("is_rejection");
+            vote.HasKey("RoundId", nameof(RoundVote.CategoryKey), nameof(RoundVote.AuthorId), nameof(RoundVote.VoterId));
+        });
+        entity.Navigation(round => round.Votes).HasField("_votes").UsePropertyAccessMode(PropertyAccessMode.Field);
     }
 }
