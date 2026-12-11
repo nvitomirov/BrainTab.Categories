@@ -7,6 +7,7 @@ public sealed class Round
 {
     private readonly List<RoundSubmission> _submissions = [];
     private readonly List<RoundCategory> _categories = [];
+    private readonly List<RoundVote> _votes = [];
     private RoundReviewStarted? _review;
     private long ReviewDurationTicks { get; set; } = RoomConfiguration.DefaultReviewDurationPerCategory.Ticks;
 
@@ -24,6 +25,7 @@ public sealed class Round
     public TimeSpan ReviewDuration => TimeSpan.FromTicks(ReviewDurationTicks);
     public IReadOnlyList<RoundCategory> Categories => _categories.AsReadOnly();
     public IReadOnlyList<RoundSubmission> Submissions => _submissions.AsReadOnly();
+    public IReadOnlyList<RoundVote> Votes => _votes.AsReadOnly();
     public RoundPhase Phase => _review is null ? RoundPhase.Answering : RoundPhase.Reviewing;
 
     public static Round Start(Room room, DateTimeOffset startedAt)
@@ -72,6 +74,50 @@ public sealed class Round
 
     public RoundReviewStarted? Expire(DateTimeOffset now)
         => Phase == RoundPhase.Answering && now >= EndsAt ? StartReview(now) : null;
+
+    public void CastVote(string categoryKey, Guid voterId, Guid authorId, bool isRejection, DateTimeOffset now)
+    {
+        if (_review is null || now < _review.ReviewStartedAt || now >= _review.ReviewEndsAt)
+        {
+            throw new InvalidOperationException("Voting is closed.");
+        }
+
+        if (_review.CategoryKey != categoryKey)
+        {
+            throw new InvalidOperationException("Voting is limited to the active category.");
+        }
+
+        if (voterId == authorId)
+        {
+            throw new InvalidOperationException("A player cannot vote on their own answer.");
+        }
+
+        GetSubmission(voterId);
+        if (!GetSubmission(authorId).Answers.Any(answer =>
+                answer.CategoryKey == categoryKey && !string.IsNullOrWhiteSpace(answer.Text)))
+        {
+            throw new InvalidOperationException("A vote requires a filled answer.");
+        }
+
+        var vote = _votes.Find(vote =>
+            vote.CategoryKey == categoryKey && vote.VoterId == voterId && vote.AuthorId == authorId);
+        if (vote is null)
+        {
+            _votes.Add(new RoundVote(categoryKey, voterId, authorId, isRejection));
+            return;
+        }
+
+        vote.SetDecision(isRejection);
+    }
+
+    public bool IsAnswerRejected(string categoryKey, Guid authorId)
+    {
+        GetSubmission(authorId);
+        var eligibleVoterCount = _submissions.Count - 1;
+        var rejections = _votes.Count(vote => vote.CategoryKey == categoryKey
+            && vote.AuthorId == authorId && vote.IsRejection);
+        return rejections > eligibleVoterCount / 2;
+    }
 
     private void SaveAnswers(Guid memberId, IReadOnlyList<RoundAnswer> answers, DateTimeOffset now, DateTimeOffset? submittedAt)
     {

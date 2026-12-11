@@ -306,9 +306,41 @@ namespace BrainTab.Categories.Infrastructure.Persistence.Migrations
                                 .HasForeignKey("RoundId");
                         });
 
+                    b.OwnsMany("BrainTab.Categories.Domain.Rounds.RoundVote", "Votes", b1 =>
+                        {
+                            b1.Property<Guid>("RoundId")
+                                .HasColumnType("uuid")
+                                .HasColumnName("round_id");
+
+                            b1.Property<string>("CategoryKey")
+                                .HasColumnType("text")
+                                .HasColumnName("category_key");
+
+                            b1.Property<Guid>("AuthorId")
+                                .HasColumnType("uuid")
+                                .HasColumnName("author_id");
+
+                            b1.Property<Guid>("VoterId")
+                                .HasColumnType("uuid")
+                                .HasColumnName("voter_id");
+
+                            b1.Property<bool>("IsRejection")
+                                .HasColumnType("boolean")
+                                .HasColumnName("is_rejection");
+
+                            b1.HasKey("RoundId", "CategoryKey", "AuthorId", "VoterId");
+
+                            b1.ToTable("round_votes", (string)null);
+
+                            b1.WithOwner()
+                                .HasForeignKey("RoundId");
+                        });
+
                     b.Navigation("Categories");
 
                     b.Navigation("Submissions");
+
+                    b.Navigation("Votes");
                 });
 
             modelBuilder.Entity("BrainTab.Categories.Domain.Rooms.Room", b =>
