@@ -40,4 +40,16 @@ public sealed class RoomStore(CategoriesDbContext database)
 
         return saved is null ? null : (saved.Room, saved.Version);
     }
+
+    public Task<Guid?> FindRoundMemberIdAsync(
+        Guid roundId, string roomCode, Guid participantId, CancellationToken cancellationToken = default)
+    {
+        var normalizedCode = roomCode.ToUpperInvariant();
+        return (from round in database.Rounds
+                join room in database.Rooms on round.RoomId equals room.Id
+                where round.Id == roundId && room.Code.ToUpper() == normalizedCode
+                from member in room.Members
+                where member.ParticipantId == participantId
+                select (Guid?)member.Id).SingleOrDefaultAsync(cancellationToken);
+    }
 }

@@ -6,4 +6,4 @@ public sealed record RoomConfigurationRequest(int PlayerCapacity, int RoundDurat
 public sealed record CreateRoomRequest(string? CommandId, RoomConfigurationRequest? Configuration);
 public sealed record CommandRequest(string? CommandId);
 public sealed record SaveAnswerRequest(string? CommandId, string Answer);
-public sealed record VoteRequest(string? CommandId, bool Accepted);
+public sealed record VoteRequest(string? CommandId, bool? Accepted, string? ColumnId);

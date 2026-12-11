@@ -1,3 +1,5 @@
+using System.Net;
+using System.Net.Http.Json;
 using BrainTab.Categories.Application.Abstractions;
 using BrainTab.Categories.Application.Exceptions;
 using BrainTab.Categories.Application.Games.Commands.StartGame;
@@ -14,7 +16,10 @@ using BrainTab.Categories.Infrastructure.Persistence.Games;
 using BrainTab.Categories.Infrastructure.Persistence.Rooms;
 using BrainTab.Categories.Infrastructure.Persistence.Rounds;
 using FluentAssertions;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Npgsql;
@@ -368,6 +373,67 @@ public class StartGamePersistenceTests
         saved.AuthorId.Should().Be(room.HostMemberId);
         saved.VoterId.Should().Be(voterId);
         saved.IsRejection.Should().BeFalse();
+    }
+
+    [Test]
+    public async Task SubmitVoteOverHttp_ValidatesRequestAndPersistsTheVote()
+    {
+        var room = await SaveLobbyAsync();
+        var round = (await StartAsync(room)).FirstRound;
+        var store = new RoundStore(_options);
+        await new SaveRoundDraftHandler(store, new FixedClock(StartedAt))
+            .HandleAsync(round.Id, room.HostMemberId, [new("country", "Serbia")]);
+        var review = await new ExpireRoundHandler(store, new FixedClock(round.EndsAt)).HandleAsync(round.Id);
+        var voter = room.Members.Single(member => member.Id != room.HostMemberId);
+        var route = $"/api/rooms/{room.Code}/rounds/{round.Id}/reviews/{room.HostMemberId}/votes";
+        var body = new { accepted = false, columnId = "country" };
+
+        using var development = CreateVotingApp(Environments.Development, review!.ReviewStartedAt);
+        using var client = development.CreateClient();
+        (await client.PostAsJsonAsync(route, body)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        client.DefaultRequestHeaders.Add("X-Development-Participant-Id", voter.ParticipantId.ToString());
+        (await client.PostAsJsonAsync(route.Replace(room.Code, "wrong-room"), body))
+            .StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await client.PostAsJsonAsync(route, new { columnId = "country" }))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await client.PostAsJsonAsync(route, new { accepted = true, columnId = "city" }))
+            .StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        using var production = CreateVotingApp(Environments.Production, review.ReviewStartedAt);
+        using var productionClient = production.CreateClient();
+        productionClient.DefaultRequestHeaders.Add("X-Development-Participant-Id", voter.ParticipantId.ToString());
+        (await productionClient.PostAsJsonAsync(route, body)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        (await ReloadRoundAsync(round.Id)).Votes.Should().BeEmpty();
+        using var result = await client.PostAsJsonAsync(route, body);
+        result.StatusCode.Should().Be(HttpStatusCode.OK);
+        result.Headers.Contains("X-Mock-Api").Should().BeFalse();
+        var vote = (await ReloadRoundAsync(round.Id)).Votes.Should().ContainSingle().Which;
+        vote.VoterId.Should().Be(voter.Id);
+        vote.AuthorId.Should().Be(room.HostMemberId);
+        vote.IsRejection.Should().BeTrue();
+    }
+
+    private WebApplicationFactory<Program> CreateVotingApp(string environment, DateTimeOffset now)
+        => new VotingApp(environment, now, _postgres!.GetConnectionString());
+
+    private sealed class VotingApp(string environment, DateTimeOffset now, string connectionString)
+        : WebApplicationFactory<Program>
+    {
+        protected override void ConfigureWebHost(IWebHostBuilder builder)
+        {
+            builder.UseEnvironment(environment);
+            builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(
+                new Dictionary<string, string?> { ["ReviewVoting:AllowDevelopmentIdentity"] = "true" }));
+            builder.ConfigureServices(services =>
+            {
+                services.AddDbContext<CategoriesDbContext>(options => options.UseNpgsql(connectionString));
+                services.AddSingleton<TimeProvider>(new FixedClock(now));
+                services.AddScoped<IRoundStore, RoundStore>();
+                services.AddScoped<RoomStore>();
+                services.AddScoped<CastRoundVoteHandler>();
+            });
+        }
     }
 
     private async Task<Round> ReloadRoundAsync(Guid roundId)

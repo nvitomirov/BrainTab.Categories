@@ -79,24 +79,29 @@ public sealed class Round
     {
         if (_review is null || now < _review.ReviewStartedAt || now >= _review.ReviewEndsAt)
         {
-            throw new InvalidOperationException("Voting is closed.");
+            throw new RoundVoteRejectedException("Voting is closed.");
         }
 
         if (_review.CategoryKey != categoryKey)
         {
-            throw new InvalidOperationException("Voting is limited to the active category.");
+            throw new RoundVoteRejectedException("Voting is limited to the active category.");
         }
 
         if (voterId == authorId)
         {
-            throw new InvalidOperationException("A player cannot vote on their own answer.");
+            throw new RoundVoteRejectedException("A player cannot vote on their own answer.");
         }
 
-        GetSubmission(voterId);
-        if (!GetSubmission(authorId).Answers.Any(answer =>
+        if (!_submissions.Exists(submission => submission.MemberId == voterId))
+        {
+            throw new RoundVoteRejectedException("The voter is not a participant in this round.");
+        }
+
+        var author = _submissions.Find(submission => submission.MemberId == authorId);
+        if (author is null || !author.Answers.Any(answer =>
                 answer.CategoryKey == categoryKey && !string.IsNullOrWhiteSpace(answer.Text)))
         {
-            throw new InvalidOperationException("A vote requires a filled answer.");
+            throw new RoundVoteRejectedException("A vote requires a filled answer.");
         }
 
         var vote = _votes.Find(vote =>
