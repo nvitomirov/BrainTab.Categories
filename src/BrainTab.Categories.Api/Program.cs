@@ -1,5 +1,7 @@
 using BrainTab.Categories.Api;
+using BrainTab.Categories.Application.Rounds.Commands.CastRoundVote;
 using BrainTab.Categories.Infrastructure.Persistence;
+using BrainTab.Categories.Infrastructure.Persistence.Rooms;
 using BrainTab.Categories.Infrastructure.Persistence.Rounds;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.OpenApi;
@@ -30,6 +32,8 @@ if (!string.IsNullOrWhiteSpace(postgres))
 {
     builder.Services.AddDbContext<CategoriesDbContext>(options => options.UseNpgsql(postgres));
     builder.Services.AddRoundExpiration();
+    builder.Services.AddScoped<RoomStore>();
+    builder.Services.AddScoped<CastRoundVoteHandler>();
 }
 
 builder.Services.AddSignalR();
@@ -133,19 +137,7 @@ api.MapGet("/rooms/{code}/rounds/{roundId}/reviews/current",
         Results.Ok(MockResponses.Review(code, roundId, MockResponses.Player(context))))
     .WithSummary("Get the active review")
     .WithDescription("Returns the active category's answers, review deadline, and voting eligibility for each answer.");
-api.MapPost("/rooms/{code}/rounds/{roundId}/reviews/{answerId}/votes",
-    (string code, string roundId, string answerId, VoteRequest request, HttpContext context) =>
-        Results.Ok(new
-        {
-            commandId = request.CommandId,
-            roomCode = code.ToUpperInvariant(),
-            roundId,
-            answerId,
-            voterId = MockResponses.PlayerId(MockResponses.Player(context)),
-            accepted = request.Accepted,
-            stateVersion = 3,
-            mock = true
-        }))
+api.MapPost("/rooms/{code}/rounds/{roundId}/reviews/{answerId}/votes", ReviewVoting.SubmitAsync)
     .WithSummary("Submit a review vote")
     .WithDescription("Records an accept or reject vote for an answer and returns a vote acknowledgement.");
 api.MapGet("/rooms/{code}/rounds/{roundId}/results",

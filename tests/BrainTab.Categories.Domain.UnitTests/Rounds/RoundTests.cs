@@ -94,11 +94,11 @@ public class RoundTests
         var review = round.Expire(round.EndsAt)!;
         var now = review.ReviewStartedAt;
 
-        Assert.Throws<InvalidOperationException>(() => round.CastVote("city", marko, ana, true, now));
-        Assert.Throws<InvalidOperationException>(() => round.CastVote("country", ana, ana, true, now));
-        Assert.Throws<InvalidOperationException>(() => round.CastVote("country", ana, marko, true, now));
-        Assert.Throws<InvalidOperationException>(() => round.CastVote("country", Guid.NewGuid(), ana, true, now));
-        Assert.Throws<InvalidOperationException>(() => round.CastVote("country", marko, ana, true, review.ReviewEndsAt));
+        Assert.Throws<RoundVoteRejectedException>(() => round.CastVote("city", marko, ana, true, now));
+        Assert.Throws<RoundVoteRejectedException>(() => round.CastVote("country", ana, ana, true, now));
+        Assert.Throws<RoundVoteRejectedException>(() => round.CastVote("country", ana, marko, true, now));
+        Assert.Throws<RoundVoteRejectedException>(() => round.CastVote("country", Guid.NewGuid(), ana, true, now));
+        Assert.Throws<RoundVoteRejectedException>(() => round.CastVote("country", marko, ana, true, review.ReviewEndsAt));
         round.Votes.Should().BeEmpty();
     }
 
