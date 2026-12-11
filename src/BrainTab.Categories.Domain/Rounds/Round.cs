@@ -44,7 +44,7 @@ public sealed class Round
         return round;
     }
 
-    public static Round Start(Guid roomId, DateTimeOffset startedAt, TimeSpan roundDuration)
+    private static Round Start(Guid roomId, DateTimeOffset startedAt, TimeSpan roundDuration)
     {
         if (roomId == Guid.Empty)
         {

@@ -13,7 +13,7 @@ public class RoundTests
         var room = Room.Create(Guid.NewGuid(), "K7M4PX");
         var startedAt = new DateTimeOffset(2026, 12, 2, 12, 0, 0, TimeSpan.Zero);
 
-        var round = Round.Start(room.Id, startedAt, room.Configuration.RoundDuration);
+        var round = Round.Start(room, startedAt);
 
         round.Id.Should().NotBeEmpty();
         round.RoomId.Should().Be(room.Id);
