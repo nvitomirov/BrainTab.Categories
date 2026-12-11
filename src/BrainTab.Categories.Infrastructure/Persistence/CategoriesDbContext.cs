@@ -1,3 +1,4 @@
+using BrainTab.Categories.Domain.Participants;
 using BrainTab.Categories.Domain.Rooms;
 using BrainTab.Categories.Domain.Rounds;
 using BrainTab.Categories.Infrastructure.Persistence.Configurations;
@@ -11,6 +12,8 @@ public sealed class CategoriesDbContext(DbContextOptions<CategoriesDbContext> op
     internal DbSet<Room> Rooms => Set<Room>();
     internal DbSet<Round> Rounds => Set<Round>();
     internal DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
+    internal DbSet<Participant> Participants => Set<Participant>();
+    internal DbSet<ParticipantSession> ParticipantSessions => Set<ParticipantSession>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -18,5 +21,7 @@ public sealed class CategoriesDbContext(DbContextOptions<CategoriesDbContext> op
         modelBuilder.ApplyConfiguration(new RoomMemberMapping());
         modelBuilder.ApplyConfiguration(new RoundMapping());
         modelBuilder.ApplyConfiguration(new OutboxMessageMapping());
+        modelBuilder.ApplyConfiguration(new ParticipantMapping());
+        modelBuilder.ApplyConfiguration(new ParticipantSessionMapping());
     }
 }

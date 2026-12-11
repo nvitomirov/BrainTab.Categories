@@ -85,9 +85,6 @@ public sealed class ApiRoutesTests
         var routes = new (HttpMethod Method, string Path, object? Body)[]
         {
             (HttpMethod.Get, "/api/health", null),
-            (HttpMethod.Get, "/api/profile", null),
-            (HttpMethod.Post, "/api/profile", new { nickname = "Ana", avatar = "fox" }),
-            (HttpMethod.Post, "/api/session/renew", new { }),
             (HttpMethod.Post, "/api/rooms", new { commandId = "create-1" }),
             (HttpMethod.Post, "/api/rooms/GEOG42/join", new { }),
             (HttpMethod.Get, "/api/rooms/GEOG42", null),
@@ -197,23 +194,31 @@ public sealed class ApiRoutesTests
     }
 
     [Test]
-    public async Task ProfilesAndMembersUseAvatarImageKeys()
+    public async Task SampleRoomMembersUseAvatarImageKeys()
     {
         using var app = new WebApplicationFactory<Program>();
         using var client = app.CreateClient();
 
-        var profile = await client.GetFromJsonAsync<JsonElement>("/api/profile");
         var room = await client.GetFromJsonAsync<JsonElement>("/api/rooms/GEOG42");
-        using var createdResponse = await client.PostAsJsonAsync("/api/profile", new { nickname = "Ana", avatar = "fox" });
-        var created = await createdResponse.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.That(room.GetProperty("members").EnumerateArray()
+            .Select(member => member.GetProperty("avatar").GetString()),
+            Is.EqualTo(new[] { "fox", "bear", "owl" }));
+    }
+
+    [Test]
+    public async Task SessionRoutesDoNotReturnProfilesWithoutPostgreSql()
+    {
+        using var app = new WebApplicationFactory<Program>();
+        using var client = app.CreateClient();
+        using var profile = await client.GetAsync("/api/profile");
+        using var created = await client.PostAsJsonAsync("/api/profile", new { nickname = "Ana" });
+        using var renewed = await client.PostAsync("/api/session/renew", null);
 
         Assert.Multiple(() =>
         {
-            Assert.That(profile.GetProperty("avatar").GetString(), Is.EqualTo("fox"));
-            Assert.That(created.GetProperty("avatar").GetString(), Is.EqualTo("fox"));
-            Assert.That(room.GetProperty("members").EnumerateArray()
-                .Select(member => member.GetProperty("avatar").GetString()),
-                Is.EqualTo(new[] { "fox", "bear", "owl" }));
+            Assert.That(profile.StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable));
+            Assert.That(created.StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable));
+            Assert.That(renewed.StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable));
         });
     }
 }

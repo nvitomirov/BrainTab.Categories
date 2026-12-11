@@ -41,21 +41,6 @@ public static class MockResponses
         _ => "player-ana"
     };
 
-    public static object Profile(HttpContext context) => Profile(Player(context));
-
-    private static object Profile(string player) => player switch
-    {
-        "marko" => Profile("Marko", "bear", "player-marko"),
-        "iva" => Profile("Iva", "owl", "player-iva"),
-        _ => Profile("Ana", "fox", "player-ana")
-    };
-
-    public static object Profile(string nickname, string? avatar) =>
-        Profile(nickname, avatar, "player-ana");
-
-    private static object Profile(string nickname, string? avatar, string playerId) =>
-        new { playerId, nickname, avatar, mock = true };
-
     public static IResult Snapshot(string code, string? phase, string player) =>
         phase?.ToLowerInvariant() switch
         {

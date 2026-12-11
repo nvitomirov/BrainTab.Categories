@@ -22,6 +22,55 @@ namespace BrainTab.Categories.Infrastructure.Persistence.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("BrainTab.Categories.Domain.Participants.Participant", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("AvatarKey")
+                        .HasColumnType("text")
+                        .HasColumnName("avatar_key");
+
+                    b.Property<string>("Nickname")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("nickname");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("participants", (string)null);
+                });
+
+            modelBuilder.Entity("BrainTab.Categories.Domain.Participants.ParticipantSession", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<Guid>("ParticipantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("participant_id");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("token_hash");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ParticipantId");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique();
+
+                    b.ToTable("participant_sessions", (string)null);
+                });
+
             modelBuilder.Entity("BrainTab.Categories.Domain.Rooms.Room", b =>
                 {
                     b.Property<Guid>("Id")
@@ -169,6 +218,15 @@ namespace BrainTab.Categories.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("outbox_messages", (string)null);
+                });
+
+            modelBuilder.Entity("BrainTab.Categories.Domain.Participants.ParticipantSession", b =>
+                {
+                    b.HasOne("BrainTab.Categories.Domain.Participants.Participant", null)
+                        .WithMany()
+                        .HasForeignKey("ParticipantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("BrainTab.Categories.Domain.Rooms.Room", b =>

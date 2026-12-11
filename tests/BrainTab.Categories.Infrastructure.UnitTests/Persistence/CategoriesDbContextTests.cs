@@ -1,3 +1,4 @@
+using BrainTab.Categories.Domain.Participants;
 using BrainTab.Categories.Domain.Rooms;
 using BrainTab.Categories.Domain.Rounds;
 using BrainTab.Categories.Infrastructure.Persistence;
@@ -16,6 +17,8 @@ public class CategoriesDbContextTests
     [TestCase(typeof(Round), "rounds")]
     [TestCase(typeof(RoundCategory), "round_categories")]
     [TestCase(typeof(RoundSubmission), "round_submissions")]
+    [TestCase(typeof(Participant), "participants")]
+    [TestCase(typeof(ParticipantSession), "participant_sessions")]
     public void Model_MapsDomainTypesToTheirTables(Type domainType, string table)
     {
         using var db = CreateContext();
@@ -24,6 +27,29 @@ public class CategoriesDbContextTests
             .ContainSingle(entity => entity.ClrType == domainType).Which;
 
         mapping.GetTableName().Should().Be(table);
+    }
+
+    [Test]
+    public void Model_MapsTheSessionHashParticipantAndExpiration()
+    {
+        using var db = CreateContext();
+        var session = db.Model.FindEntityType(typeof(ParticipantSession))!;
+        var table = StoreObjectIdentifier.Table("participant_sessions", null);
+        var expiration = session.FindProperty(nameof(ParticipantSession.ExpiresAt))!;
+        var hash = session.FindProperty(nameof(ParticipantSession.TokenHash))!;
+        var participant = session.FindProperty(nameof(ParticipantSession.ParticipantId))!;
+
+        expiration.GetColumnName(table).Should().Be("expires_at");
+        expiration.GetColumnType().Should().Be("timestamp with time zone");
+        hash.GetColumnName(table).Should().Be("token_hash");
+        hash.IsNullable.Should().BeFalse();
+        session.GetIndexes().Should().ContainSingle(index => index.Properties.Count == 1 && index.Properties[0] == hash)
+            .Which.IsUnique.Should().BeTrue();
+        participant.GetColumnName(table).Should().Be("participant_id");
+        var foreignKey = session.GetForeignKeys().Should().ContainSingle().Which;
+        foreignKey.Properties.Should().Equal(participant);
+        foreignKey.PrincipalEntityType.ClrType.Should().Be(typeof(Participant));
+        foreignKey.IsRequired.Should().BeTrue();
     }
 
     [Test]
