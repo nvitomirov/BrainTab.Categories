@@ -61,6 +61,8 @@ public class CategoriesDbContextTests
 
         version.Should().NotBeNull();
         version!.IsShadowProperty().Should().BeTrue();
+        version.ClrType.Should().Be(typeof(int));
+        version.GetColumnType().Should().Be("integer");
         version.GetColumnName(StoreObjectIdentifier.Table("rooms", null)).Should().Be("version");
     }
 

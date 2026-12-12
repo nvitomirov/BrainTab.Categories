@@ -32,14 +32,14 @@ public sealed partial class AnonymousSessionTests
         code.Should().MatchRegex("^[A-Z0-9]{6}$");
         created.GetProperty("invitationPath").GetString().Should().Be($"/join/{code}");
         created.GetProperty("members").GetArrayLength().Should().Be(1);
-        created.GetProperty("stateVersion").GetInt64().Should().Be(1);
+        created.GetProperty("stateVersion").GetInt32().Should().Be(1);
         var joined = await JoinRoomAsync(guest, code.ToLowerInvariant(), "join");
         using var restarted = CreateApp(clock);
         using var returningHost = CreateClient(restarted, hostToken);
         var room = await returningHost.GetFromJsonAsync<JsonElement>($"/api/rooms/{code.ToLowerInvariant()}?phase=results");
         room.GetProperty("mock").GetBoolean().Should().BeFalse();
         room.GetProperty("phase").GetString().Should().Be("lobby");
-        room.GetProperty("stateVersion").GetInt64().Should().Be(2);
+        room.GetProperty("stateVersion").GetInt32().Should().Be(2);
         var settings = room.GetProperty("configuration");
         settings.GetProperty("playerCapacity").GetInt32().Should().Be(2);
         settings.GetProperty("roundDurationSeconds").GetInt32().Should().Be(45);
@@ -131,7 +131,7 @@ public sealed partial class AnonymousSessionTests
         attempts.Select(r => r.StatusCode).Should().BeEquivalentTo([HttpStatusCode.OK, HttpStatusCode.Conflict]);
         var winner = firstResponse.IsSuccessStatusCode ? first : second;
         var retry = await JoinRoomAsync(winner, code!, "again");
-        retry.GetProperty("stateVersion").GetInt64().Should().Be(2);
+        retry.GetProperty("stateVersion").GetInt32().Should().Be(2);
         retry.GetProperty("members").GetArrayLength().Should().Be(2);
         await using var database = new CategoriesDbContext(_options);
         var id = room.GetProperty("roomId").GetString();
@@ -140,7 +140,7 @@ public sealed partial class AnonymousSessionTests
             WHERE event_type = 'PlayerJoined' AND payload->>'roomId' = {id}
             """).ToListAsync();
         var payload = JsonSerializer.Deserialize<JsonElement>(events.Should().ContainSingle().Which);
-        payload.GetProperty("roomVersion").GetInt64().Should().Be(2);
+        payload.GetProperty("roomVersion").GetInt32().Should().Be(2);
         payload.GetProperty("memberId").GetGuid().Should().Be(retry.GetProperty("currentPlayerId").GetGuid());
     }
 
@@ -199,6 +199,37 @@ public sealed partial class AnonymousSessionTests
         var retry = await store.JoinAsync(guestId, code, "retry", default);
         retry.Version.Should().Be(2);
         retry.Members.Should().HaveCount(2);
+    }
+
+    [Test]
+    public async Task Join_AtMaximumRoomVersionAllowsRetriesAndRejectsNewMembers()
+    {
+        using var app = CreateApp(new TestClock(StartedAt));
+        using var anonymous = CreateClient(app);
+        using var host = CreateClient(app, (await CreateProfileAsync(anonymous, "Host")).Token);
+        using var guest = CreateClient(app, (await CreateProfileAsync(anonymous, "Guest")).Token);
+        using var third = CreateClient(app, (await CreateProfileAsync(anonymous, "Third")).Token);
+        var room = await CreateRoomAsync(host, new { });
+        var code = room.GetProperty("roomCode").GetString()!;
+        var roomId = room.GetProperty("roomId").GetGuid();
+        await using var db = new CategoriesDbContext(_options);
+        await db.Database.ExecuteSqlAsync($"UPDATE rooms SET version = {int.MaxValue - 1} WHERE id = {roomId}");
+
+        var joined = await JoinRoomAsync(guest, code, "last");
+        joined.GetProperty("stateVersion").GetInt32().Should().Be(int.MaxValue);
+        (await JoinRoomAsync(guest, code, "last")).GetRawText().Should().Be(joined.GetRawText());
+        (await JoinRoomAsync(guest, code, "again")).GetRawText().Should().Be(joined.GetRawText());
+        using var response = await third.PostAsJsonAsync($"/api/rooms/{code}/join", new { commandId = "overflow" });
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        var saved = await new RoomStore(db).LoadRoomAsync(roomId);
+        saved!.Value.Version.Should().Be(int.MaxValue);
+        saved.Value.Room.Members.Should().HaveCount(2);
+        var versions = await db.Database.SqlQuery<int>($"""
+            SELECT (payload->>'roomVersion')::integer AS "Value" FROM outbox_messages
+            WHERE event_type = 'PlayerJoined' AND payload->>'roomId' = {roomId.ToString()}
+            """).ToListAsync();
+        versions.Should().Equal(int.MaxValue);
     }
 
     [Test]

@@ -10,7 +10,7 @@ public sealed partial class RoomStore(CategoriesDbContext database, TimeProvider
     public async Task AddRoomAsync(Room room, CancellationToken cancellationToken = default)
     {
         var entry = database.Rooms.Add(room);
-        entry.Property<long>(RoomMapping.Version).CurrentValue = 1;
+        entry.Property<int>(RoomMapping.Version).CurrentValue = 1;
 
         for (var position = 0; position < room.Members.Count; position++)
         {
@@ -25,7 +25,7 @@ public sealed partial class RoomStore(CategoriesDbContext database, TimeProvider
         await database.SaveChangesAsync(cancellationToken);
     }
 
-    public async Task<(Room Room, long Version)?> LoadRoomAsync(
+    public async Task<(Room Room, int Version)?> LoadRoomAsync(
         Guid roomId,
         CancellationToken cancellationToken = default)
     {
@@ -36,7 +36,7 @@ public sealed partial class RoomStore(CategoriesDbContext database, TimeProvider
             .ThenInclude(configuration => configuration.Columns
                 .OrderBy(column => EF.Property<int>(column, RoomMapping.ColumnPosition)))
             .AsSingleQuery()
-            .Select(room => new { Room = room, Version = EF.Property<long>(room, RoomMapping.Version) })
+            .Select(room => new { Room = room, Version = EF.Property<int>(room, RoomMapping.Version) })
             .SingleOrDefaultAsync(cancellationToken);
 
         return saved is null ? null : (saved.Room, saved.Version);

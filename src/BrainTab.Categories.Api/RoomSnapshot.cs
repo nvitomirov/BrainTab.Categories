@@ -1,7 +1,7 @@
 namespace BrainTab.Categories.Api;
 
 public sealed record RoomSnapshot(
-    string RoomId, string RoomCode, string InvitationPath, long StateVersion, string Phase,
+    string RoomId, string RoomCode, string InvitationPath, int StateVersion, string Phase,
     string CurrentPlayerId, string HostPlayerId, RoomSettings Configuration,
     MemberSnapshot[] Members, RoundSnapshot? Round, bool Mock = true);
 

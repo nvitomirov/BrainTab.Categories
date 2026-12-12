@@ -123,10 +123,15 @@ public sealed partial class RoomStore
 
         if (joined)
         {
+            if (version == int.MaxValue)
+            {
+                throw new ApplicationRequestException(ApplicationRequestFailure.Conflict, "The room version limit was reached.");
+            }
+
             version++;
             await database.Rooms.Where(saved => saved.Id == room.Id)
                 .ExecuteUpdateAsync(update => update.SetProperty(
-                    saved => EF.Property<long>(saved, RoomMapping.Version), version), cancellationToken);
+                    saved => EF.Property<int>(saved, RoomMapping.Version), version), cancellationToken);
             var member = database.Set<RoomMember>().Add(room.Members[^1]);
             member.Property<Guid>("RoomId").CurrentValue = room.Id;
             member.Property<int>(RoomMemberMapping.Position).CurrentValue = room.PlayerCount - 1;
@@ -154,7 +159,7 @@ public sealed partial class RoomStore
         return await ReadViewAsync(room, version, participantId, cancellationToken);
     }
 
-    private async Task<(Room Room, long Version)> LoadRequiredAsync(Guid? roomId, CancellationToken cancellationToken)
+    private async Task<(Room Room, int Version)> LoadRequiredAsync(Guid? roomId, CancellationToken cancellationToken)
     {
         if (roomId is Guid id && id != Guid.Empty && await LoadRoomAsync(id, cancellationToken) is { } saved)
         {
@@ -164,7 +169,7 @@ public sealed partial class RoomStore
         throw new ApplicationRequestException(ApplicationRequestFailure.NotFound, "Room not found.");
     }
 
-    private async Task<RoomView> ReadViewAsync(Room room, long version, Guid participantId, CancellationToken cancellationToken)
+    private async Task<RoomView> ReadViewAsync(Room room, int version, Guid participantId, CancellationToken cancellationToken)
     {
         var current = room.Members.SingleOrDefault(member => member.ParticipantId == participantId)
             ?? throw new ApplicationRequestException(ApplicationRequestFailure.Forbidden, "Room membership required.");

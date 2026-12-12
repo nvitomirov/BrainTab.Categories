@@ -64,6 +64,23 @@ public class StartGamePersistenceTests
     }
 
     [Test]
+    public async Task Start_AtMaximumRoomVersionLeavesTheLobbyAndOutboxIntact()
+    {
+        var room = await SaveLobbyAsync();
+        await using var db = new CategoriesDbContext(_options);
+        await db.Database.ExecuteSqlAsync($"UPDATE rooms SET version = {int.MaxValue} WHERE id = {room.Id}");
+
+        Func<Task> start = () => StartAsync(room);
+        await start.Should().ThrowAsync<GameStartConflictException>();
+
+        var saved = await new RoomStore(db).LoadRoomAsync(room.Id);
+        saved!.Value.Version.Should().Be(int.MaxValue);
+        saved.Value.Room.Status.Should().Be(RoomStatus.Lobby);
+        (await ReadRoundsAsync(db, room.Id)).Should().BeEmpty();
+        (await ReadOutboxMessagesAsync(db, room.Id)).Should().BeEmpty();
+    }
+
+    [Test]
     public async Task HandleAsync_PersistsTheStartedRoomItsFirstRoundAndTheOutboxMessage()
     {
         var room = await SaveLobbyAsync();
@@ -568,14 +585,14 @@ public class StartGamePersistenceTests
         }
     }
 
-    private sealed class GameStoreWithLoadedRoom(GameStore store, (Room Room, long Version) snapshot) : IGameStore
+    private sealed class GameStoreWithLoadedRoom(GameStore store, (Room Room, int Version) snapshot) : IGameStore
     {
-        public Task<(Room Room, long Version)?> LoadRoomAsync(
+        public Task<(Room Room, int Version)?> LoadRoomAsync(
             Guid roomId, CancellationToken cancellationToken = default)
-            => Task.FromResult<(Room, long)?>(snapshot.Room.Id == roomId ? snapshot : null);
+            => Task.FromResult<(Room, int)?>(snapshot.Room.Id == roomId ? snapshot : null);
 
         public Task SaveStartedGameAsync(
-            Room room, StartGameResult startedGame, long expectedVersion, CancellationToken cancellationToken = default)
+            Room room, StartGameResult startedGame, int expectedVersion, CancellationToken cancellationToken = default)
             => store.SaveStartedGameAsync(room, startedGame, expectedVersion, cancellationToken);
     }
 

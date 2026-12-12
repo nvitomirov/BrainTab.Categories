@@ -71,6 +71,7 @@ public sealed class ApiRoutesTests
         Assert.That(schema.GetProperty("$ref").GetString(), Is.EqualTo("#/components/schemas/RoomSnapshot"));
         var properties = document.GetProperty("components").GetProperty("schemas")
             .GetProperty("RoomSnapshot").GetProperty("properties");
+        Assert.That(properties.GetProperty("stateVersion").GetProperty("format").GetString(), Is.EqualTo("int32"));
         Assert.That(properties.TryGetProperty("members", out _), Is.True);
         Assert.That(properties.TryGetProperty("round", out _), Is.True);
     }
