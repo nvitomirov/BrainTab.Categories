@@ -57,6 +57,11 @@ public sealed class Room
             return false;
         }
 
+        if (Status != RoomStatus.Lobby)
+        {
+            throw new InvalidOperationException("The game has already started.");
+        }
+
         if (PlayerCount >= PlayerCapacity)
         {
             throw new InvalidOperationException("The room is full.");

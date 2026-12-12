@@ -1,6 +1,6 @@
 # Categories web API
 
-This ASP.NET Core API serves a multiplayer geography quiz. Profiles, anonymous sessions, review reads, and votes use PostgreSQL. Room commands, answer entry, and results still serve sample responses.
+This ASP.NET Core API serves a multiplayer geography quiz. Profiles, anonymous sessions, lobby creation, membership, room reads, review reads, and votes use PostgreSQL. Round start, answer entry, results, continuation, departure, and resync still serve sample responses.
 
 Run it with `dotnet run --project src/BrainTab.Categories.Api`. The API disables caching. The example room code is `GEOG42`, the sample round ID is `round-001`, and the sample players are Ana, Marko, and Iva.
 
@@ -13,6 +13,18 @@ Docker Compose configures PostgreSQL and applies migrations before starting the 
 Serve session requests over HTTPS. For local browser testing, run the project with its HTTPS launch profile and a migrated PostgreSQL database. `POST /api/profile` creates a participant and issues a `__Host-braintab-session` cookie with `Secure`, `HttpOnly`, and `SameSite=Lax`. PostgreSQL stores the token hash. If the browser already has a valid session, the route returns its existing profile.
 
 The browser sends the cookie when reading the profile or using the persisted review routes. `POST /api/session/renew` extends a valid session and sets the updated cookie expiry. Sessions last seven days from creation or renewal. Profile reads and renewal return HTTP 401 for missing, invalid, or expired sessions. These routes return HTTP 503 when PostgreSQL is unconfigured.
+
+## Rooms
+
+Use the session cookie from `POST /api/profile` for all three room routes. To create a lobby, send `POST /api/rooms` with an optional configuration. Defaults are four players, 90 seconds for entry, 20 seconds per review category, and seven columns. Choose 2–8 players and 30–300 seconds for entry. Custom columns need unique IDs and non-empty names.
+
+Share the returned `snapshot.invitationPath` or six-character `snapshot.roomCode`. A second session joins through `POST /api/rooms/{code}/join`. Codes are case-insensitive. Joining again keeps the same membership and version, including when the room is full or play has started. A new membership increments the version and records a pending `PlayerJoined` outbox event in the same transaction.
+
+Members can refresh with `GET /api/rooms/{code}`. The player IDs in a room identify memberships. The server derives `currentPlayerId` from the session. A snapshot reports `lobby` or `inGame` with `round: null` until round details are integrated. The `isActive` flag represents membership. Live presence and SignalR event delivery are pending.
+
+Create and join accept an optional `commandId` of 1–128 characters. Use a distinct non-blank ID for each command. Repeating a command with the same participant, ID and settings or room code returns the original snapshot, even after other members join. Fetch the room again for the latest version. Reusing the ID for a different command returns HTTP 409. Without an ID, each create request makes a new room.
+
+Invalid input returns HTTP 400. Missing or expired sessions return 401, non-member reads return 403, and unknown codes return 404. Joining a full or started room as a new player returns 409. An unconfigured database returns 503.
 
 ## Persisted reviews
 
@@ -28,11 +40,11 @@ Both routes accept the anonymous session cookie and return HTTP 401 without a va
 
 The HTTP contract is available as an OpenAPI 3 document at `/swagger/v1/swagger.json`. Open `/swagger` for the Swagger UI, where every HTTP route has a summary and description. The SignalR hub is listed below but is not part of the OpenAPI HTTP document.
 
-Set `X-Mock-Player: marko` or `X-Mock-Player: iva` to select another player's perspective. Omitting the header selects host Ana. Use `?phase=lobby`, `?phase=entry`, `?phase=review`, or `?phase=results` on room snapshot and resync requests. The default is `lobby`. These controls make every phase independently accessible without a running game.
+On sample routes, set `X-Mock-Player: marko` or `X-Mock-Player: iva` to select another player's perspective. Omitting the header selects host Ana. The resync route accepts `?phase=lobby`, `?phase=entry`, `?phase=review`, or `?phase=results`. The default is `lobby`.
 
 ## Routes
 
-The sample round uses one timeline per API process. Its entry period starts on the first request for round data. The first category's review deadline falls 15 seconds after entry closes. Choosing a phase previews that phase on the same timeline. Room reads, review reads, and resync preserve the original deadlines.
+The sample round uses one timeline per API process. Its entry period starts on the first request for sample round data. The first category's sample review deadline falls 15 seconds after entry closes.
 
 | Method | Path | Description |
 |---|---|---|
@@ -40,10 +52,10 @@ The sample round uses one timeline per API process. Its entry period starts on t
 | GET | `/api/profile` | Returns the participant for the current session. |
 | POST | `/api/profile` | Creates a profile and issues a session cookie, or returns the profile for an existing valid session. |
 | POST | `/api/session/renew` | Extends a valid session and returns the participant and updated expiry. |
-| POST | `/api/rooms` | Echoes optional room settings in a lobby snapshot with code `GEOG42`; no room is stored. |
-| POST | `/api/rooms/{code}/join` | Returns a lobby snapshot for the selected player and echoes the command ID; no membership is stored. |
-| GET | `/api/rooms/{code}` | Returns a personalized lobby, entry, review, or results snapshot selected by `phase`. Entry contains only the selected player's answers. |
-| GET | `/api/rooms/{code}/resync` | Returns the same snapshot as the room read to simulate recovery after a connection loss. |
+| POST | `/api/rooms` | Creates a lobby and host membership and returns a snapshot with an invitation path. |
+| POST | `/api/rooms/{code}/join` | Creates or restores a membership and returns a personalized snapshot. |
+| GET | `/api/rooms/{code}` | Returns the stored settings, version, host and members for the current member. |
+| GET | `/api/rooms/{code}/resync` | Returns a sample snapshot for the selected phase. |
 | POST | `/api/rooms/{code}/start` | Returns an entry-phase snapshot with a sample letter and deadline; the room state is unchanged. |
 | PUT | `/api/rooms/{code}/rounds/{roundId}/answers/{columnId}` | Echoes the submitted answer and identifiers with a sample save time; the answer is not stored. |
 | GET | `/api/rooms/{code}/rounds/{roundId}/reviews/current` | Returns the active category's filled answers, review deadline, and voting eligibility for each answer. |
@@ -53,8 +65,6 @@ The sample round uses one timeline per API process. Its entry period starts on t
 | POST | `/api/rooms/{code}/leave` | Acknowledges departure; the sample membership remains unchanged. |
 | SignalR | `/hubs/game` | `Subscribe(roomCode)` joins an unverified mock group and returns an acknowledgement; `Unsubscribe(roomCode)` leaves it. No live events are published. |
 
-Request bodies are JSON. `POST /api/profile` accepts `{ "nickname": "Ana", "avatar": "fox" }`. The optional `avatar` string is an image key or name for the frontend to resolve, not an emoji or image data. Room creation accepts `{ "commandId": "...", "configuration": { "playerCapacity": 4, "roundDurationSeconds": 90, "columns": [{ "id": "city", "name": "Grad" }] } }`; both fields are optional. Join, start, continue, and leave accept `{ "commandId": "..." }`. Save answer accepts `{ "commandId": "...", "answer": "Atina" }`, and vote accepts `{ "commandId": "...", "accepted": true }`. Create, join, and start responses wrap their room snapshot in `snapshot`. Command IDs are echoed, with no receipt storage.
+Request bodies are JSON. `POST /api/profile` accepts `{ "nickname": "Ana", "avatar": "fox" }`. The optional `avatar` string is an image key for the frontend. Room creation accepts `{ "commandId": "create-1", "configuration": { "playerCapacity": 4, "roundDurationSeconds": 90, "columns": [{ "id": "city", "name": "Grad" }] } }`. Both fields are optional. Join, start, continue, and leave accept `{ "commandId": "..." }`. Save answer accepts `{ "commandId": "...", "answer": "Atina" }`, and vote accepts `{ "commandId": "...", "columnId": "city", "accepted": true }`. Create, join, and start responses wrap their room snapshot in `snapshot`. Only create and join store command receipts.
 
-The entry snapshot includes only the selected player's answer text. The review snapshot exposes answers for the active category. The results fixture demonstrates a rejected answer worth 0, an accepted duplicate worth 5, and a unique answer worth 10.
-
-Room creation, joining, answer entry, results, and SignalR subscriptions still use sample data or acknowledgements. These areas remain to be connected to application handlers, persistence, and authorization.
+The sample entry snapshot includes only the selected player's answer text. The review snapshot exposes answers for the active category. The results fixture demonstrates a rejected answer worth 0, an accepted duplicate worth 5, and a unique answer worth 10.

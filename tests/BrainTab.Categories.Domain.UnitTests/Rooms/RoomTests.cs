@@ -11,6 +11,22 @@ public class RoomTests
     private const string InvitationCode = "K7M4PX";
 
     [Test]
+    public void Join_AfterStartAllowsExistingMembersOnly()
+    {
+        var room = Room.Create(Guid.NewGuid(), InvitationCode);
+        var guest = Guid.NewGuid();
+        room.Join(guest);
+        room.StartGame(room.HostMemberId);
+
+        room.Join(guest).Should().BeFalse();
+        Action join = () => room.Join(Guid.NewGuid());
+        join.Should().Throw<InvalidOperationException>();
+        room.PlayerCount.Should().Be(2);
+        room.PlayerJoinedEvents.Should().ContainSingle();
+    }
+
+
+    [Test]
     public void Create_AssignsProvidedCode()
     {
         var room = Room.Create(Guid.NewGuid(), InvitationCode);

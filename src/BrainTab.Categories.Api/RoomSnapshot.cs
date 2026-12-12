@@ -8,7 +8,7 @@ public sealed record RoomSnapshot(
 public sealed record RoomSettings(
     int PlayerCapacity, int RoundDurationSeconds, int ReviewDurationSeconds, ColumnRequest[] Columns);
 
-public sealed record MemberSnapshot(string PlayerId, string Nickname, string Avatar, bool IsHost, bool IsActive);
+public sealed record MemberSnapshot(string PlayerId, string Nickname, string? Avatar, bool IsHost, bool IsActive);
 
 public sealed record RoundSnapshot(
     string RoundId, int Number, string Letter, DateTimeOffset StartedAt, DateTimeOffset EndsAt,

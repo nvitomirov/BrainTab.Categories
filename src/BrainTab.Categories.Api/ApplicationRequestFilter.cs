@@ -10,6 +10,14 @@ internal static class ApplicationRequestFilter
         {
             return await next(context);
         }
+        catch (ApplicationRequestException exception) when (exception.Failure == ApplicationRequestFailure.Invalid)
+        {
+            return Results.BadRequest(new { error = exception.Message });
+        }
+        catch (ApplicationRequestException exception) when (exception.Failure == ApplicationRequestFailure.Forbidden)
+        {
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
+        }
         catch (ApplicationRequestException exception) when (exception.Failure == ApplicationRequestFailure.Unauthorized)
         {
             return Results.Unauthorized();

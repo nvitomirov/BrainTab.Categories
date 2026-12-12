@@ -13,7 +13,8 @@ The checklist reflects the current implementation and the work planned for the p
 - [x] **Transactional outbox** — Starting a game persists the room transition, first round, and `GameStarted` event in one PostgreSQL transaction. A configured worker can publish the event after a restart if it remains pending.
 - [x] **Retry with backoff** — Publication timeouts schedule another attempt using exponential backoff and jitter, with the delay capped at 60 seconds. Retries retain the event ID so consumers can identify repeat deliveries.
 - [ ] **Idempotent event processing** — Handle repeat event deliveries without applying the same effect more than once.
-- [x] **Mock API** — An ASP.NET Core API provides sample responses for frontend development. The mock host runs independently of the outbox worker.
+- [x] **Room management** — Players with anonymous sessions can create, join and read rooms. PostgreSQL stores memberships, versioned join events and receipts for commands with IDs.
+- [x] **Sample responses** — The API provides sample responses for game routes still under development.
 - [x] **SignalR room subscriptions** — The hub supports joining and leaving room groups.
 - [ ] **Live game updates** — Publish game changes to subscribed clients through SignalR.
 - [ ] **React frontend** — Build the browser client and connect it to the API and live updates.
@@ -23,7 +24,7 @@ The checklist reflects the current implementation and the work planned for the p
 - [ ] **Observability** — Measure command duration and correlate operations by room, round, and command ID to support investigation of delays and failures.
 - [x] **Integration tests** — Tests cover transaction rollback and failed event publication.
 
-## Run the mock API with Docker
+## Run the API with Docker
 
 With Docker running in Linux container mode and Docker Compose installed, copy `.env.example` to `.env` in the repository root and set `POSTGRES_PASSWORD` to your local database password. For a new volume, `POSTGRES_DB` and `POSTGRES_USER` both default to `BrainTabCategories`. For an existing volume, set `POSTGRES_DB`, `POSTGRES_USER`, and `POSTGRES_PASSWORD` in `.env` to the values used when the volume was initialized. For a deployment, supply the password from the deployment's secret manager.
 
@@ -35,7 +36,7 @@ docker compose up --build
 
 Compose starts PostgreSQL, applies the database migrations, and starts the API and round expiration worker. The `postgres-data` volume keeps the database across restarts. PostgreSQL is available to the Compose services on the internal network.
 
-Open [Swagger UI](http://localhost:5188/swagger) to try the mock HTTP endpoints. The [health endpoint](http://localhost:5188/api/health) returns `{"status":"ok","mock":true}`.
+Open [Swagger UI](http://localhost:5188/swagger) to explore the HTTP endpoints. The [health endpoint](http://localhost:5188/api/health) returns `{"status":"ok","mock":true}`.
 
 To follow the API logs or stop and remove the container, use these commands from a second terminal.
 
@@ -48,4 +49,4 @@ docker compose down
 
 I use OpenAI Codex and the Superpowers skill in the development workflow, alongside the project's design, implementation, and testing practices.
 
-The [project documentation](docs/01-interesting-geography-quiz/00-index.md) covers the architecture, game flow, testing strategy, and implementation plan. The [mock API README](src/BrainTab.Categories.Api/README.md) describes the available endpoints.
+The [project documentation](docs/01-interesting-geography-quiz/00-index.md) covers the architecture, game flow, testing strategy, and implementation plan. The [API README](src/BrainTab.Categories.Api/README.md) describes the available endpoints.

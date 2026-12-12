@@ -8,18 +8,16 @@ namespace BrainTab.Categories.ApiTests;
 
 public sealed class ApiRoutesTests
 {
-    [Test]
-    public async Task TwoPlayerLobbyContainsOnlyTwoMembersIncludingTheHost()
+    [TestCase("POST", "/api/rooms")]
+    [TestCase("POST", "/api/rooms/GEOG42/join")]
+    [TestCase("GET", "/api/rooms/GEOG42")]
+    public async Task RoomRoutesRequirePostgreSql(string method, string path)
     {
         using var app = new WebApplicationFactory<Program>();
         using var client = app.CreateClient();
-        using var response = await client.PostAsJsonAsync("/api/rooms", new { configuration = new { playerCapacity = 2 } });
-        var room = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("snapshot");
-
-        Assert.That(room.GetProperty("configuration").GetProperty("playerCapacity").GetInt32(), Is.EqualTo(2));
-        var members = room.GetProperty("members").EnumerateArray().ToArray();
-        Assert.That(members, Has.Length.EqualTo(2));
-        Assert.That(members.Any(member => member.GetProperty("isHost").GetBoolean()), Is.True);
+        using var request = new HttpRequestMessage(new HttpMethod(method), path);
+        using var response = await client.SendAsync(request);
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable));
     }
 
     [TestCase("host", "player-ana")]
@@ -44,10 +42,10 @@ public sealed class ApiRoutesTests
     {
         using var app = new WebApplicationFactory<Program>();
         using var client = app.CreateClient();
-        const string room = "/api/rooms/GEOG42";
+        const string room = "/api/rooms/GEOG42/resync";
         var entry = (await client.GetFromJsonAsync<JsonElement>($"{room}?phase=entry")).GetProperty("round");
         var review = (await client.GetFromJsonAsync<JsonElement>($"{room}?phase=review")).GetProperty("round");
-        var resync = (await client.GetFromJsonAsync<JsonElement>($"{room}/resync?phase=review")).GetProperty("round");
+        var resync = (await client.GetFromJsonAsync<JsonElement>($"{room}?phase=review")).GetProperty("round");
         var startedAt = entry.GetProperty("startedAt").GetDateTimeOffset();
         var endsAt = entry.GetProperty("endsAt").GetDateTimeOffset();
         Assert.That(endsAt - startedAt, Is.EqualTo(TimeSpan.FromSeconds(90)));
@@ -73,6 +71,7 @@ public sealed class ApiRoutesTests
         Assert.That(schema.GetProperty("$ref").GetString(), Is.EqualTo("#/components/schemas/RoomSnapshot"));
         var properties = document.GetProperty("components").GetProperty("schemas")
             .GetProperty("RoomSnapshot").GetProperty("properties");
+        Assert.That(properties.GetProperty("stateVersion").GetProperty("format").GetString(), Is.EqualTo("int32"));
         Assert.That(properties.TryGetProperty("members", out _), Is.True);
         Assert.That(properties.TryGetProperty("round", out _), Is.True);
     }
@@ -85,9 +84,6 @@ public sealed class ApiRoutesTests
         var routes = new (HttpMethod Method, string Path, object? Body)[]
         {
             (HttpMethod.Get, "/api/health", null),
-            (HttpMethod.Post, "/api/rooms", new { commandId = "create-1" }),
-            (HttpMethod.Post, "/api/rooms/GEOG42/join", new { }),
-            (HttpMethod.Get, "/api/rooms/GEOG42", null),
             (HttpMethod.Get, "/api/rooms/GEOG42/resync?phase=entry", null),
             (HttpMethod.Post, "/api/rooms/GEOG42/start", new { commandId = "start-1" }),
             (HttpMethod.Put, "/api/rooms/GEOG42/rounds/round-001/answers/city", new { commandId = "save-1", answer = "Atina" }),
@@ -132,8 +128,8 @@ public sealed class ApiRoutesTests
         using var client = app.CreateClient();
         client.DefaultRequestHeaders.Add("X-Mock-Player", "marko");
 
-        var entry = await client.GetFromJsonAsync<JsonElement>("/api/rooms/GEOG42?phase=entry");
-        var review = await client.GetFromJsonAsync<JsonElement>("/api/rooms/GEOG42?phase=review");
+        var entry = await client.GetFromJsonAsync<JsonElement>("/api/rooms/GEOG42/resync?phase=entry");
+        var review = await client.GetFromJsonAsync<JsonElement>("/api/rooms/GEOG42/resync?phase=review");
 
         Assert.Multiple(() =>
         {
@@ -150,7 +146,7 @@ public sealed class ApiRoutesTests
         using var app = new WebApplicationFactory<Program>();
         using var client = app.CreateClient();
 
-        using var response = await client.GetAsync("/api/rooms/GEOG42?phase=unknown");
+        using var response = await client.GetAsync("/api/rooms/GEOG42/resync?phase=unknown");
 
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
     }
@@ -199,7 +195,7 @@ public sealed class ApiRoutesTests
         using var app = new WebApplicationFactory<Program>();
         using var client = app.CreateClient();
 
-        var room = await client.GetFromJsonAsync<JsonElement>("/api/rooms/GEOG42");
+        var room = await client.GetFromJsonAsync<JsonElement>("/api/rooms/GEOG42/resync");
         Assert.That(room.GetProperty("members").EnumerateArray()
             .Select(member => member.GetProperty("avatar").GetString()),
             Is.EqualTo(new[] { "fox", "bear", "owl" }));

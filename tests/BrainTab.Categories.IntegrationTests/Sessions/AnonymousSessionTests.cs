@@ -27,7 +27,7 @@ using Testcontainers.PostgreSql;
 
 namespace BrainTab.Categories.IntegrationTests.Sessions;
 
-public sealed class AnonymousSessionTests
+public sealed partial class AnonymousSessionTests
 {
     private const string CookieName = "__Host-braintab-session";
     private static readonly DateTimeOffset StartedAt = new(2026, 12, 11, 12, 0, 0, TimeSpan.Zero);

@@ -91,8 +91,8 @@ namespace BrainTab.Categories.Infrastructure.Persistence.Migrations
                         .HasColumnType("text")
                         .HasColumnName("status");
 
-                    b.Property<long>("Version")
-                        .HasColumnType("bigint")
+                    b.Property<int>("Version")
+                        .HasColumnType("integer")
                         .HasColumnName("version");
 
                     b.HasKey("Id");
@@ -218,6 +218,31 @@ namespace BrainTab.Categories.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("outbox_messages", (string)null);
+                });
+
+            modelBuilder.Entity("BrainTab.Categories.Infrastructure.Persistence.Rooms.RoomCommandReceipt", b =>
+                {
+                    b.Property<Guid>("ParticipantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("participant_id");
+
+                    b.Property<string>("CommandId")
+                        .HasColumnType("text")
+                        .HasColumnName("command_id");
+
+                    b.Property<string>("RequestHash")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("request_hash");
+
+                    b.Property<string>("Result")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("result");
+
+                    b.HasKey("ParticipantId", "CommandId");
+
+                    b.ToTable("room_command_receipts", (string)null);
                 });
 
             modelBuilder.Entity("BrainTab.Categories.Domain.Participants.ParticipantSession", b =>
@@ -399,6 +424,15 @@ namespace BrainTab.Categories.Infrastructure.Persistence.Migrations
                     b.Navigation("Submissions");
 
                     b.Navigation("Votes");
+                });
+
+            modelBuilder.Entity("BrainTab.Categories.Infrastructure.Persistence.Rooms.RoomCommandReceipt", b =>
+                {
+                    b.HasOne("BrainTab.Categories.Domain.Participants.Participant", null)
+                        .WithMany()
+                        .HasForeignKey("ParticipantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("BrainTab.Categories.Domain.Rooms.Room", b =>

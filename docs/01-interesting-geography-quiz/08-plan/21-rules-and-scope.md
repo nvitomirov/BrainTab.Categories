@@ -1,6 +1,6 @@
 # 21. MVP rules and scope
 
-On the first visit, a player chooses a nickname and optional avatar. With that profile, they can create a room or join one through an invitation URL or short code. The host chooses columns and timing. React displays the game state maintained by ASP.NET Core. The current domain model implements participant creation, lobby room creation and joining, and room configuration. A mock API exposes sample responses for the full game flow, but the browser and production game behavior remain planned.
+On the first visit, a player chooses a nickname and optional avatar. With that profile, they can create a room or join one through an invitation URL or short code. The host chooses columns and timing. The ASP.NET Core API persists anonymous sessions, rooms, memberships and review votes in PostgreSQL. The [API README](../../../src/BrainTab.Categories.Api/README.md) lists the current routes and their implementation status.
 
 ## Game flow
 
@@ -25,7 +25,7 @@ On the first visit, a player chooses a nickname and optional avatar. With that p
 | Host departure | The earliest joined active player takes over the role |
 | Connection loss | A return period precedes departure. An abandoned room closes after its timeout. |
 
-`RoomConfiguration` enforces the capacity and answer-entry duration ranges above and sets the 15-second review duration. `Room.StartGame` requires the host and at least two players, then changes status to `InGame`. `Round.Start` creates the first timed round. The remaining rules are target behavior.
+`RoomConfiguration` enforces the capacity and answer-entry duration ranges above and sets the 20-second review duration. `Room.StartGame` requires the host and at least two players, then changes status to `InGame`. `Round.Start` creates the first timed round.
 
 Before implementation, confirm the return period, behavior with one remaining player, answer length limits, and number of extra columns. Accounts, public matchmaking, historical statistics, and LLM validation are deferred to later phases.
 

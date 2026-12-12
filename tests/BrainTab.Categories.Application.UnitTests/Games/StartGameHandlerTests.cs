@@ -9,7 +9,7 @@ namespace BrainTab.Categories.Application.UnitTests.Games;
 
 public class StartGameHandlerTests
 {
-    private const long RoomVersion = 7;
+    private const int RoomVersion = 7;
     private static readonly DateTimeOffset StartedAt = new(2026, 12, 3, 12, 0, 0, TimeSpan.Zero);
 
     [Test]
@@ -76,14 +76,14 @@ public class StartGameHandlerTests
 
     private sealed class TestGameStore(Room room) : IGameStore
     {
-        public List<(Room Room, StartGameResult Result, long ExpectedVersion)> SavedGames { get; } = [];
+        public List<(Room Room, StartGameResult Result, int ExpectedVersion)> SavedGames { get; } = [];
 
-        public Task<(Room Room, long Version)?> LoadRoomAsync(
+        public Task<(Room Room, int Version)?> LoadRoomAsync(
             Guid roomId, CancellationToken cancellationToken = default)
-            => Task.FromResult<(Room, long)?>(room.Id == roomId ? (room, RoomVersion) : null);
+            => Task.FromResult<(Room, int)?>(room.Id == roomId ? (room, RoomVersion) : null);
 
         public Task SaveStartedGameAsync(
-            Room room, StartGameResult startedGame, long expectedVersion, CancellationToken cancellationToken = default)
+            Room room, StartGameResult startedGame, int expectedVersion, CancellationToken cancellationToken = default)
         {
             SavedGames.Add((room, startedGame, expectedVersion));
             return Task.CompletedTask;

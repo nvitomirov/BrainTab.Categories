@@ -1,8 +1,10 @@
 using BrainTab.Categories.Api;
 using BrainTab.Categories.Application.Abstractions;
 using BrainTab.Categories.Application.Participants;
+using BrainTab.Categories.Application.Rooms;
 using BrainTab.Categories.Infrastructure.Persistence;
 using BrainTab.Categories.Infrastructure.Persistence.Participants;
+using BrainTab.Categories.Infrastructure.Persistence.Rooms;
 using BrainTab.Categories.Infrastructure.Persistence.Rounds;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.EntityFrameworkCore;
@@ -35,6 +37,10 @@ if (!string.IsNullOrWhiteSpace(postgres))
     builder.Services.AddDbContext<CategoriesDbContext>(options => options.UseNpgsql(postgres));
     builder.Services.AddRoundExpiration();
     builder.Services.AddRoundReviews();
+    builder.Services.AddScoped<IRoomStore, RoomStore>();
+    builder.Services.AddScoped<CreateRoomHandler>();
+    builder.Services.AddScoped<JoinRoomHandler>();
+    builder.Services.AddScoped<GetRoomHandler>();
     builder.Services.AddScoped<IParticipantSessionStore, ParticipantSessionStore>();
     builder.Services.AddScoped<ParticipantSessionService>();
 }
@@ -77,29 +83,19 @@ api.MapPost("/session/renew", ParticipantEndpoints.RenewAsync)
     .WithSummary("Renew the participant session")
     .WithDescription("Renews the participant session and returns the participant profile and expiration time.");
 
-api.MapPost("/rooms", (CreateRoomRequest? request) => Results.Ok(new
-{
-    commandId = request?.CommandId,
-    snapshot = MockResponses.Room("GEOG42", "lobby", "host", request?.Configuration),
-    mock = true
-}))
+var rooms = api.MapGroup("/rooms").AddEndpointFilter(ApplicationRequestFilter.InvokeAsync);
+rooms.MapPost("", RoomEndpoints.CreateAsync)
+    .Produces<RoomCommandResponse>().Produces(400).Produces(401).Produces(409).Produces(503)
     .WithSummary("Create a room")
-    .WithDescription("Creates a room with the requested settings and returns its lobby snapshot and invitation code.");
-api.MapPost("/rooms/{code}/join", (string code, CommandRequest? request, HttpContext context) =>
-    Results.Ok(new
-    {
-        commandId = request?.CommandId,
-        snapshot = MockResponses.Room(code, "lobby", MockResponses.Player(context)),
-        mock = true
-    }))
+    .WithDescription("Creates a lobby for the current session and returns its invitation code and settings.");
+rooms.MapPost("/{code}/join", RoomEndpoints.JoinAsync)
+    .Produces<RoomCommandResponse>().Produces(400).Produces(401).Produces(404).Produces(409).Produces(503)
     .WithSummary("Join a room")
-    .WithDescription("Adds the participant to the room identified by its code and returns a personalized lobby snapshot.");
-api.MapGet("/rooms/{code}", (string code, string? phase, HttpContext context) =>
-    MockResponses.Snapshot(code, phase, MockResponses.Player(context)))
-    .Produces<RoomSnapshot>()
-    .ProducesValidationProblem()
+    .WithDescription("Joins a lobby by six-character code or returns the session's existing membership.");
+rooms.MapGet("/{code}", RoomEndpoints.GetAsync)
+    .Produces<RoomSnapshot>().Produces(400).Produces(401).Produces(403).Produces(404).Produces(503)
     .WithSummary("Get a personalized room snapshot")
-    .WithDescription("Returns the room's current phase, members, state version, and phase-specific data for the participant.");
+    .WithDescription("Returns the current member, host, members, settings and room version for a room member.");
 api.MapGet("/rooms/{code}/resync", (string code, string? phase, HttpContext context) =>
     MockResponses.Snapshot(code, phase, MockResponses.Player(context)))
     .Produces<RoomSnapshot>()
