@@ -6,6 +6,13 @@ import { getProfile, createProfile } from './api/profile';
 vi.mock('./api/profile', () => ({ getProfile: vi.fn(), createProfile: vi.fn() }));
 afterEach(cleanup);
 
+it('loads the supplied hedgehog on the home screen under a distinct URL from the old globe', async () => {
+  vi.mocked(getProfile).mockResolvedValue(null);
+  render(<App />);
+  const logo = await screen.findByRole('img', { name: 'BrainTab – Zanimljiva geografija' });
+  expect(logo.getAttribute('src')).toContain('braintab-hedgehog-logo-v5');
+});
+
 it('creates the profile before opening the room form', async () => {
   vi.mocked(getProfile).mockResolvedValue(null);
   vi.mocked(createProfile).mockResolvedValue({ playerId: 'server-id', nickname: 'Ana', avatar: 'koala', mock: false });
