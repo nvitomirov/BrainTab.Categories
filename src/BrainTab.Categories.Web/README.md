@@ -46,8 +46,8 @@ During development, append `?preview=home`, `create`, `join`, `waiting`, `round`
 fixtures and no-op actions. The production entry point excludes the preview route.
 Invitation paths use `/join/{code}` and preserve the code in the join form.
 
-The BrainTab logo and five animal avatars are original ImageGen illustrations
-in `public/assets`. Vite copies them to `dist/assets` during the build.
+The supplied BrainTab hedgehog logo and five ImageGen animal avatars live in
+`public/assets`. Vite copies them to `dist/assets` during the build.
 The avatar keys remain stable for saved profiles. The components retain the
 initials and wordmark fallbacks for image loading errors. The background texture,
 fonts, and Material Symbols still use external resources.
