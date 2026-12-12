@@ -1,0 +1,68 @@
+# Categories web client
+
+React and TypeScript client using the imported screen layouts from the supplied
+`braintab.categories-fe-project.zip`. Profile creation and restoration use the
+ASP.NET Core anonymous session. Room forms are available for presentation, with
+a visible message when an action reaches the next integration phase.
+
+## Development
+
+Use Node.js 24 LTS. From this directory, run the following commands.
+
+```powershell
+npm ci
+npm run dev
+```
+
+Vite binds to `127.0.0.1` and proxies `/api` to `http://localhost:5188` by default.
+Start the API and PostgreSQL using the repository's Docker Compose instructions.
+The API requires a configured database for profile operations.
+
+The server issues a Secure, HttpOnly, host-only session cookie. Use
+`http://localhost:5173` for local development, where localhost receives the
+browser's secure-context exception. Use the same hostname throughout the flow.
+For a remote environment, serve the frontend and `/api` from one HTTPS origin.
+Vite preview serves static files and does not supply the development API proxy.
+
+To use the local ASP.NET development endpoint, set the proxy target before
+starting Vite. The self-signed certificate is accepted by the development proxy.
+
+```powershell
+$env:BRAINTAB_API_URL = 'https://localhost:6301'
+npm run dev
+```
+
+The initial GET `/api/profile` restores the server identity. HTTP 401 opens the
+new-profile form. Other failures display a retry action. Creating a profile sends
+only the trimmed nickname and avatar to POST `/api/profile`. The returned profile
+is authoritative. Existing profiles are displayed read-only because this API
+currently supports creation and retrieval. Identity and session tokens are never
+written to browser storage by this client.
+
+## Design previews
+
+During development, append `?preview=home`, `create`, `join`, `waiting`, `round`,
+`voting`, or `results` to the local URL. These isolated screens use presentation
+fixtures and no-op actions. The production entry point excludes the preview route.
+Invitation paths use `/join/{code}` and preserve the code in the join form.
+
+The supplied BrainTab hedgehog logo and five ImageGen animal avatars live in
+`public/assets`. Vite copies them to `dist/assets` during the build.
+The avatar keys remain stable for saved profiles. The components retain the
+initials and wordmark fallbacks for image loading errors. The background texture,
+fonts, and Material Symbols still use external resources.
+
+The imported game view types are presentation models. API contracts live under
+`src/api`. The generated Node game server and WebSocket client are excluded.
+
+## Verification
+
+```powershell
+npm test
+npm run build
+```
+
+Vitest covers cookie-based API requests, absent sessions, failures, restoration,
+profile submission and all seven screen fixtures. The production build includes
+strict TypeScript checking. Backend session integration tests reside in
+`tests/BrainTab.Categories.IntegrationTests/Sessions` and require Docker.

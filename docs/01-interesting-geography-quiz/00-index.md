@@ -4,11 +4,11 @@ All repository documentation is written and maintained in English. See [reposito
 
 Proposed architecture for a responsive web game opened from an invitation link. React displays the game, ASP.NET Core processes commands, SignalR sends changes to participants, PostgreSQL stores persistent game state, and Redis connects server instances and tracks presence.
 
-Diagrams **01–20** follow the numbering from the original discussion. Documents **21–27** contain rules, the development plan, and verification and release procedures. Each diagram can be opened separately in a Markdown viewer that supports Mermaid.
+Diagrams **01–20** follow the numbering from the original discussion. Documents **21–28** cover the rules, implementation plans, verification, and release procedures. Each diagram can be opened separately in a Markdown viewer that supports Mermaid.
 
 ## Current implementation
 
-The solution contains nine .NET projects: a mock API, domain, application, infrastructure, and five test projects. The application and infrastructure layers implement game start, PostgreSQL persistence, a transactional outbox, and an event dispatch worker. The API exposes sample HTTP responses and room subscriptions but is not yet connected to those layers. The web client, production API handlers, sessions, authorization, and live updates remain planned. See the [domain components](02-components/05-dotnet-components.md), [project diagram](02-components/06-dotnet-projects.md), and [mock API guide](../../src/BrainTab.Categories.Api/README.md).
+The .NET solution includes the API, domain, application, infrastructure, and five test projects. The API supports anonymous sessions and review voting with PostgreSQL. Several game routes still return sample responses. The [React client](../../src/BrainTab.Categories.Web/README.md) connects player profiles to server sessions. The [frontend implementation plan](08-plan/28-frontend-implementation.md) tracks its remaining API dependencies. See also the [domain components](02-components/05-dotnet-components.md), [project diagram](02-components/06-dotnet-projects.md), and [API guide](../../src/BrainTab.Categories.Api/README.md).
 
 ## 01. System overview
 
@@ -60,6 +60,7 @@ The solution contains nine .NET projects: a mock API, domain, application, infra
 - [25. Staging smoke test](08-plan/25-smoke-test.md)
 - [26. Load, stress, soak, and recovery](08-plan/26-load-and-recovery.md)
 - [27. Release, monitoring, and rollback](08-plan/27-release-and-rollback.md)
+- [28. Frontend implementation plan](08-plan/28-frontend-implementation.md)
 
 ## Responsibilities
 
