@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace BrainTab.Categories.Infrastructure.Persistence.Rooms;
 
-public sealed class RoomStore(CategoriesDbContext database) : IReviewRoomLookup
+public sealed partial class RoomStore(CategoriesDbContext database, TimeProvider? clock = null) : IReviewRoomLookup, IRoomStore
 {
     public async Task AddRoomAsync(Room room, CancellationToken cancellationToken = default)
     {

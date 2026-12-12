@@ -52,19 +52,15 @@ public static class MockResponses
                 new Dictionary<string, string[]> { ["phase"] = ["Use lobby, entry, review, or results."] })
         };
 
-    public static RoomSnapshot Room(string code, string phase, string player, RoomConfigurationRequest? requested = null)
+    public static RoomSnapshot Room(string code, string phase, string player)
     {
-        var columns = requested?.Columns is { Length: > 0 } ? requested.Columns : DefaultColumns;
-        var capacity = requested?.PlayerCapacity is >= 2 and <= 8 ? requested.PlayerCapacity : 4;
-        var duration = requested?.RoundDurationSeconds is >= 30 and <= 300
-            ? requested.RoundDurationSeconds : DefaultDuration;
         var roomCode = code.ToUpperInvariant();
         var version = phase switch { "entry" => 2, "review" => 3, "results" => 4, _ => 1 };
         RoundSnapshot? round = null;
         if (phase != "lobby")
         {
             var startedAt = RoundStartedAt.Value;
-            var endsAt = startedAt.AddSeconds(duration);
+            var endsAt = startedAt.AddSeconds(DefaultDuration);
             var review = phase == "review" ? Review(code, RoundId, player, endsAt.AddSeconds(ReviewDuration)) : null;
             round = new RoundSnapshot(RoundId, 1, "A", startedAt, endsAt, review?.Column.Id, review?.EndsAt,
                 phase == "entry" ? [new SavedAnswer("city", player == "iva" ? "Amsterdam" : "Atina", true)] : null,
@@ -72,8 +68,8 @@ public static class MockResponses
         }
 
         return new RoomSnapshot("room-001", roomCode, $"/join/{roomCode}", version, phase,
-            PlayerId(player), "player-ana", new RoomSettings(capacity, duration, ReviewDuration, columns),
-            Members.Take(capacity).ToArray(), round);
+            PlayerId(player), "player-ana", new RoomSettings(4, DefaultDuration, ReviewDuration, DefaultColumns),
+            Members.ToArray(), round);
     }
 
     private static ReviewSnapshot Review(string code, string roundId, string player, DateTimeOffset endsAt) =>

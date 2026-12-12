@@ -65,6 +65,15 @@ public class CategoriesDbContextTests
     }
 
     [Test]
+    public void RoomCommands_AreUniquePerParticipantAndCommand()
+    {
+        using var db = CreateContext();
+        var receipt = db.Model.GetEntityTypes().Should().ContainSingle(entity =>
+            entity.GetTableName() == "room_command_receipts").Which;
+        receipt.FindPrimaryKey()!.Properties.Select(p => p.Name).Should().Equal("ParticipantId", "CommandId");
+    }
+
+    [Test]
     public void Migrations_IncludeRoundStartSnapshotAndMatchTheModel()
     {
         using var db = CreateContext();

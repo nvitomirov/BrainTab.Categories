@@ -1,14 +1,14 @@
 namespace BrainTab.Categories.Api;
 
 public sealed record RoomSnapshot(
-    string RoomId, string RoomCode, string InvitationPath, int StateVersion, string Phase,
+    string RoomId, string RoomCode, string InvitationPath, long StateVersion, string Phase,
     string CurrentPlayerId, string HostPlayerId, RoomSettings Configuration,
     MemberSnapshot[] Members, RoundSnapshot? Round, bool Mock = true);
 
 public sealed record RoomSettings(
     int PlayerCapacity, int RoundDurationSeconds, int ReviewDurationSeconds, ColumnRequest[] Columns);
 
-public sealed record MemberSnapshot(string PlayerId, string Nickname, string Avatar, bool IsHost, bool IsActive);
+public sealed record MemberSnapshot(string PlayerId, string Nickname, string? Avatar, bool IsHost, bool IsActive);
 
 public sealed record RoundSnapshot(
     string RoundId, int Number, string Letter, DateTimeOffset StartedAt, DateTimeOffset EndsAt,
