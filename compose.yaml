@@ -37,5 +37,15 @@ services:
     ports:
       - "127.0.0.1:5188:8080"
 
+  web:
+    build:
+      context: ./src/BrainTab.Categories.Web
+    image: braintab-categories-web:local
+    depends_on:
+      api:
+        condition: service_started
+    ports:
+      - "127.0.0.1:8080:80"
+
 volumes:
   postgres-data:

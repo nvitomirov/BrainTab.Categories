@@ -17,7 +17,7 @@ The checklist reflects the current implementation and the work planned for the p
 - [x] **Sample responses** — The API provides sample responses for game routes still under development.
 - [x] **SignalR room subscriptions** — The hub checks session identity and room membership. A worker delivers committed `PlayerJoined` events to subscribed connections on the same API instance.
 - [ ] **Live game updates** — Publish game changes to subscribed clients through SignalR.
-- [ ] **React frontend** — Build the browser client and connect it to the API and live updates.
+- [x] **React frontend foundation** — Build the browser client, local artwork, and anonymous profile session flow. Room and live game integration remain in progress.
 - [ ] **Caching** — Use Redis for short-lived game data and coordination.
 - [ ] **Reconciliation** — Restore a player's view from a personalized snapshot after reconnection and use versions to avoid applying stale responses.
 - [x] **Failure logging** — The outbox worker logs dispatch failures.
@@ -34,9 +34,15 @@ Run this command from the repository root.
 docker compose up --build
 ```
 
-Compose starts PostgreSQL, applies the database migrations, and starts the API and round expiration worker. The `postgres-data` volume keeps the database across restarts. PostgreSQL is available to the Compose services on the internal network.
+Compose starts PostgreSQL, applies the database migrations, builds the React web image, and starts the API and round expiration worker. The `postgres-data` volume keeps the database across restarts. PostgreSQL is available to the Compose services on the internal network.
 
-Open [Swagger UI](http://localhost:5188/swagger) to explore the HTTP endpoints. The [health endpoint](http://localhost:5188/api/health) returns `{"status":"ok","mock":true}`.
+Open the React client at [http://localhost:8080](http://localhost:8080), Swagger UI at [http://localhost:5188/swagger](http://localhost:5188/swagger), and the [health endpoint](http://localhost:5188/api/health). The web container serves the SPA and proxies `/api` and `/hubs/game` to the API, so browser requests use one origin.
+
+With the stack running, execute the Docker smoke checks from the repository root.
+
+```sh
+node --test tests/docker-web.test.mjs
+```
 
 To follow the API logs or stop and remove the container, use these commands from a second terminal.
 
