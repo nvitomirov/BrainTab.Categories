@@ -5,7 +5,6 @@ using BrainTab.Categories.Application.Games.Commands.StartGame;
 using BrainTab.Categories.Application.Rooms;
 using BrainTab.Categories.Application.Rounds.Commands.SaveRoundDraft;
 using BrainTab.Categories.Infrastructure.Persistence;
-using BrainTab.Categories.Infrastructure.Persistence.Rooms;
 using BrainTab.Categories.Domain.Rounds;
 using BrainTab.Categories.Infrastructure.Persistence.Rounds;
 using FluentAssertions;
@@ -155,7 +154,7 @@ public sealed partial class AnonymousSessionTests
         var id = room.GetProperty("roomId").GetGuid();
         await JoinRoomAsync(guest, code, "join");
         await using var db = new CategoriesDbContext(_options);
-        var store = new RoomStore(db);
+        var store = RoomStoreFactory.Create(db);
         Task<RoomView> Start() =>
             store.StartAsync(hostId, code, "retry-start", lobby =>
                 new StartGameResult(Round.Start(lobby, StartedAt, "Dž"), lobby.StartGame(lobby.HostMemberId)), default);

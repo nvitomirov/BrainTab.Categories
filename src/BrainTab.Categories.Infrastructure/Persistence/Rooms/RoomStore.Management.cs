@@ -1,10 +1,8 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using BrainTab.Categories.Application.Exceptions;
-using BrainTab.Categories.Application.Abstractions;
 using BrainTab.Categories.Application.Games.Commands.StartGame;
 using BrainTab.Categories.Application.Rounds.Reviews;
-using BrainTab.Categories.Infrastructure.Persistence.Games;
 using BrainTab.Categories.Application.Rooms;
 using BrainTab.Categories.Domain.Rooms;
 using BrainTab.Categories.Domain.Rooms.Events;
@@ -15,17 +13,17 @@ using Npgsql;
 
 namespace BrainTab.Categories.Infrastructure.Persistence.Rooms;
 
-public sealed partial class RoomStore : IStartGameStore
+public sealed partial class RoomStore
 {
     public Task<RoomView> StartAsync(Guid participantId, string code, string? commandId,
         Func<Room, StartGameResult> start, CancellationToken cancellationToken)
-        => ExecuteCommandAsync(participantId, commandId, new { start = code }, async () =>
+        => commands.ExecuteAsync(participantId, commandId, new { start = code }, async () =>
         {
             var (room, version) = await LockRoomAsync(code, cancellationToken);
             var game = start(room);
             try
             {
-                await new GameStore(database).SaveStartedGameAsync(room, game, version, cancellationToken);
+                await games.SaveStartedGameAsync(room, game, version, cancellationToken);
             }
             catch (GameStartConflictException exception)
             {
@@ -37,12 +35,12 @@ public sealed partial class RoomStore : IStartGameStore
 
     public Task<RoomView> CreateAsync(Guid participantId, RoomConfiguration configuration, string? commandId,
         CancellationToken cancellationToken)
-        => ExecuteCommandAsync(participantId, commandId, new { create = configuration },
+        => commands.ExecuteAsync(participantId, commandId, new { create = configuration },
             () => CreateRoomAsync(participantId, configuration, cancellationToken), cancellationToken);
 
     public Task<RoomView> JoinAsync(Guid participantId, string code, string? commandId,
         CancellationToken cancellationToken)
-        => ExecuteCommandAsync(participantId, commandId, new { join = code },
+        => commands.ExecuteAsync(participantId, commandId, new { join = code },
             () => JoinRoomAsync(participantId, code, cancellationToken), cancellationToken);
 
     public async Task<RoomView> GetAsync(Guid participantId, string code, CancellationToken cancellationToken)
@@ -51,54 +49,6 @@ public sealed partial class RoomStore : IStartGameStore
             .Select(room => (Guid?)room.Id).SingleOrDefaultAsync(cancellationToken);
         var (room, version) = await LoadRequiredAsync(roomId, cancellationToken);
         return await ReadViewAsync(room, version, participantId, cancellationToken);
-    }
-
-    private async Task<T> ExecuteCommandAsync<T>(Guid participantId, string? commandId, object request,
-        Func<Task<T>> execute, CancellationToken cancellationToken)
-    {
-        await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
-        if (commandId is null)
-        {
-            var result = await execute();
-            await transaction.CommitAsync(cancellationToken);
-            return result;
-        }
-
-        // Serialize retries before looking up the receipt, including two simultaneous first requests.
-        await database.Database.ExecuteSqlAsync(
-            $"SELECT id FROM participants WHERE id = {participantId} FOR UPDATE", cancellationToken);
-        var hash = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(request)));
-        var receipt = await database.RoomCommandReceipts.AsNoTracking()
-            .SingleOrDefaultAsync(r => r.ParticipantId == participantId && r.CommandId == commandId, cancellationToken);
-        if (receipt is not null)
-        {
-            if (receipt.RequestHash != hash)
-            {
-                throw new ApplicationRequestException(ApplicationRequestFailure.Conflict,
-                    "This command ID was already used for a different request.");
-            }
-
-            return JsonSerializer.Deserialize<T>(receipt.Result)!;
-        }
-
-        var view = await execute();
-        var addedReceipt = database.RoomCommandReceipts.Add(new RoomCommandReceipt
-        {
-            ParticipantId = participantId,
-            CommandId = commandId,
-            RequestHash = hash,
-            Result = JsonSerializer.Serialize(view)
-        });
-        try
-        {
-            await database.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
-            return view;
-        }
-        finally
-        {
-            addedReceipt.State = EntityState.Detached;
-        }
     }
 
     private async Task<RoomView> CreateRoomAsync(Guid participantId, RoomConfiguration configuration,
@@ -167,7 +117,7 @@ public sealed partial class RoomStore : IStartGameStore
             {
                 Id = Guid.NewGuid(),
                 EventType = nameof(PlayerJoined),
-                OccurredAt = (clock ?? TimeProvider.System).GetUtcNow(),
+                OccurredAt = clock.GetUtcNow(),
                 Payload = JsonSerializer.Serialize(new { joinedEvent.RoomId, joinedEvent.MemberId, roomVersion = version },
                     JsonSerializerOptions.Web)
             });
@@ -234,7 +184,7 @@ public sealed partial class RoomStore : IStartGameStore
         if (round.GetCurrentReview() is { } active && submission is not null)
         {
             var label = room.Columns.FirstOrDefault(column => column.Key == active.CategoryKey)?.Label;
-            review = CurrentReview.FromRound(round, active, memberId, label, (clock ?? TimeProvider.System).GetUtcNow());
+            review = CurrentReview.FromRound(round, active, memberId, label, clock.GetUtcNow());
         }
 
         return new RoomRoundView(round.Id, saved.Number, round.Letter, round.StartedAt, round.EndsAt,

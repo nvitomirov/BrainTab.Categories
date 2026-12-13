@@ -56,7 +56,7 @@ internal static class RoomEndpoints
     }
 
     public static async Task<IResult> StartAsync(string code, CommandRequest? request,
-        [FromServices] StartGameHandler? handler, [FromServices] IStartGameStore? store,
+        [FromServices] StartGameHandler? handler, [FromServices] IRoomStore? store,
         [FromServices] ICurrentParticipant current, [FromServices] TimeProvider? clock,
         CancellationToken cancellationToken)
     {

@@ -4,7 +4,6 @@ using System.Text.Json;
 using BrainTab.Categories.Application.Games.Commands.StartGame;
 using BrainTab.Categories.Infrastructure.Persistence;
 using BrainTab.Categories.Infrastructure.Persistence.Games;
-using BrainTab.Categories.Infrastructure.Persistence.Rooms;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using NUnit.Framework;
@@ -177,7 +176,7 @@ public sealed partial class AnonymousSessionTests
         var room = await CreateRoomAsync(host, new { });
         var code = room.GetProperty("roomCode").GetString()!;
         await using var database = new CategoriesDbContext(_options);
-        var store = new RoomStore(database);
+        var store = RoomStoreFactory.Create(database);
         await database.Database.ExecuteSqlRawAsync("""
             ALTER TABLE outbox_messages ADD CONSTRAINT reject_join_test
             CHECK (event_type <> 'PlayerJoined') NOT VALID
@@ -222,7 +221,7 @@ public sealed partial class AnonymousSessionTests
         using var response = await third.PostAsJsonAsync($"/api/rooms/{code}/join", new { commandId = "overflow" });
         response.StatusCode.Should().Be(HttpStatusCode.Conflict);
 
-        var saved = await new RoomStore(db).LoadRoomAsync(roomId);
+        var saved = await RoomStoreFactory.Create(db).LoadRoomAsync(roomId);
         saved!.Value.Version.Should().Be(int.MaxValue);
         saved.Value.Room.Members.Should().HaveCount(2);
         var versions = await db.Database.SqlQuery<int>($"""

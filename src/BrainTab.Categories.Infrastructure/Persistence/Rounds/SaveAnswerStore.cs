@@ -2,16 +2,16 @@ using BrainTab.Categories.Application.Exceptions;
 using BrainTab.Categories.Application.Rounds.Commands.SaveAnswer;
 using BrainTab.Categories.Domain.Rounds;
 using BrainTab.Categories.Infrastructure.Persistence.Configurations;
-using BrainTab.Categories.Infrastructure.Persistence.Rounds;
+using BrainTab.Categories.Infrastructure.Persistence.Commands;
 using Microsoft.EntityFrameworkCore;
 
-namespace BrainTab.Categories.Infrastructure.Persistence.Rooms;
+namespace BrainTab.Categories.Infrastructure.Persistence.Rounds;
 
-public sealed partial class RoomStore : ISaveAnswerStore
+public sealed class SaveAnswerStore(CategoriesDbContext database, CommandExecutor commands) : ISaveAnswerStore
 {
     public Task<SavedAnswerResult> SaveAsync(SaveAnswerCommand command,
         Func<Round, Guid, int, SavedAnswerResult> edit, CancellationToken cancellationToken)
-        => ExecuteCommandAsync(command.ParticipantId, command.CommandId, new { saveAnswer = command }, async () =>
+        => commands.ExecuteAsync(command.ParticipantId, command.CommandId, new { saveAnswer = command }, async () =>
         {
             var room = await database.Rooms
                 .Where(r => r.Code.ToUpper() == command.RoomCode &&

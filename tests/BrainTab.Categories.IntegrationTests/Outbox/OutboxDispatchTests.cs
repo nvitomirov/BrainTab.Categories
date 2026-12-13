@@ -5,7 +5,6 @@ using BrainTab.Categories.Domain.Rooms;
 using BrainTab.Categories.Infrastructure.Persistence;
 using BrainTab.Categories.Infrastructure.Persistence.Games;
 using BrainTab.Categories.Infrastructure.Persistence.Outbox;
-using BrainTab.Categories.Infrastructure.Persistence.Rooms;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -270,7 +269,7 @@ public class OutboxDispatchTests
         var room = Room.Create(Guid.NewGuid(), Guid.NewGuid().ToString("N"));
         room.Join(Guid.NewGuid());
         await using var database = new CategoriesDbContext(_options);
-        await new RoomStore(database).AddRoomAsync(room);
+        await RoomStoreFactory.Create(database).AddRoomAsync(room);
         var result = await new StartGameHandler().HandleAsync(new GameStore(database), room.Id, room.HostMemberId, startedAt ?? StartedAt);
         var messageId = await database.Database.SqlQuery<Guid>($"""
             SELECT id AS "Value"

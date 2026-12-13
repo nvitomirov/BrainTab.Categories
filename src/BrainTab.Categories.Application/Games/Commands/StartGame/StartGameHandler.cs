@@ -8,7 +8,7 @@ namespace BrainTab.Categories.Application.Games.Commands.StartGame;
 
 public sealed class StartGameHandler(Func<string>? drawLetter = null)
 {
-    public Task<RoomView> StartRoomAsync(IStartGameStore store, ICurrentParticipant current,
+    public Task<RoomView> StartRoomAsync(IRoomStore store, ICurrentParticipant current,
         string code, string? commandId, TimeProvider clock, CancellationToken cancellationToken)
     {
         var participantId = RoomRequest.RequireParticipant(current);

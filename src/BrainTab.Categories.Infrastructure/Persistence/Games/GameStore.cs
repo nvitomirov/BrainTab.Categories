@@ -13,12 +13,10 @@ namespace BrainTab.Categories.Infrastructure.Persistence.Games;
 
 public sealed class GameStore(CategoriesDbContext database) : IGameStore
 {
-    private readonly RoomStore _roomStore = new(database);
-
     public Task<(Room Room, int Version)?> LoadRoomAsync(
         Guid roomId,
         CancellationToken cancellationToken = default)
-        => _roomStore.LoadRoomAsync(roomId, cancellationToken);
+        => RoomQueries.LoadRoomAsync(database, roomId, cancellationToken);
 
     public async Task SaveStartedGameAsync(
         Room room,
