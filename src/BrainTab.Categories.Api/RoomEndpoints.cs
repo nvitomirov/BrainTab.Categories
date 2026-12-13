@@ -1,0 +1,60 @@
+using BrainTab.Categories.Application.Rooms;
+using BrainTab.Categories.Domain.Rooms;
+using Microsoft.AspNetCore.Mvc;
+
+namespace BrainTab.Categories.Api;
+
+public sealed record RoomCommandResponse(string? CommandId, RoomSnapshot Snapshot, bool Mock = false);
+
+internal static class RoomEndpoints
+{
+    public static async Task<IResult> CreateAsync(CreateRoomRequest? request,
+        [FromServices] CreateRoomHandler? handler, CancellationToken cancellationToken)
+    {
+        if (handler is null)
+        {
+            return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+        }
+
+        var settings = request?.Configuration;
+        var columns = settings?.Columns?.Select(column =>
+            new RoomColumn(column?.Id?.Trim() ?? "", column?.Name?.Trim() ?? "")).ToArray();
+        var room = await handler.HandleAsync(request?.CommandId, settings?.PlayerCapacity,
+            settings?.RoundDurationSeconds, columns, cancellationToken);
+        return Results.Ok(new RoomCommandResponse(request?.CommandId, Snapshot(room)));
+    }
+
+    public static async Task<IResult> JoinAsync(string code, CommandRequest? request,
+        [FromServices] JoinRoomHandler? handler, CancellationToken cancellationToken)
+    {
+        if (handler is null)
+        {
+            return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+        }
+
+        var room = await handler.HandleAsync(code, request?.CommandId, cancellationToken);
+        return Results.Ok(new RoomCommandResponse(request?.CommandId, Snapshot(room)));
+    }
+
+    public static async Task<IResult> GetAsync(string code, [FromServices] GetRoomHandler? handler,
+        CancellationToken cancellationToken)
+    {
+        if (handler is null)
+        {
+            return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+        }
+
+        return Results.Ok(Snapshot(await handler.HandleAsync(code, cancellationToken)));
+    }
+
+    private static RoomSnapshot Snapshot(RoomView room)
+    {
+        var settings = new RoomSettings(room.PlayerCapacity, room.RoundDurationSeconds, room.ReviewDurationSeconds,
+            room.Columns.Select(column => new ColumnRequest(column.Key, column.Label)).ToArray());
+        var members = room.Members.Select(member => new MemberSnapshot(member.MemberId.ToString(),
+            member.Nickname, member.Avatar, member.MemberId == room.HostMemberId, true)).ToArray();
+        return new RoomSnapshot(room.Id.ToString(), room.Code, $"/join/{room.Code}", room.Version,
+            room.Status == RoomStatus.Lobby ? "lobby" : "inGame", room.CurrentMemberId.ToString(),
+            room.HostMemberId.ToString(), settings, members, null, Mock: false);
+    }
+}

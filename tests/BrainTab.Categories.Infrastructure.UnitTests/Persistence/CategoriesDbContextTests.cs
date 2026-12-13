@@ -61,7 +61,18 @@ public class CategoriesDbContextTests
 
         version.Should().NotBeNull();
         version!.IsShadowProperty().Should().BeTrue();
+        version.ClrType.Should().Be(typeof(int));
+        version.GetColumnType().Should().Be("integer");
         version.GetColumnName(StoreObjectIdentifier.Table("rooms", null)).Should().Be("version");
+    }
+
+    [Test]
+    public void RoomCommands_AreUniquePerParticipantAndCommand()
+    {
+        using var db = CreateContext();
+        var receipt = db.Model.GetEntityTypes().Should().ContainSingle(entity =>
+            entity.GetTableName() == "room_command_receipts").Which;
+        receipt.FindPrimaryKey()!.Properties.Select(p => p.Name).Should().Equal("ParticipantId", "CommandId");
     }
 
     [Test]
