@@ -139,6 +139,12 @@ namespace BrainTab.Categories.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("ends_at");
 
+                    b.Property<string>("Letter")
+                        .IsRequired()
+                        .HasMaxLength(2)
+                        .HasColumnType("character varying(2)")
+                        .HasColumnName("letter");
+
                     b.Property<int>("Number")
                         .HasColumnType("integer")
                         .HasColumnName("round_number");

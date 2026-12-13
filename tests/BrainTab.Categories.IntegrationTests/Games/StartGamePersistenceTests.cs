@@ -16,7 +16,6 @@ using BrainTab.Categories.Domain.Rounds;
 using BrainTab.Categories.Domain.Rounds.Events;
 using BrainTab.Categories.Infrastructure.Persistence;
 using BrainTab.Categories.Infrastructure.Persistence.Games;
-using BrainTab.Categories.Infrastructure.Persistence.Rooms;
 using BrainTab.Categories.Infrastructure.Persistence.Rounds;
 using FluentAssertions;
 using Microsoft.AspNetCore.Authentication;
@@ -73,7 +72,7 @@ public class StartGamePersistenceTests
         Func<Task> start = () => StartAsync(room);
         await start.Should().ThrowAsync<GameStartConflictException>();
 
-        var saved = await new RoomStore(db).LoadRoomAsync(room.Id);
+        var saved = await RoomStoreFactory.Create(db).LoadRoomAsync(room.Id);
         saved!.Value.Version.Should().Be(int.MaxValue);
         saved.Value.Room.Status.Should().Be(RoomStatus.Lobby);
         (await ReadRoundsAsync(db, room.Id)).Should().BeEmpty();
@@ -88,7 +87,7 @@ public class StartGamePersistenceTests
         var result = await StartAsync(room);
 
         await using var verificationDb = new CategoriesDbContext(_options);
-        var saved = await new RoomStore(verificationDb).LoadRoomAsync(room.Id);
+        var saved = await RoomStoreFactory.Create(verificationDb).LoadRoomAsync(room.Id);
         saved.Should().NotBeNull();
         saved!.Value.Room.Status.Should().Be(RoomStatus.InGame);
         saved.Value.Room.HostMemberId.Should().Be(room.HostMemberId);
@@ -130,13 +129,13 @@ public class StartGamePersistenceTests
         var second = Room.Create(Guid.NewGuid(), Guid.NewGuid().ToString("N"), configuration);
         await using (var db = new CategoriesDbContext(_options))
         {
-            var store = new RoomStore(db);
+            var store = RoomStoreFactory.Create(db);
             await store.AddRoomAsync(first);
             await store.AddRoomAsync(second);
         }
 
         await using var verificationDb = new CategoriesDbContext(_options);
-        var verificationStore = new RoomStore(verificationDb);
+        var verificationStore = RoomStoreFactory.Create(verificationDb);
         var savedFirst = (await verificationStore.LoadRoomAsync(first.Id))!.Value.Room;
         var savedSecond = (await verificationStore.LoadRoomAsync(second.Id))!.Value.Room;
 
@@ -154,8 +153,8 @@ public class StartGamePersistenceTests
         await using (var db = new CategoriesDbContext(_options))
         {
             await db.Database.ExecuteSqlAsync($"""
-                INSERT INTO rounds (id, room_id, round_number, started_at, ends_at)
-                VALUES ({existingRoundId}, {room.Id}, 1, {StartedAt}, {StartedAt.AddMinutes(2)})
+                INSERT INTO rounds (id, room_id, round_number, started_at, ends_at, letter)
+                VALUES ({existingRoundId}, {room.Id}, 1, {StartedAt}, {StartedAt.AddMinutes(2)}, 'A')
                 """);
         }
 
@@ -163,7 +162,7 @@ public class StartGamePersistenceTests
 
         await start.Should().ThrowAsync<DbUpdateException>();
         await using var verificationDb = new CategoriesDbContext(_options);
-        var saved = await new RoomStore(verificationDb).LoadRoomAsync(room.Id);
+        var saved = await RoomStoreFactory.Create(verificationDb).LoadRoomAsync(room.Id);
         saved!.Value.Room.Status.Should().Be(RoomStatus.Lobby);
         saved.Value.Version.Should().Be(1);
         var rounds = await ReadRoundsAsync(verificationDb, room.Id);
@@ -195,7 +194,7 @@ public class StartGamePersistenceTests
                 "ALTER TABLE outbox_messages DROP CONSTRAINT reject_game_started_for_test");
         }
 
-        var saved = await new RoomStore(db).LoadRoomAsync(room.Id);
+        var saved = await RoomStoreFactory.Create(db).LoadRoomAsync(room.Id);
         saved!.Value.Room.Status.Should().Be(RoomStatus.Lobby);
         saved.Value.Version.Should().Be(1);
         (await ReadRoundsAsync(db, room.Id)).Should().BeEmpty();
@@ -219,7 +218,7 @@ public class StartGamePersistenceTests
 
         outcomes.Should().ContainSingle(outcome => outcome);
         await using var verificationDb = new CategoriesDbContext(_options);
-        var saved = await new RoomStore(verificationDb).LoadRoomAsync(room.Id);
+        var saved = await RoomStoreFactory.Create(verificationDb).LoadRoomAsync(room.Id);
         saved!.Value.Room.Status.Should().Be(RoomStatus.InGame);
         saved.Value.Version.Should().Be(2);
         var rounds = await ReadRoundsAsync(verificationDb, room.Id);
@@ -562,7 +561,7 @@ public class StartGamePersistenceTests
         room.Join(Guid.NewGuid());
 
         await using var db = new CategoriesDbContext(_options);
-        await new RoomStore(db).AddRoomAsync(room);
+        await RoomStoreFactory.Create(db).AddRoomAsync(room);
         return room;
     }
 
