@@ -15,7 +15,7 @@ public sealed class GameStore(CategoriesDbContext database) : IGameStore
 {
     private readonly RoomStore _roomStore = new(database);
 
-    public Task<(Room Room, long Version)?> LoadRoomAsync(
+    public Task<(Room Room, int Version)?> LoadRoomAsync(
         Guid roomId,
         CancellationToken cancellationToken = default)
         => _roomStore.LoadRoomAsync(roomId, cancellationToken);
@@ -23,7 +23,7 @@ public sealed class GameStore(CategoriesDbContext database) : IGameStore
     public async Task SaveStartedGameAsync(
         Room room,
         StartGameResult startedGame,
-        long expectedVersion,
+        int expectedVersion,
         CancellationToken cancellationToken = default)
     {
         var firstRound = startedGame.FirstRound;
@@ -36,13 +36,14 @@ public sealed class GameStore(CategoriesDbContext database) : IGameStore
 
         var updatedRooms = await database.Rooms
             .Where(savedRoom => savedRoom.Id == room.Id
-                && EF.Property<long>(savedRoom, RoomMapping.Version) == expectedVersion
+                && EF.Property<int>(savedRoom, RoomMapping.Version) == expectedVersion
+                && EF.Property<int>(savedRoom, RoomMapping.Version) < int.MaxValue
                 && savedRoom.Status == RoomStatus.Lobby)
             .ExecuteUpdateAsync(updates => updates
                 .SetProperty(savedRoom => savedRoom.Status, room.Status)
                 .SetProperty(
-                    savedRoom => EF.Property<long>(savedRoom, RoomMapping.Version),
-                    savedRoom => EF.Property<long>(savedRoom, RoomMapping.Version) + 1),
+                    savedRoom => EF.Property<int>(savedRoom, RoomMapping.Version),
+                    savedRoom => EF.Property<int>(savedRoom, RoomMapping.Version) + 1),
                 cancellationToken);
 
         if (updatedRooms == 0)

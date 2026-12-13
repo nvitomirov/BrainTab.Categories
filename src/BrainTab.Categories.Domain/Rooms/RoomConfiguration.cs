@@ -2,7 +2,7 @@ namespace BrainTab.Categories.Domain.Rooms;
 
 public sealed class RoomConfiguration
 {
-    internal const int DefaultPlayerCapacity = 4;
+    public const int DefaultPlayerCapacity = 4;
 
     private const int MinimumPlayerCapacity = 2;
     private const int MaximumPlayerCapacity = 8;
@@ -56,7 +56,16 @@ public sealed class RoomConfiguration
         ArgumentOutOfRangeException.ThrowIfLessThan(duration, MinimumRoundDuration, nameof(roundDuration));
         ArgumentOutOfRangeException.ThrowIfGreaterThan(duration, MaximumRoundDuration, nameof(roundDuration));
 
-        return new RoomConfiguration(playerCapacity, columns ?? DefaultColumns, duration);
+        columns ??= DefaultColumns;
+        var keys = new HashSet<string>(StringComparer.Ordinal);
+        if (columns.Count == 0 || columns.Any(column => column is null ||
+            string.IsNullOrWhiteSpace(column.Key) || string.IsNullOrWhiteSpace(column.Label) ||
+            column.Key.Contains('\0') || column.Label.Contains('\0') || !keys.Add(column.Key)))
+        {
+            throw new ArgumentException("Select at least one column with a unique key and a non-empty label.", nameof(columns));
+        }
+
+        return new RoomConfiguration(playerCapacity, columns, duration);
     }
 
     internal RoomConfiguration Copy()

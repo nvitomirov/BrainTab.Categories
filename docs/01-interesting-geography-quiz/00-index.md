@@ -60,6 +60,7 @@ The .NET solution includes the API, domain, application, infrastructure, and fiv
 - [25. Staging smoke test](08-plan/25-smoke-test.md)
 - [26. Load, stress, soak, and recovery](08-plan/26-load-and-recovery.md)
 - [27. Release, monitoring, and rollback](08-plan/27-release-and-rollback.md)
+- [Observability architecture and delivery plan](../observability/README.md)
 - [28. Frontend implementation plan](08-plan/28-frontend-implementation.md)
 
 ## Responsibilities

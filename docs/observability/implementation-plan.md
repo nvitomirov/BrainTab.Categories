@@ -1,0 +1,47 @@
+# Delivery and verification plan
+
+Deliver the foundation in phases 0–5. Attach game and client measurements to real functionality as it becomes available. Phase 0 is this documentation package. Later phases require separate implementation work.
+
+| Phase | Priority | Proposed branch | Scope and acceptance check | Days |
+|---|---|---|---|---|
+| 0 | P0 | `docs/observability-architecture` | Review architecture, measurement definitions, links and incident procedures | 0.5 |
+| 1 | P0 | `feature/structured-logging` | Capture JSON events and scopes. Prove correlation and redaction on success and failure | 1 |
+| 2 | P0 | `feature/health-checks` | Add probes and Compose integration. Verify database loss, recovery, mock mode and legacy compatibility | 0.5–1 |
+| 3 | P0 | `feature/opentelemetry-instrumentation` | Register runtime, HTTP and database signals. Verify trace shape and optional export | 1–2 |
+| 4 | P0 | `feature/local-monitoring-stack` | Provision Collector, storage, exporter and Grafana. Query all three signals from a synthetic request | 1–2 |
+| 5 | P0 | `feature/worker-observability` | Measure lag, retries and freshness. Link outbox attempts across restart and test legacy records | 1–2 |
+| 6 | P1 | `feature/game-telemetry` | Instrument real commands and SignalR. Verify rejection handling, idempotency and phase counts | 1–2 |
+| 7 | P1 | `feature/frontend-observability` | Add sanitized React errors, timings and recovery evidence. Verify bounded reporting | 1–2 |
+| 8 | P1 | `feature/monitoring-dashboards` | Provision six dashboards and pilot indicators. Compare queries with known synthetic counts | 1–2 |
+| 9 | P1 | `feature/alerting-and-recovery` | Exercise alerts, failure isolation, recovery and runbooks under load | 1–2 |
+
+The rough total is 9–17 engineering days, assuming the underlying game flows are available. Estimate feature development separately. Instrument the outbox through its existing registration in tests without enabling publication in the mock host. Plan a separate integration decision for live dispatch.
+
+## Test strategy
+
+Follow the [repository TDD rules](../../AGENTS.md#plan-approval-and-test-driven-development). For each new behavior, first demonstrate a failure for the intended reason. Implement the minimum passing change and rerun affected suites before and after refactoring. Establish characterization coverage before behavior-preserving changes.
+
+| Layer | Evidence |
+|---|---|
+| Unit | Capture structured fields, spans and meter samples. Use fake time for deadlines, retries and idle polls. Verify cancellations and expected rejections stay separate from errors |
+| API | Exercise 200 and 503 probes, missing required configuration, startup, legacy response and HTTP correlation |
+| PostgreSQL integration | Validate rollback, old and new outbox metadata, restart, repeat delivery, backlog age, worker progress and exactly one review transition |
+| Web | Use Vitest with synthetic errors, failed renewal, reconnect, stale snapshots, missing acknowledgements and disabled reporting |
+| Privacy | Inject marker values into bodies, URLs, headers and exception paths. Inspect every exported signal and console output |
+| Infrastructure | Validate merged Compose configuration. Query Prometheus, Loki, Tempo and Grafana over HTTP. Simulate missing Collector, slow export and recovery |
+| Release | Repeat baseline, spike, stress, soak and reconnect trials in isolated staging. Record sample sizes, overhead with export enabled and disabled, notification firing and resolution |
+
+Run the backend suite with `dotnet test BrainTab.Categories.sln --configuration Release`. In `src/BrainTab.Categories.Web`, run `npm test` and `npm run build` for client changes. Add configuration checks and a disposable monitoring smoke test to CI as the relevant files land. Use CLI and HTTP checks for provisioning. Keep real-device experience measurements as a separate pilot activity.
+
+## Proposed definition of done for future features
+
+Apply relevant items during review. Adoption into repository-wide instructions is a separate decision.
+
+- [ ] Document meaningful events, their severity and sanitized fields.
+- [ ] Link requests, commands and asynchronous attempts where applicable.
+- [ ] Measure outcomes and duration with bounded dimensions.
+- [ ] Define expected rejection, retry, timeout and failure behavior.
+- [ ] Verify telemetry loss cannot change game correctness.
+- [ ] Test redaction and instrument behavior.
+- [ ] Update the metrics catalog and dashboard queries.
+- [ ] For operationally critical changes, exercise an alarm and its recovery procedure.

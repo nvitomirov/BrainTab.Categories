@@ -3,6 +3,7 @@ using BrainTab.Categories.Domain.Rooms;
 using BrainTab.Categories.Domain.Rounds;
 using BrainTab.Categories.Infrastructure.Persistence.Configurations;
 using BrainTab.Categories.Infrastructure.Persistence.Outbox;
+using BrainTab.Categories.Infrastructure.Persistence.Rooms;
 using Microsoft.EntityFrameworkCore;
 
 namespace BrainTab.Categories.Infrastructure.Persistence;
@@ -10,6 +11,7 @@ namespace BrainTab.Categories.Infrastructure.Persistence;
 public sealed class CategoriesDbContext(DbContextOptions<CategoriesDbContext> options) : DbContext(options)
 {
     internal DbSet<Room> Rooms => Set<Room>();
+    internal DbSet<RoomCommandReceipt> RoomCommandReceipts => Set<RoomCommandReceipt>();
     internal DbSet<Round> Rounds => Set<Round>();
     internal DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
     internal DbSet<Participant> Participants => Set<Participant>();
@@ -23,5 +25,15 @@ public sealed class CategoriesDbContext(DbContextOptions<CategoriesDbContext> op
         modelBuilder.ApplyConfiguration(new OutboxMessageMapping());
         modelBuilder.ApplyConfiguration(new ParticipantMapping());
         modelBuilder.ApplyConfiguration(new ParticipantSessionMapping());
+        modelBuilder.Entity<RoomCommandReceipt>(entity =>
+        {
+            entity.ToTable("room_command_receipts");
+            entity.HasKey(receipt => new { receipt.ParticipantId, receipt.CommandId });
+            entity.Property(receipt => receipt.ParticipantId).HasColumnName("participant_id");
+            entity.Property(receipt => receipt.CommandId).HasColumnName("command_id");
+            entity.Property(receipt => receipt.RequestHash).HasColumnName("request_hash");
+            entity.Property(receipt => receipt.Result).HasColumnName("result").HasColumnType("jsonb");
+            entity.HasOne<Participant>().WithMany().HasForeignKey(receipt => receipt.ParticipantId);
+        });
     }
 }

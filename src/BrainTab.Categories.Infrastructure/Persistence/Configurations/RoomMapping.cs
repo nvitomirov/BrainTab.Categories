@@ -16,7 +16,7 @@ internal sealed class RoomMapping : IEntityTypeConfiguration<Room>
         entity.Property(room => room.Code).HasColumnName("code");
         entity.Property(room => room.HostMemberId).HasColumnName("host_member_id");
         entity.Property(room => room.Status).HasColumnName("status").HasConversion<string>();
-        entity.Property<long>(Version).HasColumnName("version");
+        entity.Property<int>(Version).HasColumnName("version");
         entity.HasIndex(room => room.Code).IsUnique();
 
         entity.Ignore(room => room.Columns);

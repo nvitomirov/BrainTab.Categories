@@ -33,7 +33,8 @@ public sealed class ParticipantSessionService(
             ? store.FindParticipantAsync(participantId, cancellationToken)
             : Task.FromResult<Participant?>(null);
 
-    public async Task<Guid?> AuthenticateAsync(string token, CancellationToken cancellationToken)
+    public async Task<(Guid ParticipantId, DateTimeOffset ExpiresAt)?> AuthenticateAsync(
+        string token, CancellationToken cancellationToken)
     {
         if (!HasTokenFormat(token))
         {
@@ -41,7 +42,9 @@ public sealed class ParticipantSessionService(
         }
 
         var session = await store.FindSessionAsync(Hash(token), cancellationToken);
-        return session is not null && session.ExpiresAt > clock.GetUtcNow() ? session.ParticipantId : null;
+        return session is not null && session.ExpiresAt > clock.GetUtcNow()
+            ? (session.ParticipantId, session.ExpiresAt)
+            : null;
     }
 
     public async Task<SessionRenewal?> RenewAsync(string? token, CancellationToken cancellationToken)
