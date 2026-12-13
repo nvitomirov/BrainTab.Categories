@@ -32,7 +32,8 @@ public class RoundTests
     {
         var room = Room.Create(Guid.NewGuid(), "ABC123");
         Action start = () => Round.Start(room, DateTimeOffset.UnixEpoch, letter);
-        start.Should().Throw<ArgumentException>().WithParameterName("letter");
+        start.Should().Throw<ArgumentException>().WithParameterName("letter")
+            .WithMessage("Choose a letter from the current alphabet.*");
     }
 
     [Test]

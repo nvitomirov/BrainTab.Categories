@@ -3,7 +3,7 @@ using BrainTab.Categories.Application.Exceptions;
 using BrainTab.Categories.Application.Rooms;
 using Microsoft.AspNetCore.SignalR;
 
-namespace BrainTab.Categories.Api;
+namespace BrainTab.Categories.Api.Realtime;
 
 public sealed class GameHub(IRoomStore rooms) : Hub
 {

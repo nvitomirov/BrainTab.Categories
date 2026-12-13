@@ -4,17 +4,18 @@ using BrainTab.Categories.Application.Participants;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.Extensions.Options;
 
-namespace BrainTab.Categories.Api;
+namespace BrainTab.Categories.Api.Authentication;
 
 internal sealed class AnonymousSessionAuthenticationHandler(
     IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder)
     : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
 {
     internal const string SchemeName = "AnonymousSession";
+    internal const string CookieName = "__Host-braintab-session";
 
     protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
     {
-        var token = Request.Cookies[ParticipantEndpoints.CookieName];
+        var token = Request.Cookies[CookieName];
         var sessions = Context.RequestServices.GetService<ParticipantSessionService>();
         if (token is null || sessions is null)
         {

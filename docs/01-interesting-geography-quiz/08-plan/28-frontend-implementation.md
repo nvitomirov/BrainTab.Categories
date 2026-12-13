@@ -46,7 +46,7 @@ The [HTTP routes](../../../src/BrainTab.Categories.Api/Program.cs) expose a mix 
 | Results and continuation | Fixtures | Confirm the final score breakdown, readiness and next-round contracts before integration. |
 | SignalR | Group subscription and unsubscription only | Authorized subscriptions and published change notifications are required for live updates. |
 
-The profile's `playerId` identifies a participant. In the [room snapshot](../../../src/BrainTab.Categories.Api/RoomSnapshot.cs) returned by the persisted room endpoints, `currentPlayerId`, `hostPlayerId`, and member `playerId` values identify room memberships. Compare IDs within the same scope. Use stable column IDs for commands and labels for display.
+The profile's `playerId` identifies a participant. In the [room snapshot](../../../src/BrainTab.Categories.Api/Contracts/RoomSnapshot.cs) returned by the persisted room endpoints, `currentPlayerId`, `hostPlayerId`, and member `playerId` values identify room memberships. Compare IDs within the same scope. Use stable column IDs for commands and labels for display.
 
 ## Delivery phases
 

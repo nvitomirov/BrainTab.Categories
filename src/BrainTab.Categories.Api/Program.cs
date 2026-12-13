@@ -1,5 +1,10 @@
-using BrainTab.Categories.Api;
+using BrainTab.Categories.Api.Authentication;
+using BrainTab.Categories.Api.Contracts;
+using BrainTab.Categories.Api.Endpoints;
+using BrainTab.Categories.Api.Filters;
+using BrainTab.Categories.Api.Mocks;
 using BrainTab.Categories.Api.Observability.Logging;
+using BrainTab.Categories.Api.Realtime;
 using BrainTab.Categories.Application.Abstractions;
 using BrainTab.Categories.Application.Games.Commands.StartGame;
 using BrainTab.Categories.Application.Participants;

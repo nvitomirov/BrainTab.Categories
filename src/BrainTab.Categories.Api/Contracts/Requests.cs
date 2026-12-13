@@ -1,4 +1,4 @@
-namespace BrainTab.Categories.Api;
+namespace BrainTab.Categories.Api.Contracts;
 
 public sealed record ProfileRequest(string Nickname, string? Avatar);
 public sealed record ColumnRequest(string Id, string Name);

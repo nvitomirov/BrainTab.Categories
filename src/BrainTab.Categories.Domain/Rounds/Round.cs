@@ -45,7 +45,7 @@ public sealed class Round
         ArgumentNullException.ThrowIfNull(room);
         if (!Alphabet.Contains(letter, StringComparer.Ordinal))
         {
-            throw new ArgumentException("Choose one Serbian Latin letter.", nameof(letter));
+            throw new ArgumentException("Choose a letter from the current alphabet.", nameof(letter));
         }
         if (room.Columns.Count == 0 || room.Columns.Select(column => column.Key).Distinct(StringComparer.Ordinal).Count() != room.Columns.Count)
         {

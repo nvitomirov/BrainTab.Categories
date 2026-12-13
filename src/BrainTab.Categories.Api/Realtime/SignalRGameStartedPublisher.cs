@@ -3,7 +3,7 @@ using BrainTab.Categories.Application.Games.Events;
 using BrainTab.Categories.Domain.Rooms.Events;
 using Microsoft.AspNetCore.SignalR;
 
-namespace BrainTab.Categories.Api;
+namespace BrainTab.Categories.Api.Realtime;
 
 internal sealed class SignalRGameStartedPublisher(IHubContext<GameHub> hub) : IGameStartedPublisher
 {

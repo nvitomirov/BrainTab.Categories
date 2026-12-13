@@ -1,4 +1,4 @@
-namespace BrainTab.Categories.Api;
+namespace BrainTab.Categories.Api.Contracts;
 
 public sealed record RoomSnapshot(
     string RoomId, string RoomCode, string InvitationPath, int StateVersion, string Phase,

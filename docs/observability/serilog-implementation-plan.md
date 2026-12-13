@@ -73,7 +73,7 @@ Use the durable message ID across retries. Add [trace links](tracing.md) when pe
 
 | Condition | Owner and action |
 |---|---|
-| Expected validation, authorization or conflict | Preserve the [application filter](../../src/BrainTab.Categories.Api/ApplicationRequestFilter.cs) response. Record a bounded reason at Debug or Information |
+| Expected validation, authorization or conflict | Preserve the [application filter](../../src/BrainTab.Categories.Api/Filters/ApplicationRequestFilter.cs) response. Record a bounded reason at Debug or Information |
 | Caller disconnect or normal shutdown | Record cancellation separately from server errors |
 | Unexpected request failure | One handler owns sanitized error details. The completion event carries status and outcome only |
 | Recoverable dispatch timeout | Dispatcher records Warning after persisting retry state |
