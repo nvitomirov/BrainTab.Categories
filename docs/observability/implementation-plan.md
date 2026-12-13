@@ -5,7 +5,7 @@ Deliver the foundation in phases 0–5. Attach game and client measurements to r
 | Phase | Priority | Proposed branch | Scope and acceptance check | Days |
 |---|---|---|---|---|
 | 0 | P0 | `docs/observability-architecture` | Review architecture, measurement definitions, links and incident procedures | 0.5 |
-| 1 | P0 | `feature/structured-logging` | Capture JSON events and scopes. Prove correlation and redaction on success and failure | 1 |
+| 1 | P0 | [Serilog steps 1–4](serilog-implementation-plan.md) | Capture startup and HTTP events. Prove correlation, single emission and redaction on success and failure | 2.5 |
 | 2 | P0 | `feature/health-checks` | Add probes and Compose integration. Verify database loss, recovery, mock mode and legacy compatibility | 0.5–1 |
 | 3 | P0 | `feature/opentelemetry-instrumentation` | Register runtime, HTTP and database signals. Verify trace shape and optional export | 1–2 |
 | 4 | P0 | `feature/local-monitoring-stack` | Provision Collector, storage, exporter and Grafana. Query all three signals from a synthetic request | 1–2 |
@@ -15,7 +15,9 @@ Deliver the foundation in phases 0–5. Attach game and client measurements to r
 | 8 | P1 | `feature/monitoring-dashboards` | Provision six dashboards and pilot indicators. Compare queries with known synthetic counts | 1–2 |
 | 9 | P1 | `feature/alerting-and-recovery` | Exercise alerts, failure isolation, recovery and runbooks under load | 1–2 |
 
-The rough total is 9–17 engineering days, assuming the underlying game flows are available. Estimate feature development separately. Instrument the outbox through its existing registration in tests without enabling publication in the mock host. Plan a separate integration decision for live dispatch.
+Budget 5–6 engineering days for the complete [logging workstream](serilog-implementation-plan.md), including tests. Phase 1 covers its first four steps. Schedule business events with phase 6, worker events with phase 5, optional Seq with phase 4 and log export across phases 3–4. These estimates overlap. Re-estimate the combined rollout after the first integration trial. Estimate unfinished game features separately.
+
+Exercise the registered workers with PostgreSQL and controlled publishers. Verify the database-free host starts without worker activity. Keep game publication configuration independent of sink availability.
 
 ## Test strategy
 
