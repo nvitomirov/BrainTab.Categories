@@ -10,6 +10,8 @@
 
 ## Monitoring and rollback
 
+Use the proposed [pilot indicators and alert rules](../../observability/service-level-objectives.md) to evaluate a release and the [incident runbooks](../../observability/runbooks/README.md) to investigate failures.
+
 Monitor command duration and errors, active SignalR connection count, reconnections, room count by phase, deadline-to-transition time, and transaction duration. Correlate room, round, and command IDs to trace a flow. Keep session data, secrets, and answer text out of logs.
 
 If the release disrupts the game, stop further promotion and restore the previous frontend, API, and worker versions compatible with the active schema. Check an existing room and creation of a new one. If a migration caused the problem, choose a tested corrective migration or recovery procedure after assessing data created since the release. Preserve finalized results. Schedule destructive schema changes only after the compatibility window ends.

@@ -21,7 +21,7 @@ The checklist reflects the current implementation and the work planned for the p
 - [ ] **Caching** — Use Redis for short-lived game data and coordination.
 - [ ] **Reconciliation** — Restore a player's view from a personalized snapshot after reconnection and use versions to avoid applying stale responses.
 - [x] **Failure logging** — The outbox worker logs dispatch failures.
-- [ ] **Observability** — Measure command duration and correlate operations by room, round, and command ID to support investigation of delays and failures.
+- [ ] **[Observability](docs/observability/README.md)** — Measure command duration and correlate operations by room, round, and command ID to support investigation of delays and failures.
 - [x] **Integration tests** — Tests cover transaction rollback and failed event publication.
 
 ## Run the API with Docker
