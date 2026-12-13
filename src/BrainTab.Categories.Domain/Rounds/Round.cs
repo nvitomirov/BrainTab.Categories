@@ -77,6 +77,22 @@ public sealed class Round
         => _submissions.Find(submission => submission.MemberId == memberId)
             ?? throw new InvalidOperationException("The member is not a participant in this round.");
 
+    public void SaveAnswer(Guid memberId, RoundAnswer answer, DateTimeOffset now)
+    {
+        if (!_categories.Exists(category => category.Key == answer.CategoryKey))
+        {
+            throw new ArgumentException("The column does not belong to this round.", nameof(answer));
+        }
+
+        var answers = GetSubmission(memberId).Answers.Where(a => a.CategoryKey != answer.CategoryKey).ToList();
+        if (!string.IsNullOrWhiteSpace(answer.Text))
+        {
+            answers.Add(answer);
+        }
+
+        SaveDraft(memberId, answers, now);
+    }
+
     public void SaveDraft(Guid memberId, IReadOnlyList<RoundAnswer> answers, DateTimeOffset now)
         => SaveAnswers(memberId, answers, now, submittedAt: null);
 

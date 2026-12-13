@@ -53,8 +53,8 @@ public sealed partial class RoomStore : IStartGameStore
         return await ReadViewAsync(room, version, participantId, cancellationToken);
     }
 
-    private async Task<RoomView> ExecuteCommandAsync(Guid participantId, string? commandId, object request,
-        Func<Task<RoomView>> execute, CancellationToken cancellationToken)
+    private async Task<T> ExecuteCommandAsync<T>(Guid participantId, string? commandId, object request,
+        Func<Task<T>> execute, CancellationToken cancellationToken)
     {
         await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
         if (commandId is null)
@@ -78,7 +78,7 @@ public sealed partial class RoomStore : IStartGameStore
                     "This command ID was already used for a different request.");
             }
 
-            return JsonSerializer.Deserialize<RoomView>(receipt.Result)!;
+            return JsonSerializer.Deserialize<T>(receipt.Result)!;
         }
 
         var view = await execute();

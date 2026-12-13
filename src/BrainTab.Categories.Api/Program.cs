@@ -3,6 +3,7 @@ using BrainTab.Categories.Application.Abstractions;
 using BrainTab.Categories.Application.Games.Commands.StartGame;
 using BrainTab.Categories.Application.Participants;
 using BrainTab.Categories.Application.Rooms;
+using BrainTab.Categories.Application.Rounds.Commands.SaveAnswer;
 using BrainTab.Categories.Infrastructure.Persistence;
 using BrainTab.Categories.Infrastructure.Persistence.Outbox;
 using BrainTab.Categories.Infrastructure.Persistence.Participants;
@@ -44,6 +45,8 @@ if (!string.IsNullOrWhiteSpace(postgres))
     builder.Services.AddScoped<IGameStartedPublisher, SignalRGameStartedPublisher>();
     builder.Services.AddScoped<IStartGameStore, RoomStore>();
     builder.Services.AddScoped<StartGameHandler>();
+    builder.Services.AddScoped<ISaveAnswerStore, RoomStore>();
+    builder.Services.AddScoped<SaveAnswerHandler>();
     builder.Services.AddScoped<IRoomStore, RoomStore>();
     builder.Services.AddScoped<CreateRoomHandler>();
     builder.Services.AddScoped<JoinRoomHandler>();
@@ -114,22 +117,10 @@ rooms.MapPost("/{code}/start", RoomEndpoints.StartAsync)
     .Produces<RoomCommandResponse>().Produces(400).Produces(401).Produces(403).Produces(404).Produces(409).Produces(503)
     .WithSummary("Start the game")
     .WithDescription("The host starts a lobby with at least two players. Returns the first round, letter and answer deadline. Retry with the same commandId to replay the response.");
-api.MapPut("/rooms/{code}/rounds/{roundId}/answers/{columnId}",
-    (string code, string roundId, string columnId, SaveAnswerRequest request, HttpContext context) =>
-        Results.Ok(new
-        {
-            commandId = request.CommandId,
-            roomCode = code.ToUpperInvariant(),
-            roundId,
-            columnId,
-            playerId = MockResponses.PlayerId(MockResponses.Player(context)),
-            answer = request.Answer,
-            savedAt = DateTimeOffset.UtcNow,
-            stateVersion = 2,
-            mock = true
-        }))
+rooms.MapPut("/{code}/rounds/{roundId}/answers/{columnId}", RoomEndpoints.SaveAnswerAsync)
+    .Produces<SaveAnswerResponse>().Produces(400).Produces(401).Produces(403).Produces(404).Produces(409).Produces(503)
     .WithSummary("Save an answer")
-    .WithDescription("Creates or updates the participant's answer for a round and column and returns a save acknowledgement.");
+    .WithDescription("Saves one private draft cell before the deadline. Blank text clears it. Retry with the same commandId to replay the original acknowledgement.");
 var reviews = api.MapGroup("/rooms/{code}/rounds/{roundId}/reviews")
     .AddEndpointFilter(ApplicationRequestFilter.InvokeAsync);
 reviews.MapGet("/current", ReviewEndpoints.GetCurrentAsync)

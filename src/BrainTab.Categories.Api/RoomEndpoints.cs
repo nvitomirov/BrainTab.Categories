@@ -1,6 +1,7 @@
 using BrainTab.Categories.Application.Abstractions;
 using BrainTab.Categories.Application.Games.Commands.StartGame;
 using BrainTab.Categories.Application.Rooms;
+using BrainTab.Categories.Application.Rounds.Commands.SaveAnswer;
 using BrainTab.Categories.Domain.Rooms;
 using Microsoft.AspNetCore.Mvc;
 
@@ -8,8 +9,24 @@ namespace BrainTab.Categories.Api;
 
 public sealed record RoomCommandResponse(string? CommandId, RoomSnapshot Snapshot, bool Mock = false);
 
+public sealed record SaveAnswerResponse(string? CommandId, string RoomCode, Guid RoundId, string ColumnId,
+    Guid PlayerId, string Answer, DateTimeOffset SavedAt, int StateVersion, bool Mock = false);
+
 internal static class RoomEndpoints
 {
+    public static async Task<IResult> SaveAnswerAsync(string code, Guid roundId, string columnId,
+        SaveAnswerRequest? request, [FromServices] SaveAnswerHandler? handler, CancellationToken cancellationToken)
+    {
+        if (handler is null)
+        {
+            return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+        }
+
+        var saved = await handler.HandleAsync(code, roundId, columnId, request?.Answer, request?.CommandId, cancellationToken);
+        return Results.Ok(new SaveAnswerResponse(saved.CommandId, saved.RoomCode, saved.RoundId, saved.ColumnId,
+            saved.PlayerId, saved.Answer, saved.SavedAt, saved.StateVersion));
+    }
+
     public static async Task<IResult> CreateAsync(CreateRoomRequest? request,
         [FromServices] CreateRoomHandler? handler, CancellationToken cancellationToken)
     {

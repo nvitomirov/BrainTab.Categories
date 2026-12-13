@@ -36,6 +36,38 @@ public class RoundTests
     }
 
     [Test]
+    public void SaveAnswer_ChangesOnlyTheRequestedCell()
+    {
+        var (round, ana, marko) = StartRound();
+        round.SaveDraft(ana, [new("city", "Paris"), new("country", "Portugal")], round.StartedAt);
+        round.SaveAnswer(ana, new("city", " Porto "), round.StartedAt);
+        round.GetSubmission(ana).Answers.Should().BeEquivalentTo(
+            new[] { new RoundAnswer("city", " Porto "), new RoundAnswer("country", "Portugal") });
+        round.GetSubmission(marko).Answers.Should().BeEmpty();
+        round.SaveAnswer(ana, new("city", ""), round.StartedAt);
+        round.GetSubmission(ana).Answers.Should().Equal(new RoundAnswer("country", "Portugal"));
+    }
+
+    [TestCase("")]
+    [TestCase("Oslo")]
+    public void SaveAnswer_RequiresAConfiguredColumnEvenWhenClearing(string text)
+    {
+        var (round, ana, _) = StartRound();
+        Action edit = () => round.SaveAnswer(ana, new("unknown", text), round.StartedAt);
+        edit.Should().Throw<ArgumentException>();
+    }
+
+    [Test]
+    public void SaveAnswer_RejectsEditsDuringEarlyReview()
+    {
+        var (round, ana, marko) = StartRound();
+        round.SubmitAnswers(ana, [], round.StartedAt);
+        round.SubmitAnswers(marko, [], round.StartedAt);
+        Action edit = () => round.SaveAnswer(ana, new("city", "Oslo"), round.StartedAt);
+        edit.Should().Throw<InvalidOperationException>();
+    }
+
+    [Test]
     public void Start_SetsTheDeadlineFromTheRoomConfiguration()
     {
         var room = Room.Create(Guid.NewGuid(), "K7M4PX");

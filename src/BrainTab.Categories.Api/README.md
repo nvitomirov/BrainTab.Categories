@@ -1,6 +1,6 @@
 # Categories web API
 
-This ASP.NET Core API serves a multiplayer geography quiz. Profiles, anonymous sessions, lobby creation, membership, game start, room reads, review reads, and votes use PostgreSQL. Answer entry, results, continuation, departure, and resync still serve sample responses.
+This ASP.NET Core API serves a multiplayer geography quiz. Profiles, anonymous sessions, lobby creation, membership, game start, draft answer saves, room reads, review reads, and votes use PostgreSQL. Results, continuation, departure, and resync still serve sample responses.
 
 Run it with `dotnet run --project src/BrainTab.Categories.Api`. The API disables caching. The example room code is `GEOG42`, the sample round ID is `round-001`, and the sample players are Ana, Marko, and Iva.
 
@@ -40,6 +40,14 @@ After each successful subscription, refresh the room with `GET /api/rooms/{code}
 
 The hub closes the connection at the session expiry recorded during authentication. After renewing a session, reconnect and subscribe again. The API worker dispatches stored join and start events to local SignalR groups. Run one API replica for live updates until a shared backplane is configured.
 
+## Save an answer
+
+Send `PUT /api/rooms/{code}/rounds/{roundId}/answers/{columnId}` with `{ "commandId": "edit-1", "answer": "Čačak" }`. Use the round UUID and column ID from the room snapshot. The session determines the player. The server preserves nonblank text as entered. Empty or whitespace-only text clears that cell and returns an empty string. Other cells remain unchanged.
+
+A successful save returns `commandId`, `roomCode`, `roundId`, `columnId`, `playerId`, `answer`, `savedAt`, `stateVersion` and `mock: false`. Drafts are private. Saving leaves the shared room version unchanged and sends no SignalR notification. Refresh the room to read your latest `round.myAnswers`.
+
+Use a fresh optional command ID for each edit. The answer and receipt commit together. An identical retry returns the original acknowledgement even after the deadline. Reusing the ID for another edit returns 409. A new edit after submission or at or after the deadline also returns 409. An invalid column or missing answer returns 400, an invalid session returns 401, a non-member receives 403 and a round outside the specified room returns 404.
+
 ## Persisted reviews
 
 With PostgreSQL configured, `GET /api/rooms/{code}/rounds/{roundId}/reviews/current` returns the active category, its deadline, and its filled answers to members of the round. Before review starts, it returns HTTP 409. Each answer includes the ID to use when voting and a `canVote` flag. The flag is false for the player's own answer and for all answers after the deadline. Author nicknames and state versions remain to be connected to the review response.
@@ -71,7 +79,7 @@ The sample round uses one timeline per API process. Its entry period starts on t
 | GET | `/api/rooms/{code}` | Returns room settings, version, memberships and the personalized current round, if started. |
 | GET | `/api/rooms/{code}/resync` | Returns a sample snapshot for the selected phase. |
 | POST | `/api/rooms/{code}/start` | Starts the game and returns the persisted first round in the host's snapshot. |
-| PUT | `/api/rooms/{code}/rounds/{roundId}/answers/{columnId}` | Echoes the submitted answer and identifiers with a sample save time; the answer is not stored. |
+| PUT | `/api/rooms/{code}/rounds/{roundId}/answers/{columnId}` | Saves or clears the current member's draft for one column. |
 | GET | `/api/rooms/{code}/rounds/{roundId}/reviews/current` | Returns the active category's filled answers, review deadline, and voting eligibility for each answer. |
 | POST | `/api/rooms/{code}/rounds/{roundId}/reviews/{answerId}/votes` | Acknowledges the vote. With PostgreSQL and a stored round, persists the decision for the resolved voter. |
 | GET | `/api/rooms/{code}/rounds/{roundId}/results` | Returns fixed per-cell scores, reasons, totals, and ranking with 0, 5, and 10 point examples. |
@@ -79,6 +87,6 @@ The sample round uses one timeline per API process. Its entry period starts on t
 | POST | `/api/rooms/{code}/leave` | Acknowledges departure; the sample membership remains unchanged. |
 | SignalR | `/hubs/game` | Authenticated room members can subscribe to and unsubscribe from `PlayerJoined` and `GameStarted` notifications. |
 
-Request bodies are JSON. `POST /api/profile` accepts `{ "nickname": "Ana", "avatar": "fox" }`. The optional `avatar` string is an image key for the frontend. Room creation accepts `{ "commandId": "create-1", "configuration": { "playerCapacity": 4, "roundDurationSeconds": 90, "columns": [{ "id": "city", "name": "Grad" }] } }`. Both fields are optional. Join, start, continue, and leave accept `{ "commandId": "..." }`. Save answer accepts `{ "commandId": "...", "answer": "Atina" }`, and vote accepts `{ "commandId": "...", "columnId": "city", "accepted": true }`. Create, join, and start responses wrap their room snapshot in `snapshot`. Create, join and start store command receipts.
+Request bodies are JSON. `POST /api/profile` accepts `{ "nickname": "Ana", "avatar": "fox" }`. The optional `avatar` string is an image key for the frontend. Room creation accepts `{ "commandId": "create-1", "configuration": { "playerCapacity": 4, "roundDurationSeconds": 90, "columns": [{ "id": "city", "name": "Grad" }] } }`. Both fields are optional. Join, start, continue, and leave accept `{ "commandId": "..." }`. Save answer accepts `{ "commandId": "...", "answer": "Atina" }`, and vote accepts `{ "commandId": "...", "columnId": "city", "accepted": true }`. Create, join, and start responses wrap their room snapshot in `snapshot`. Create, join, start and save answer store command receipts when a command ID is supplied.
 
 The sample entry snapshot includes only the selected player's answer text. The review snapshot exposes answers for the active category. The results fixture demonstrates a rejected answer worth 0, an accepted duplicate worth 5, and a unique answer worth 10.

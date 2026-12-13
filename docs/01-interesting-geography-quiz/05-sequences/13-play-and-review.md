@@ -1,6 +1,6 @@
 # 13. Entering answers and starting review
 
-When answer entry ends, the server opens categories for review in order. All players see the active category's answers at the same time and share the same 20-second server deadline.
+The API saves each private answer under a PostgreSQL round lock. The expiration worker opens the first review. The diagram also shows planned live updates and progression through later categories.
 
 ```mermaid
 sequenceDiagram
@@ -11,18 +11,17 @@ sequenceDiagram
     participant DB as PostgreSQL
     participant Hub as SignalR GameHub
     participant Worker as Round worker
-    participant Redis
 
     Player->>Browser: Enters answer
     Browser->>API: Save answer command
-    API->>Domain: Validates round state
-    Domain->>DB: Inserts or updates answer
+    API->>DB: Checks membership and locks the round
+    API->>Domain: Checks the deadline and edits one cell
+    API->>DB: Commits draft and optional receipt
     DB-->>API: Success
     API-->>Browser: Answer saved
 
     Worker->>DB: Finds expired rounds
-    Worker->>Redis: Acquires round lock
-    Worker->>DB: Locks answers
+    Worker->>DB: Locks the round
     Worker->>DB: Changes status to Review
     Worker->>Hub: Publishes review start
 
