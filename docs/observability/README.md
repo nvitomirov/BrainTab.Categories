@@ -17,7 +17,7 @@ Start with one question when a player reports a frozen round. Did the server fin
 
 ## Baseline at the time of design
 
-- The [API host](../../src/BrainTab.Categories.Api/Program.cs) supports database-backed operations and mock routes. `GET /api/health` returns a constant mock success. SignalR currently supports [room subscriptions](../../src/BrainTab.Categories.Api/GameHub.cs).
+- The [API host](../../src/BrainTab.Categories.Api/Program.cs) supports database-backed operations and mock routes. `GET /api/health` returns a constant mock success. SignalR currently supports [room subscriptions](../../src/BrainTab.Categories.Api/Realtime/GameHub.cs).
 - [Compose](../../compose.yaml) runs PostgreSQL, a migration job and the API. Its PostgreSQL probe checks database availability. There is no application readiness probe.
 - With PostgreSQL configured, the API registers the [round expiration worker](../../src/BrainTab.Categories.Infrastructure/Persistence/Rounds/RoundExpirationWorker.cs) and the [outbox worker](../../src/BrainTab.Categories.Infrastructure/Persistence/Outbox/OutboxWorker.cs). Both already log failures. The [dispatcher](../../src/BrainTab.Categories.Infrastructure/Persistence/Outbox/OutboxDispatcher.cs) handles timeouts and invalid messages internally, so the worker's exception log misses those outcomes.
 - The [React client](../../src/BrainTab.Categories.Web/src/App.tsx) has session and profile flows. Full live delivery measurements depend on future client integration.

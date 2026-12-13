@@ -1,4 +1,6 @@
-namespace BrainTab.Categories.Api;
+using BrainTab.Categories.Api.Contracts;
+
+namespace BrainTab.Categories.Api.Mocks;
 
 public static class MockResponses
 {

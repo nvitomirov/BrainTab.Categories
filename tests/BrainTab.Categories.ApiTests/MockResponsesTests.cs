@@ -1,5 +1,5 @@
 using System.Text.Json;
-using BrainTab.Categories.Api;
+using BrainTab.Categories.Api.Mocks;
 using NUnit.Framework;
 
 namespace BrainTab.Categories.ApiTests;

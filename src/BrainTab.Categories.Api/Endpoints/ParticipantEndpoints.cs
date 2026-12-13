@@ -1,13 +1,13 @@
+using BrainTab.Categories.Api.Authentication;
+using BrainTab.Categories.Api.Contracts;
 using BrainTab.Categories.Application.Participants;
 using BrainTab.Categories.Domain.Participants;
 using Microsoft.AspNetCore.Mvc;
 
-namespace BrainTab.Categories.Api;
+namespace BrainTab.Categories.Api.Endpoints;
 
 internal static class ParticipantEndpoints
 {
-    internal const string CookieName = "__Host-braintab-session";
-
     public static async Task<IResult> GetAsync(
         [FromServices] ParticipantSessionService? sessions, CancellationToken cancellationToken)
     {
@@ -51,7 +51,7 @@ internal static class ParticipantEndpoints
             return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
         }
 
-        var renewed = await sessions.RenewAsync(context.Request.Cookies[CookieName], cancellationToken);
+        var renewed = await sessions.RenewAsync(context.Request.Cookies[AnonymousSessionAuthenticationHandler.CookieName], cancellationToken);
         if (renewed is null)
         {
             return Results.Unauthorized();
@@ -65,7 +65,7 @@ internal static class ParticipantEndpoints
         => new { playerId = participant.Id, nickname = participant.Nickname, avatar = participant.AvatarKey, mock = false };
 
     private static void SetSessionCookie(HttpResponse response, SessionCookie cookie)
-        => response.Cookies.Append(CookieName, cookie.Token, new CookieOptions
+        => response.Cookies.Append(AnonymousSessionAuthenticationHandler.CookieName, cookie.Token, new CookieOptions
         {
             HttpOnly = true,
             Secure = true,

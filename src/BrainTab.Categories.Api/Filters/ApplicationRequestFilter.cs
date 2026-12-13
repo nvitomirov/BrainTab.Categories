@@ -1,6 +1,6 @@
 using BrainTab.Categories.Application.Exceptions;
 
-namespace BrainTab.Categories.Api;
+namespace BrainTab.Categories.Api.Filters;
 
 internal static class ApplicationRequestFilter
 {

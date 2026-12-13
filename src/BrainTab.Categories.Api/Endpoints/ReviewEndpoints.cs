@@ -1,7 +1,8 @@
+using BrainTab.Categories.Api.Contracts;
 using BrainTab.Categories.Application.Rounds.Reviews;
 using Microsoft.AspNetCore.Mvc;
 
-namespace BrainTab.Categories.Api;
+namespace BrainTab.Categories.Api.Endpoints;
 
 internal static class ReviewEndpoints
 {

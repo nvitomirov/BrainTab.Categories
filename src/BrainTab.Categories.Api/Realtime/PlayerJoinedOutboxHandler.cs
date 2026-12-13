@@ -3,7 +3,7 @@ using BrainTab.Categories.Domain.Rooms.Events;
 using BrainTab.Categories.Infrastructure.Persistence.Outbox;
 using Microsoft.AspNetCore.SignalR;
 
-namespace BrainTab.Categories.Api;
+namespace BrainTab.Categories.Api.Realtime;
 
 internal sealed class PlayerJoinedOutboxHandler(IHubContext<GameHub> hub) : IOutboxMessageHandler
 {

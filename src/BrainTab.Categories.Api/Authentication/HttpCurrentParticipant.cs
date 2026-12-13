@@ -1,7 +1,7 @@
 using System.Security.Claims;
 using BrainTab.Categories.Application.Abstractions;
 
-namespace BrainTab.Categories.Api;
+namespace BrainTab.Categories.Api.Authentication;
 
 internal sealed class HttpCurrentParticipant(IHttpContextAccessor httpContext) : ICurrentParticipant
 {
