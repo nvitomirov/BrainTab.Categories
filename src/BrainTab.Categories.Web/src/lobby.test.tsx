@@ -1,6 +1,9 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import App from './App';
+import { watchRoom } from './realtime/watchRoom';
+
+vi.mock('./realtime/watchRoom', () => ({ watchRoom: vi.fn() }));
 
 const profile = { playerId: 'participant', nickname: 'Ana', avatar: 'fox', mock: false };
 const host = { playerId: 'm1', nickname: 'Ana', avatar: 'fox', isHost: true, isActive: true };
@@ -86,4 +89,19 @@ it('does not render a mock room as real membership', async () => {
   visit('/room/ABC123', Response.json({ ...room, mock: true }));
   await screen.findByText(/neispravne podatke/i);
   expect(screen.queryByText('Čekaonica')).toBeNull();
+});
+
+it('refreshes on a newer event and never rolls membership back', async () => {
+  const newer = { ...room, stateVersion: 2, members: [host, guest] };
+  const request = visit('/room/ABC123', Response.json(room), Response.json(newer), Response.json(room));
+  await screen.findByText('Čekaonica');
+  const [code, id, refresh] = vi.mocked(watchRoom).mock.calls[0];
+  expect([code, id]).toEqual(['ABC123', 'r1']);
+  await act(async () => { refresh(2); });
+  await screen.findByText('Iva');
+  await act(async () => { refresh(2); });
+  expect(request).toHaveBeenCalledTimes(4);
+  await act(async () => { refresh(); });
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(5));
+  expect(screen.getByText('Iva')).toBeTruthy();
 });

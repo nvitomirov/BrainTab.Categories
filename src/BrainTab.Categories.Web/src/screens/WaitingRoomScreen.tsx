@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { HomeButton } from './HomeButton';
 import type { AvatarId } from '../shared/gameTypes';
 import { AvatarImage, MaterialIcon } from './BrandAndAvatars';
 
@@ -47,14 +48,7 @@ export const WaitingRoomScreen: React.FC<WaitingRoomScreenProps> = ({
     <div className="lined-paper min-h-screen w-full max-w-md md:max-w-4xl mx-auto rounded-lg border-2 border-outline-variant flex flex-col justify-between px-4 md:px-8 py-6 gap-6">
       <header className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={onLeave}
-            aria-label="Nazad na početnu stranicu"
-            className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-pastel-lemon border border-outline-variant text-on-pastel-lemon hover:opacity-90 shrink-0 cursor-pointer"
-          >
-            <MaterialIcon name="arrow_back" className="text-title-lg" />
-          </button>
+          <HomeButton onBack={onLeave} />
           <div className="flex flex-col">
             <h1 className="font-headline text-headline-lg-mobile md:text-headline-lg text-on-surface">
               Čekaonica

@@ -30,7 +30,7 @@ bundle and forwards `/api` and `/hubs/game` to the `api` Compose service. The
 API remains available directly at `http://localhost:5188` for Swagger and
 diagnostics. Stop the stack with `docker compose down`.
 
-Vite binds to `127.0.0.1` and proxies `/api` to `http://localhost:5188` by default.
+Vite binds to `127.0.0.1` and proxies `/api` and `/hubs/game` to `http://localhost:5188` by default.
 Start the API and PostgreSQL using the repository's Docker Compose instructions.
 The API requires a configured database for profile operations.
 
@@ -57,6 +57,10 @@ only the trimmed nickname and avatar to POST `/api/profile`. The returned profil
 is authoritative. Existing profiles are displayed read-only because this API
 currently supports creation and retrieval. Identity and session tokens are never
 written to browser storage by this client.
+
+The lobby subscribes to SignalR after membership is confirmed. A PlayerJoined
+event triggers a personalized HTTP read. Reconnecting repeats the subscription
+and read to cover missed events. An older state version cannot replace a newer one.
 
 ## Design previews
 

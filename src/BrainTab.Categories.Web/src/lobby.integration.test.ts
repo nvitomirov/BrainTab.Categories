@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { HubConnectionBuilder } from '@microsoft/signalr';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createProfile, getProfile, renewSession } from './api/profile';
 import { createRoom, getRoom, joinRoom } from './api/rooms';
@@ -49,3 +50,31 @@ it.skipIf(!origin)('persists two independent memberships across fresh reads', as
   expect(restored.members).toEqual(joined.members);
   expect(restored.configuration.columns.map(c => c.name)).toEqual(['Grad', 'Reka']);
 }, 20000);
+
+it.skipIf(!origin)('delivers a committed join to the subscribed host', async () => {
+  const host = participant();
+  const guest = participant();
+  host.use();
+  await createProfile({ nickname: 'Ana', avatar: 'fox' });
+  const room = await createRoom(4, 90, ['Grad']);
+  const hub = new HubConnectionBuilder()
+    .withUrl(origin + '/hubs/game', { headers: { Cookie: host.cookie } })
+    .build();
+  const joined = vi.fn();
+  hub.on('PlayerJoined', joined);
+  try {
+    await hub.start();
+    await hub.invoke('Subscribe', room.roomCode);
+    guest.use();
+    await createProfile({ nickname: 'Iva', avatar: 'frog' });
+    const result = await joinRoom(room.roomCode);
+    await vi.waitFor(() => expect(joined).toHaveBeenCalledWith(expect.objectContaining({
+      roomId: room.roomId, memberId: result.currentPlayerId, roomVersion: result.stateVersion,
+    })), { timeout: 10000 });
+    host.use();
+    expect((await getRoom(room.roomCode, AbortSignal.timeout(5000))).members).toEqual(result.members);
+    await hub.invoke('Unsubscribe', room.roomCode);
+  } finally {
+    await hub.stop();
+  }
+}, 30000);

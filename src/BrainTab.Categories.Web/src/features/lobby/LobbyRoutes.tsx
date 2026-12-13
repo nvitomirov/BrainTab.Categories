@@ -6,6 +6,7 @@ import { createRoom, getRoom, joinRoom, roomError, type Room } from '../../api/r
 import { CreateRoomScreen } from '../../screens/CreateRoomScreen';
 import { JoinRoomScreen } from '../../screens/JoinRoomScreen';
 import { WaitingRoomScreen } from '../../screens/WaitingRoomScreen';
+import { useLiveRoom } from '../../realtime/useLiveRoom';
 import { AVATAR_OPTIONS } from '../../constants/assets';
 
 type SessionProps = { expire: () => void };
@@ -60,10 +61,16 @@ function Lobby({ expire }: SessionProps) {
     queryKey: ['room', code],
     queryFn: ({ signal }) => getRoom(code, signal),
     staleTime: 1000,
+    structuralSharing: (previous, incoming) => {
+      const old = previous as Room | undefined;
+      const next = incoming as Room;
+      return old && old.roomId === next.roomId && old.stateVersion > next.stateVersion ? old : next;
+    },
     retry: false,
   });
   useExpiry(query.error, expire);
   const room = query.data;
+  const status = useLiveRoom(room);
   const home = () => navigate('/');
   if (query.isPending) return <p role="status">Učitavanje sobe…</p>;
   if (!room || query.isError || room.phase !== 'lobby') {
@@ -73,13 +80,18 @@ function Lobby({ expire }: SessionProps) {
       <button onClick={home}>Nazad na početnu stranicu</button>
     </main>;
   }
-  return <WaitingRoomScreen playerId={room.currentPlayerId} onLeave={home} room={{
-    code: room.roomCode, invitationPath: room.invitationPath, hostId: room.hostPlayerId,
-    maxSeats: room.configuration.playerCapacity, roundDurationSec: room.configuration.roundDurationSeconds,
-    categories: room.configuration.columns.map(column => column.name),
-    players: room.members.map(member => ({
-      id: member.playerId, nickname: member.nickname, connected: member.isActive,
-      avatar: AVATAR_OPTIONS.find(a => a.id === member.avatar)?.id ?? 'koala',
-    })),
-  }} />;
+  return <>
+    {status === 'offline' && <p role="status" className="text-center">
+      Veza je prekinuta. Pokušavamo ponovo…
+    </p>}
+    <WaitingRoomScreen playerId={room.currentPlayerId} onLeave={home} room={{
+      code: room.roomCode, invitationPath: room.invitationPath, hostId: room.hostPlayerId,
+      maxSeats: room.configuration.playerCapacity, roundDurationSec: room.configuration.roundDurationSeconds,
+      categories: room.configuration.columns.map(column => column.name),
+      players: room.members.map(member => ({
+        id: member.playerId, nickname: member.nickname, connected: member.isActive,
+        avatar: AVATAR_OPTIONS.find(a => a.id === member.avatar)?.id ?? 'koala',
+      })),
+    }} />
+  </>;
 }
