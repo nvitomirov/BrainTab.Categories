@@ -35,7 +35,7 @@ it('restores a profile and opens the join form without creating another identity
   render(<App />);
   await screen.findByDisplayValue('Iva');
   fireEvent.click(screen.getByRole('button', { name: 'Pridruži se sobi' }));
-  await waitFor(() => expect(screen.getByPlaceholderText('npr. BEO74')).toBeTruthy());
+  await waitFor(() => expect(screen.getByPlaceholderText('npr. BEO742')).toBeTruthy());
   expect(createProfile).not.toHaveBeenCalled();
 });
 

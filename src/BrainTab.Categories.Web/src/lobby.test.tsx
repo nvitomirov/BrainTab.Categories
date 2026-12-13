@@ -1,0 +1,89 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import App from './App';
+
+const profile = { playerId: 'participant', nickname: 'Ana', avatar: 'fox', mock: false };
+const host = { playerId: 'm1', nickname: 'Ana', avatar: 'fox', isHost: true, isActive: true };
+const guest = { playerId: 'm2', nickname: 'Iva', avatar: null, isHost: false, isActive: true };
+const room = {
+  roomId: 'r1', roomCode: 'ABC123', invitationPath: '/join/ABC123', stateVersion: 1, phase: 'lobby',
+  currentPlayerId: 'm1', hostPlayerId: 'm1', members: [host], mock: false, round: null,
+  configuration: { playerCapacity: 4, roundDurationSeconds: 90, reviewDurationSeconds: 20,
+    columns: [{ id: 'city', name: 'Grad' }] },
+};
+
+function visit(path: string, ...responses: Response[]) {
+  window.history.replaceState(null, '', path);
+  const request = vi.fn().mockResolvedValueOnce(Response.json(profile))
+    .mockResolvedValueOnce(Response.json({ participant: profile, expiresAt: new Date(Date.now() + 86400000), mock: false }));
+  for (const response of responses) request.mockResolvedValueOnce(response);
+  vi.stubGlobal('fetch', request);
+  render(<App />);
+  return request;
+}
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  window.history.replaceState(null, '', '/');
+});
+
+it('creates a room with ordered categories and uses the membership ID for host controls', async () => {
+  const request = visit('/create', Response.json({ snapshot: room, mock: false }));
+  fireEvent.click(await screen.findByText('Napravi sobu'));
+  await screen.findByText('Domaćin sobe');
+  expect(window.location.pathname).toBe('/room/ABC123');
+  const [path, options] = request.mock.calls[2];
+  expect(path).toBe('/api/rooms');
+  expect(options.credentials).toBe('include');
+  const body = JSON.parse(options.body);
+  expect(body.commandId).toBeTruthy();
+  expect(body.configuration.columns.slice(0, 2)).toEqual([{ id: 'city', name: 'Grad' }, { id: 'country', name: 'Država' }]);
+  expect(body.configuration).toMatchObject({ playerCapacity: 4, roundDurationSeconds: 90 });
+  expect(screen.getByRole('button', { name: 'Pokreni rundu' }).hasAttribute('disabled')).toBe(true);
+});
+
+it('joins with a normalized invitation code and shows the personalized lobby', async () => {
+  const snapshot = { ...room, currentPlayerId: 'm2', members: [host, guest] };
+  const request = visit('/join/abc123', Response.json({ snapshot, mock: false }));
+  fireEvent.click(await screen.findByText('Uđi u sobu'));
+  await screen.findByText('Igrač u sobi');
+  expect(screen.getByText('Ti').parentElement?.textContent).toContain('Iva');
+  expect(request.mock.calls[2][0]).toBe('/api/rooms/ABC123/join');
+  expect(screen.queryByText('Pokreni rundu')).toBeNull();
+});
+
+it('reloads membership using only GET and copies an absolute invitation link', async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal('navigator', { clipboard: { writeText } });
+  const request = visit('/room/ABC123', Response.json(room));
+  fireEvent.click(await screen.findByText('Kopiraj link'));
+  await waitFor(() => expect(writeText).toHaveBeenCalledWith(window.location.origin + '/join/ABC123'));
+  expect(request.mock.calls[2][0]).toBe('/api/rooms/ABC123');
+  expect(request.mock.calls[2][1].method ?? 'GET').toBe('GET');
+});
+
+it('rejects malformed codes locally and shows a full room error', async () => {
+  const request = visit('/join', Response.json({ error: 'The room is full.' }, { status: 409 }));
+  const input = await screen.findByPlaceholderText('npr. BEO742');
+  fireEvent.change(input, { target: { value: 'a/b' } });
+  fireEvent.click(screen.getByText('Uđi u sobu'));
+  await screen.findByText(/šest/i);
+  expect(request).toHaveBeenCalledTimes(2);
+  fireEvent.change(input, { target: { value: 'ABC123' } });
+  fireEvent.click(screen.getByText('Uđi u sobu'));
+  await screen.findByText(/soba je puna/i);
+});
+
+it('blocks access on expiry while keeping the intended room route', async () => {
+  visit('/room/ABC123', new Response(null, { status: 401 }));
+  await screen.findByText(/sesija je istekla/i);
+  expect(window.location.pathname).toBe('/room/ABC123');
+  expect(screen.queryByText('Čekaonica')).toBeNull();
+});
+
+it('does not render a mock room as real membership', async () => {
+  visit('/room/ABC123', Response.json({ ...room, mock: true }));
+  await screen.findByText(/neispravne podatke/i);
+  expect(screen.queryByText('Čekaonica')).toBeNull();
+});

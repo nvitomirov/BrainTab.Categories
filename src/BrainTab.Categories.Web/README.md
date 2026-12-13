@@ -2,8 +2,10 @@
 
 React and TypeScript client using the imported screen layouts from the supplied
 `braintab.categories-fe-project.zip`. Profile creation and restoration use the
-ASP.NET Core anonymous session. Room forms are available for presentation, with
-a visible message when an action reaches the next integration phase.
+ASP.NET Core anonymous session. Players can create a room, join via a six-character
+code or invitation, and reload their personalized lobby at `/room/:code`.
+Returning home preserves membership. Start and leave commands are disabled until
+the backend persists those operations.
 
 ## Development
 
@@ -46,7 +48,10 @@ $env:BRAINTAB_API_URL = 'https://localhost:6301'
 npm run dev
 ```
 
-The initial GET `/api/profile` restores the server identity. HTTP 401 opens the
+The initial GET `/api/profile` restores the server identity. The client renews
+an existing session via POST `/api/session/renew` and schedules further renewals
+in the background. A protected request returning 401 reopens identification
+without changing the current URL. HTTP 401 opens the
 new-profile form. Other failures display a retry action. Creating a profile sends
 only the trimmed nickname and avatar to POST `/api/profile`. The returned profile
 is authoritative. Existing profiles are displayed read-only because this API
@@ -79,5 +84,10 @@ npm run build
 
 Vitest covers cookie-based API requests, absent sessions, failures, restoration,
 profile submission and all seven screen fixtures. The production build includes
-strict TypeScript checking. Backend session integration tests reside in
+strict TypeScript checking. To check two independent sessions against a disposable local stack, set
+`BRAINTAB_LOBBY_TEST_URL` to the local API or web origin and run
+`npm test -- src/lobby.integration.test.ts`. This creates test profiles and rooms.
+Without this variable the integration suite is skipped.
+
+Backend session integration tests reside in
 `tests/BrainTab.Categories.IntegrationTests/Sessions` and require Docker.

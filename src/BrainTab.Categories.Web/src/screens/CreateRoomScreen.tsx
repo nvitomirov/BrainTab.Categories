@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { MaterialIcon } from './BrandAndAvatars';
-
-const DEFAULT_CATS = ['Grad', 'Država', 'Planina', 'Životinja', 'Biljka', 'Predmet', 'Ime'];
+import { defaultCategories as DEFAULT_CATS } from '../api/rooms';
 
 interface CreateRoomScreenProps {
   onBack: () => void;

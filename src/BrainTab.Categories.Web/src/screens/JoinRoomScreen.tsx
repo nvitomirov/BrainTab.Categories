@@ -65,7 +65,7 @@ export const JoinRoomScreen: React.FC<JoinRoomScreenProps> = ({
               />
               <input
                 type="text"
-                maxLength={8}
+                maxLength={6}
                 value={code}
                 onChange={(e) => {
                   setCode(e.target.value);
@@ -78,13 +78,13 @@ export const JoinRoomScreen: React.FC<JoinRoomScreenProps> = ({
                     submitCode(code);
                   }
                 }}
-                placeholder="npr. BEO74"
+                placeholder="npr. BEO742"
                 aria-invalid={errorMessage ? 'true' : undefined}
                 className="w-full rounded-md bg-surface-container-lowest border border-outline-variant pl-11 pr-4 py-3.5 font-mono text-mono-lg uppercase text-on-surface placeholder:normal-case placeholder:font-body placeholder:text-on-surface-variant focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
               />
             </div>
             <span className="font-body text-body-md text-on-surface-variant">
-              Kod prihvata i velika i mala slova (npr. beo74 ili BEO74).
+              Kod prihvata i velika i mala slova (npr. beo742 ili BEO742).
             </span>
           </label>
 

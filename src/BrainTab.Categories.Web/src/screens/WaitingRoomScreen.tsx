@@ -1,12 +1,20 @@
 import React, { useState } from 'react';
-import type { RoomStateView } from '../shared/gameTypes';
+import type { AvatarId } from '../shared/gameTypes';
 import { AvatarImage, MaterialIcon } from './BrandAndAvatars';
 
 interface WaitingRoomScreenProps {
-  room: RoomStateView;
+  room: {
+    code: string;
+    invitationPath?: string;
+    maxSeats: number;
+    roundDurationSec: number;
+    categories: string[];
+    hostId: string;
+    players: { id: string; nickname: string; avatar: AvatarId; connected: boolean }[];
+  };
   playerId: string;
   onLeave: () => void;
-  onStartRound: () => void;
+  onStartRound?: () => void;
 }
 
 export const WaitingRoomScreen: React.FC<WaitingRoomScreenProps> = ({
@@ -19,14 +27,15 @@ export const WaitingRoomScreen: React.FC<WaitingRoomScreenProps> = ({
   const isHost = room.hostId === playerId;
   const emptySlots = Math.max(0, room.maxSeats - room.players.length);
 
-  const inviteUrl = `${window.location.origin}/join/${room.code}`;
-  const displayInviteHost = `${window.location.host}/join/${room.code}`;
+  const path = room.invitationPath ?? '/join/' + room.code;
+  const inviteUrl = window.location.origin + path;
+  const displayInviteHost = window.location.host + path;
 
   const copyText = async (text: string, message: string) => {
     try {
       await navigator.clipboard.writeText(text);
     } catch {
-      // Fallback ignored if clipboard permissions restricted
+      message = 'Kopiranje nije uspelo. Kopiraj ručno: ' + text;
     }
     setCopyFeedback(message);
     setTimeout(() => {
@@ -41,7 +50,7 @@ export const WaitingRoomScreen: React.FC<WaitingRoomScreenProps> = ({
           <button
             type="button"
             onClick={onLeave}
-            aria-label="Napusti sobu"
+            aria-label="Nazad na početnu stranicu"
             className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-pastel-lemon border border-outline-variant text-on-pastel-lemon hover:opacity-90 shrink-0 cursor-pointer"
           >
             <MaterialIcon name="arrow_back" className="text-title-lg" />
@@ -128,7 +137,7 @@ export const WaitingRoomScreen: React.FC<WaitingRoomScreenProps> = ({
             >
               {room.players.length >= 2
                 ? 'Najmanje 2 igrača spremno'
-                : 'Pošalji kod prijateljima ili pokreni probu'}
+                : 'Pošalji kod prijateljima'}
             </span>
           </header>
 
@@ -196,8 +205,10 @@ export const WaitingRoomScreen: React.FC<WaitingRoomScreenProps> = ({
         {isHost ? (
           <button
             type="button"
+            disabled={!onStartRound}
+            title={onStartRound ? undefined : 'Pokretanje runde još nije dostupno.'}
             onClick={onStartRound}
-            className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-pastel-sky text-on-pastel-sky border border-outline-variant px-6 py-3.5 font-label text-label-lg transition-opacity duration-100 ease-out hover:opacity-90 cursor-pointer"
+            className="disabled:opacity-50 disabled:cursor-not-allowed w-full inline-flex items-center justify-center gap-2 rounded-full bg-pastel-sky text-on-pastel-sky border border-outline-variant px-6 py-3.5 font-label text-label-lg transition-opacity duration-100 ease-out hover:opacity-90 cursor-pointer"
           >
             <MaterialIcon name="play_arrow" className="text-title-lg" />
             <span>Pokreni rundu</span>
