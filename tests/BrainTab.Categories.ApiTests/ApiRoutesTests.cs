@@ -10,6 +10,8 @@ public sealed class ApiRoutesTests
 {
     [TestCase("POST", "/api/rooms")]
     [TestCase("POST", "/api/rooms/GEOG42/join")]
+    [TestCase("POST", "/api/rooms/GEOG42/start")]
+    [TestCase("PUT", "/api/rooms/GEOG42/rounds/11111111-1111-1111-1111-111111111111/answers/city")]
     [TestCase("GET", "/api/rooms/GEOG42")]
     public async Task RoomRoutesRequirePostgreSql(string method, string path)
     {
@@ -85,8 +87,6 @@ public sealed class ApiRoutesTests
         {
             (HttpMethod.Get, "/api/health", null),
             (HttpMethod.Get, "/api/rooms/GEOG42/resync?phase=entry", null),
-            (HttpMethod.Post, "/api/rooms/GEOG42/start", new { commandId = "start-1" }),
-            (HttpMethod.Put, "/api/rooms/GEOG42/rounds/round-001/answers/city", new { commandId = "save-1", answer = "Atina" }),
             (HttpMethod.Get, "/api/rooms/GEOG42/rounds/round-001/results", null),
             (HttpMethod.Post, "/api/rooms/GEOG42/rounds/round-001/continue", new { commandId = "continue-1" }),
             (HttpMethod.Post, "/api/rooms/GEOG42/leave", new { commandId = "leave-1" })

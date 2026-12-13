@@ -1,10 +1,12 @@
-# Architecture decision 001 — OpenTelemetry and Grafana
+# Architecture decision 001 — Serilog, OpenTelemetry and Grafana
 
 **Status — Proposed.** The game runs as a single ASP.NET Core host with background work and PostgreSQL. We need local diagnostics, a way to follow asynchronous operations and a deployment path that allows changing telemetry providers.
 
 ## Decision
 
-Use structured `ILogger` events, `ActivitySource` traces and `System.Diagnostics.Metrics.Meter` instruments. Configure OpenTelemetry once at the composition root. Keep JSON console logs for local diagnosis. Send telemetry over OTLP to a Collector when configured. Avoid shipping the same logs again from container stdout.
+Use `ILogger<T>` throughout application and infrastructure code. Configure Serilog in the API host as the single logging provider for structured console output, startup diagnostics, request completion events and optional sinks. This gives the host one place to enforce the [logging policy](logging-guidelines.md). The cost is maintaining sink dependencies and testing each output for privacy and delivery failures.
+
+Use OpenTelemetry with `ActivitySource` and `System.Diagnostics.Metrics.Meter` for traces and metrics. When central logging is enabled, the Serilog OTLP sink owns log export. Disable duplicate OpenTelemetry log providers and stdout forwarding to the same backend. Seq is a local development option. See the [eight-step rollout](serilog-implementation-plan.md).
 
 ```mermaid
 flowchart LR
@@ -12,8 +14,13 @@ flowchart LR
     Web -.->|Approved client events| Host
     Host --> DB[(PostgreSQL)]
     Workers[Hosted workers] --> DB
-    Host -->|OTLP| C[OpenTelemetry Collector]
-    Workers -->|OTLP| C
+    Host -->|ILogger| S[Serilog]
+    Workers -->|ILogger| S
+    S --> J[JSON stdout]
+    S -.->|Local development| Q[Seq]
+    S -->|OTLP logs| C[OpenTelemetry Collector]
+    Host -->|Traces and metrics| C
+    Workers -->|Traces and metrics| C
     C -->|Logs| L[Loki]
     C -->|Traces| T[Tempo]
     P[Prometheus] -->|Scrape metrics| C
@@ -37,7 +44,7 @@ Grafana queries each backend. Provision data sources with stable identifiers, da
 | `src/BrainTab.Categories.Web/src/observability/` | Error boundary, request failures, reconnects and delivery timing |
 | `observability/` | Collector, Prometheus, Loki, Tempo, PostgreSQL exporter and Grafana configuration |
 
-Keep Domain independent of telemetry libraries. Instrument business outcomes at the application boundary after persistence succeeds. Use the existing logging abstraction and defer an additional logging framework or shared project until a concrete requirement appears.
+Keep Domain independent of telemetry libraries. Emit business outcomes only after persistence succeeds. Keep Serilog packages in the API project and defer a shared telemetry project until multiple hosts need the same setup.
 
 ## Deployment and failure isolation
 

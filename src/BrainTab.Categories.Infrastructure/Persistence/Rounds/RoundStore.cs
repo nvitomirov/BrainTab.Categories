@@ -27,14 +27,7 @@ public sealed class RoundStore(DbContextOptions<CategoriesDbContext> options) : 
         await using var transaction = await database.Database.BeginTransactionAsync(
             System.Data.IsolationLevel.ReadCommitted, cancellationToken);
 
-        // Load the aggregate after taking the lock so waiting writers read the latest submissions.
-        var lockedRounds = await database.Database.SqlQuery<Guid>($"""
-            SELECT id
-            FROM rounds
-            WHERE id = {roundId}
-            FOR UPDATE
-            """).ToListAsync(cancellationToken);
-        if (lockedRounds.Count == 0)
+        if (!await LockAsync(database, roundId, cancellationToken))
         {
             throw new KeyNotFoundException($"Round {roundId} does not exist.");
         }
@@ -42,6 +35,19 @@ public sealed class RoundStore(DbContextOptions<CategoriesDbContext> options) : 
         var review = await ApplyLockedUpdateAsync(database, roundId, update, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return review;
+    }
+
+    internal static async Task<bool> LockAsync(CategoriesDbContext database, Guid roundId,
+        CancellationToken cancellationToken)
+    {
+        // Load the aggregate after taking the lock so waiting writers read the latest submissions.
+        var lockedRounds = await database.Database.SqlQuery<Guid>($"""
+            SELECT id
+            FROM rounds
+            WHERE id = {roundId}
+            FOR UPDATE
+            """).ToListAsync(cancellationToken);
+        return lockedRounds.Count != 0;
     }
 
     internal static async Task<RoundReviewStarted?> ApplyLockedUpdateAsync(

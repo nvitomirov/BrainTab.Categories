@@ -26,7 +26,7 @@ internal sealed class GameStartedOutboxHandler(IGameStartedPublisher publisher) 
             throw new InvalidOutboxMessageException("GameStarted payload requires both RoomId and RoundId.");
         }
 
-        var notification = new GameStartedNotification(eventId, started.RoomId, started.RoundId);
+        var notification = new GameStartedNotification(eventId, started.RoomId, started.RoundId, started.RoomVersion);
 
         return publisher.PublishAsync(notification, cancellationToken);
     }

@@ -9,7 +9,6 @@ using BrainTab.Categories.Application.Rounds.Commands.SaveRoundDraft;
 using BrainTab.Categories.Domain.Rooms;
 using BrainTab.Categories.Infrastructure.Persistence;
 using BrainTab.Categories.Infrastructure.Persistence.Games;
-using BrainTab.Categories.Infrastructure.Persistence.Rooms;
 using BrainTab.Categories.Infrastructure.Persistence.Rounds;
 using FluentAssertions;
 using Microsoft.AspNetCore.Hosting;
@@ -44,7 +43,7 @@ public sealed partial class AnonymousSessionTests
         await using var database = new CategoriesDbContext(_options);
         await database.GetService<IMigrator>().MigrateAsync("20261211082935_AddRoundVotes");
         var existingRoom = Room.Create(Guid.NewGuid(), "EXISTING");
-        await new RoomStore(database).AddRoomAsync(existingRoom);
+        await RoomStoreFactory.Create(database).AddRoomAsync(existingRoom);
         _existingRoomId = existingRoom.Id;
         await database.Database.MigrateAsync();
     }
@@ -80,7 +79,7 @@ public sealed partial class AnonymousSessionTests
         profile.GetProperty("avatar").GetString().Should().Be("fox");
 
         await using var database = new CategoriesDbContext(_options);
-        (await new RoomStore(database).LoadRoomAsync(_existingRoomId)).Should().NotBeNull();
+        (await RoomStoreFactory.Create(database).LoadRoomAsync(_existingRoomId)).Should().NotBeNull();
         var sessions = await ReadSessionsAsync(database, participantId);
         var saved = sessions.Should().ContainSingle().Which;
         var token = cookie.Value.Value!;
@@ -190,7 +189,7 @@ public sealed partial class AnonymousSessionTests
         var room = Room.Create(hostId, "SESSION", RoomConfiguration.Create(columns: [new("city", "City")]));
         room.Join(guestId);
         await using var database = new CategoriesDbContext(_options);
-        await new RoomStore(database).AddRoomAsync(room);
+        await RoomStoreFactory.Create(database).AddRoomAsync(room);
         var game = await new StartGameHandler().HandleAsync(new GameStore(database), room.Id, room.HostMemberId, StartedAt);
         var round = game.FirstRound;
         var rounds = new RoundStore(_options);
