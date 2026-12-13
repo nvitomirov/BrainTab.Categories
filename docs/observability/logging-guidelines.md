@@ -1,5 +1,7 @@
 # Structured logging guidelines
 
+The [Serilog implementation plan](serilog-implementation-plan.md) defines provider configuration, delivery stages and acceptance tests. These conventions apply to every destination, including bootstrap output.
+
 Use stable event names and structured message templates. Record one completion event per operation at the boundary that knows its outcome. Log an exception once at the handling boundary. Distinguish expected rejection, cancellation, transient failure and final failure.
 
 | Severity | Use |
@@ -9,11 +11,13 @@ Use stable event names and structured message templates. Record one completion e
 | Information | Meaningful committed transitions and lifecycle changes |
 | Warning | Recoverable failure, scheduled retry or abnormal delay |
 | Error | Failed operation requiring investigation |
-| Critical | System-wide loss of service or integrity |
+| Critical (Serilog Fatal) | Startup failure or system-wide loss of service or integrity |
 
 Use Information as the initial application threshold outside development. Filter noisy framework categories. Aggregate frequent successful requests, idle polls and connection churn into metrics. Rate-limit repeated identical errors while preserving counts.
 
 ## Example event
+
+This is a logical event after normalization. Compact JSON, Seq and OTLP may encode built-in fields differently. Keep custom field names in lower camel case. Use a stable `eventName` separate from the numeric logging event ID. Reserve `outboxMessageId` for the durable message identifier.
 
 ```json
 {
@@ -46,8 +50,10 @@ Use UTC timestamps and stable units. Map service, environment and version to the
 | Answers | `AnswersSubmitted`, `AnswerSubmissionRejected` |
 | Review | `ReviewStarted`, `VotingCompleted`, `ReviewCompleted` |
 | Scoring | `ScoresCalculated`, `ResultsFinalized` |
-| SignalR | `ConnectionOpened`, `ConnectionClosed`, `SubscriptionFailed` |
-| Outbox | `MessageDispatched`, `DispatchFailed`, `RetryScheduled` |
+| SignalR | `ConnectionOpened`, `ConnectionClosed`, `SubscriptionFailed`, `BroadcastCompleted`, `BroadcastFailed` |
+| Outbox | `OutboxMessageDispatched`, `OutboxDispatchFailed`, `OutboxRetryScheduled`, `OutboxMessageInvalidated` |
+| Workers | `WorkerStarted`, `WorkerStopped`, `RoundExpirationFailed` |
+| Host | `HostStarted`, `HostStopped`, `StartupFailed`, `MigrationCompleted`, `MigrationFailed`, `HttpRequestCompleted` |
 
 Add each event with its real implementation. Mark simulated interactions explicitly and exclude them from production totals. Never count an attempted transaction as a successful transition.
 
