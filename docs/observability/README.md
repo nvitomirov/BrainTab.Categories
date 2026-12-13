@@ -8,6 +8,7 @@ Start with one question when a player reports a frozen round. Did the server fin
 |---|---|
 | [Architecture decision](architecture.md) | Choose signal storage, configure the host and define health checks |
 | [Logging guidelines](logging-guidelines.md) | Select events, fields, severity and privacy controls |
+| [Serilog implementation plan](serilog-implementation-plan.md) | Deliver structured logging in eight tested steps, from startup to Seq and OTLP |
 | [Tracing](tracing.md) | Follow a command through PostgreSQL, the outbox and SignalR |
 | [Metrics catalog](metrics-catalog.md) | Define instruments, dimensions and dashboard queries |
 | [Service level objectives](service-level-objectives.md) | Evaluate pilot results and configure actionable alerts |
@@ -18,7 +19,7 @@ Start with one question when a player reports a frozen round. Did the server fin
 
 - The [API host](../../src/BrainTab.Categories.Api/Program.cs) supports database-backed operations and mock routes. `GET /api/health` returns a constant mock success. SignalR currently supports [room subscriptions](../../src/BrainTab.Categories.Api/GameHub.cs).
 - [Compose](../../compose.yaml) runs PostgreSQL, a migration job and the API. Its PostgreSQL probe checks database availability. There is no application readiness probe.
-- With PostgreSQL configured, the API registers the [round expiration worker](../../src/BrainTab.Categories.Infrastructure/Persistence/Rounds/RoundExpirationWorker.cs). The [outbox worker](../../src/BrainTab.Categories.Infrastructure/Persistence/Outbox/OutboxWorker.cs) has a separate registration that the host does not call. Both workers already log failures.
+- With PostgreSQL configured, the API registers the [round expiration worker](../../src/BrainTab.Categories.Infrastructure/Persistence/Rounds/RoundExpirationWorker.cs) and the [outbox worker](../../src/BrainTab.Categories.Infrastructure/Persistence/Outbox/OutboxWorker.cs). Both already log failures. The [dispatcher](../../src/BrainTab.Categories.Infrastructure/Persistence/Outbox/OutboxDispatcher.cs) handles timeouts and invalid messages internally, so the worker's exception log misses those outcomes.
 - The [React client](../../src/BrainTab.Categories.Web/src/App.tsx) has session and profile flows. Full live delivery measurements depend on future client integration.
 - Central export, correlated application traces, game metrics, provisioned dashboards and alert routing are planned.
 
