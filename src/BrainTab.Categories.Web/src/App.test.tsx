@@ -3,8 +3,14 @@ import { afterEach, expect, it, vi } from 'vitest';
 import App from './App';
 import { getProfile, createProfile } from './api/profile';
 
-vi.mock('./api/profile', () => ({ getProfile: vi.fn(), createProfile: vi.fn() }));
-afterEach(cleanup);
+vi.mock('./api/profile', () => ({ getProfile: vi.fn(), createProfile: vi.fn(), renewSession: vi.fn(async () => ({
+  participant: { playerId: 'server-id', nickname: 'Iva', avatar: null, mock: false },
+  expiresAt: new Date(Date.now() + 86400000).toISOString(),
+})) }));
+afterEach(() => {
+  cleanup();
+  window.history.replaceState(null, '', '/');
+});
 
 it('loads the supplied hedgehog on the home screen under a distinct URL from the old globe', async () => {
   vi.mocked(getProfile).mockResolvedValue(null);
