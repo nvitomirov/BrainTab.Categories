@@ -14,6 +14,20 @@ npm ci
 npm run dev
 ```
 
+## Docker Compose
+
+From the repository root, copy `.env.example` to `.env`, set
+`POSTGRES_PASSWORD`, and start the complete local stack.
+
+```powershell
+docker compose up --build
+```
+
+Open `http://localhost:8080` for the React client. Nginx serves the production
+bundle and forwards `/api` and `/hubs/game` to the `api` Compose service. The
+API remains available directly at `http://localhost:5188` for Swagger and
+diagnostics. Stop the stack with `docker compose down`.
+
 Vite binds to `127.0.0.1` and proxies `/api` to `http://localhost:5188` by default.
 Start the API and PostgreSQL using the repository's Docker Compose instructions.
 The API requires a configured database for profile operations.
