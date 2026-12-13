@@ -4,7 +4,9 @@ public enum ApplicationRequestFailure
 {
     Unauthorized,
     NotFound,
-    Conflict
+    Conflict,
+    Invalid,
+    Forbidden
 }
 
 public sealed class ApplicationRequestException(ApplicationRequestFailure failure, string message)

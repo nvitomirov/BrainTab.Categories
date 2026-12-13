@@ -1,0 +1,269 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using BrainTab.Categories.Application.Games.Commands.StartGame;
+using BrainTab.Categories.Infrastructure.Persistence;
+using BrainTab.Categories.Infrastructure.Persistence.Games;
+using BrainTab.Categories.Infrastructure.Persistence.Rooms;
+using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using NUnit.Framework;
+
+namespace BrainTab.Categories.IntegrationTests.Sessions;
+
+public sealed partial class AnonymousSessionTests
+{
+    [Test]
+    public async Task Room_MembersSeeTheSameLobbyAcrossApiRestarts()
+    {
+        var clock = new TestClock(StartedAt);
+        using var app = CreateApp(clock);
+        using var profileClient = CreateClient(app);
+        var (_, hostToken) = await CreateProfileAsync(profileClient, "Ana");
+        var (_, guestToken) = await CreateProfileAsync(profileClient, "Marko");
+        using var host = CreateClient(app, hostToken);
+        using var guest = CreateClient(app, guestToken);
+        var created = await CreateRoomAsync(host, new
+        {
+            configuration = new { playerCapacity = 2, roundDurationSeconds = 45,
+                columns = new[] { new { id = "river", name = "Reka" }, new { id = "city", name = "Grad" } } }
+        });
+        var code = created.GetProperty("roomCode").GetString()!;
+        code.Should().MatchRegex("^[A-Z0-9]{6}$");
+        created.GetProperty("invitationPath").GetString().Should().Be($"/join/{code}");
+        created.GetProperty("members").GetArrayLength().Should().Be(1);
+        created.GetProperty("stateVersion").GetInt32().Should().Be(1);
+        var joined = await JoinRoomAsync(guest, code.ToLowerInvariant(), "join");
+        using var restarted = CreateApp(clock);
+        using var returningHost = CreateClient(restarted, hostToken);
+        var room = await returningHost.GetFromJsonAsync<JsonElement>($"/api/rooms/{code.ToLowerInvariant()}?phase=results");
+        room.GetProperty("mock").GetBoolean().Should().BeFalse();
+        room.GetProperty("phase").GetString().Should().Be("lobby");
+        room.GetProperty("stateVersion").GetInt32().Should().Be(2);
+        var settings = room.GetProperty("configuration");
+        settings.GetProperty("playerCapacity").GetInt32().Should().Be(2);
+        settings.GetProperty("roundDurationSeconds").GetInt32().Should().Be(45);
+        settings.GetProperty("reviewDurationSeconds").GetInt32().Should().Be(20);
+        settings.GetProperty("columns").EnumerateArray().Select(c => c.GetProperty("name").GetString())
+            .Should().Equal("Reka", "Grad");
+        var members = room.GetProperty("members");
+        members.GetRawText().Should().Be(joined.GetProperty("members").GetRawText());
+        members.EnumerateArray().Select(m => m.GetProperty("nickname").GetString()).Should().Equal("Ana", "Marko");
+        room.GetProperty("hostPlayerId").GetGuid().Should().Be(members[0].GetProperty("playerId").GetGuid());
+        room.GetProperty("currentPlayerId").GetGuid().Should().Be(room.GetProperty("hostPlayerId").GetGuid());
+        joined.GetProperty("currentPlayerId").GetGuid().Should().Be(members[1].GetProperty("playerId").GetGuid());
+    }
+
+    [Test]
+    public async Task Create_DefaultsAndOptionalAvatarArePreserved()
+    {
+        using var app = CreateApp(new TestClock(StartedAt));
+        using var anonymous = CreateClient(app);
+        using var profile = await anonymous.PostAsJsonAsync("/api/profile", new { nickname = "Ana", avatar = "koala" });
+        using var host = CreateClient(app, ReadSessionCookie(profile).Value.Value);
+        var room = await CreateRoomAsync(host, new { });
+        var settings = room.GetProperty("configuration");
+        settings.GetProperty("playerCapacity").GetInt32().Should().Be(4);
+        settings.GetProperty("roundDurationSeconds").GetInt32().Should().Be(90);
+        settings.GetProperty("columns").GetArrayLength().Should().Be(7);
+        room.GetProperty("members")[0].GetProperty("avatar").GetString().Should().Be("koala");
+    }
+
+    [TestCase("POST", "/api/rooms")]
+    [TestCase("POST", "/api/rooms/ABC123/join")]
+    [TestCase("GET", "/api/rooms/ABC123")]
+    public async Task Room_RequiresValidSession(string method, string path)
+    {
+        using var app = CreateApp(new TestClock(StartedAt));
+        using var anonymous = CreateClient(app);
+        anonymous.DefaultRequestHeaders.Add("X-Mock-Player", "host");
+        using var request = new HttpRequestMessage(new HttpMethod(method), path);
+        using var response = await anonymous.SendAsync(request);
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [TestCase("bad", HttpStatusCode.BadRequest)]
+    [TestCase("A-B123", HttpStatusCode.BadRequest)]
+    [TestCase("ZZ9999", HttpStatusCode.NotFound)]
+    public async Task Room_InvalidOrMissingCodesAreRejected(string code, HttpStatusCode status)
+    {
+        using var app = CreateApp(new TestClock(StartedAt));
+        using var anonymous = CreateClient(app);
+        using var client = CreateClient(app, (await CreateProfileAsync(anonymous, "Ana")).Token);
+        using var read = await client.GetAsync($"/api/rooms/{code}");
+        using var join = await client.PostAsync($"/api/rooms/{code}/join", null);
+        read.StatusCode.Should().Be(status);
+        join.StatusCode.Should().Be(status);
+    }
+
+    [TestCase("""{"playerCapacity":1}""")]
+    [TestCase("""{"playerCapacity":9}""")]
+    [TestCase("""{"roundDurationSeconds":29}""")]
+    [TestCase("""{"roundDurationSeconds":301}""")]
+    [TestCase("""{"columns":[]}""")]
+    [TestCase("""{"columns":[null]}""")]
+    [TestCase("""{"columns":[{"id":"a","name":"A"},{"id":"a","name":"B"}]}""")]
+    public async Task Create_RejectsInvalidSettings(string settings)
+    {
+        using var app = CreateApp(new TestClock(StartedAt));
+        using var anonymous = CreateClient(app);
+        using var client = CreateClient(app, (await CreateProfileAsync(anonymous, "Ana")).Token);
+        using var response = await client.PostAsJsonAsync("/api/rooms", new { configuration = JsonSerializer.Deserialize<JsonElement>(settings) });
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Test]
+    public async Task Join_OnlyOneConcurrentPlayerGetsTheLastSeatAndOneEventIsRecorded()
+    {
+        using var app = CreateApp(new TestClock(StartedAt));
+        using var anonymous = CreateClient(app);
+        using var host = CreateClient(app, (await CreateProfileAsync(anonymous, "Host")).Token);
+        using var first = CreateClient(app, (await CreateProfileAsync(anonymous, "Ana")).Token);
+        using var second = CreateClient(app, (await CreateProfileAsync(anonymous, "Ana")).Token);
+        var room = await CreateRoomAsync(host, new { configuration = new { playerCapacity = 2 } });
+        var code = room.GetProperty("roomCode").GetString();
+        var path = $"/api/rooms/{code}";
+        using var forbidden = await first.GetAsync(path);
+        forbidden.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        var attempts = await Task.WhenAll(first.PostAsync(path + "/join", null), second.PostAsync(path + "/join", null));
+        using var firstResponse = attempts[0];
+        using var secondResponse = attempts[1];
+        attempts.Select(r => r.StatusCode).Should().BeEquivalentTo([HttpStatusCode.OK, HttpStatusCode.Conflict]);
+        var winner = firstResponse.IsSuccessStatusCode ? first : second;
+        var retry = await JoinRoomAsync(winner, code!, "again");
+        retry.GetProperty("stateVersion").GetInt32().Should().Be(2);
+        retry.GetProperty("members").GetArrayLength().Should().Be(2);
+        await using var database = new CategoriesDbContext(_options);
+        var id = room.GetProperty("roomId").GetString();
+        var events = await database.Database.SqlQuery<string>($"""
+            SELECT payload::text AS "Value" FROM outbox_messages
+            WHERE event_type = 'PlayerJoined' AND payload->>'roomId' = {id}
+            """).ToListAsync();
+        var payload = JsonSerializer.Deserialize<JsonElement>(events.Should().ContainSingle().Which);
+        payload.GetProperty("roomVersion").GetInt32().Should().Be(2);
+        payload.GetProperty("memberId").GetGuid().Should().Be(retry.GetProperty("currentPlayerId").GetGuid());
+    }
+
+    [Test]
+    public async Task Commands_ReplayOriginalResponseAndRejectReusedIdWithDifferentInput()
+    {
+        using var app = CreateApp(new TestClock(StartedAt));
+        using var anonymous = CreateClient(app);
+        using var host = CreateClient(app, (await CreateProfileAsync(anonymous, "Ana")).Token);
+        using var guest = CreateClient(app, (await CreateProfileAsync(anonymous, "Guest")).Token);
+        using var third = CreateClient(app, (await CreateProfileAsync(anonymous, "Third")).Token);
+        var command = new { commandId = "create" };
+        var creations = await Task.WhenAll(CreateRoomAsync(host, command), CreateRoomAsync(host, command));
+        var room = creations[0];
+        creations[1].GetRawText().Should().Be(room.GetRawText());
+        var code = room.GetProperty("roomCode").GetString()!;
+        var joins = await Task.WhenAll(JoinRoomAsync(guest, code, "join"), JoinRoomAsync(guest, code, "join"));
+        joins[1].GetRawText().Should().Be(joins[0].GetRawText());
+        await JoinRoomAsync(third, code, "join");
+        (await JoinRoomAsync(guest, code, "join")).GetRawText().Should().Be(joins[0].GetRawText());
+        (await CreateRoomAsync(host, command)).GetRawText().Should().Be(room.GetRawText());
+        (await CreateRoomAsync(guest, command)).GetProperty("roomId").GetGuid().Should().NotBe(room.GetProperty("roomId").GetGuid());
+        using var conflict = await host.PostAsJsonAsync("/api/rooms", new { commandId = "create", configuration = new { playerCapacity = 3 } });
+        conflict.StatusCode.Should().Be(HttpStatusCode.Conflict);
+    }
+
+    [Test]
+    public async Task Join_RollsBackFailedOutboxWriteAndAllowsRetryInTheSameScope()
+    {
+        using var app = CreateApp(new TestClock(StartedAt));
+        using var anonymous = CreateClient(app);
+        using var host = CreateClient(app, (await CreateProfileAsync(anonymous, "Host")).Token);
+        var (guestId, _) = await CreateProfileAsync(anonymous, "Guest");
+        var room = await CreateRoomAsync(host, new { });
+        var code = room.GetProperty("roomCode").GetString()!;
+        await using var database = new CategoriesDbContext(_options);
+        var store = new RoomStore(database);
+        await database.Database.ExecuteSqlRawAsync("""
+            ALTER TABLE outbox_messages ADD CONSTRAINT reject_join_test
+            CHECK (event_type <> 'PlayerJoined') NOT VALID
+            """);
+        try
+        {
+            Func<Task> join = () => store.JoinAsync(guestId, code, "retry", default);
+            (await join.Should().ThrowAsync<DbUpdateException>()).Which.InnerException
+                .Should().BeOfType<Npgsql.PostgresException>().Which.ConstraintName.Should().Be("reject_join_test");
+        }
+        finally
+        {
+            await database.Database.ExecuteSqlRawAsync("ALTER TABLE outbox_messages DROP CONSTRAINT reject_join_test");
+        }
+
+        var saved = await store.LoadRoomAsync(room.GetProperty("roomId").GetGuid());
+        saved!.Value.Version.Should().Be(1);
+        saved.Value.Room.Members.Should().ContainSingle();
+        var retry = await store.JoinAsync(guestId, code, "retry", default);
+        retry.Version.Should().Be(2);
+        retry.Members.Should().HaveCount(2);
+    }
+
+    [Test]
+    public async Task Join_AtMaximumRoomVersionAllowsRetriesAndRejectsNewMembers()
+    {
+        using var app = CreateApp(new TestClock(StartedAt));
+        using var anonymous = CreateClient(app);
+        using var host = CreateClient(app, (await CreateProfileAsync(anonymous, "Host")).Token);
+        using var guest = CreateClient(app, (await CreateProfileAsync(anonymous, "Guest")).Token);
+        using var third = CreateClient(app, (await CreateProfileAsync(anonymous, "Third")).Token);
+        var room = await CreateRoomAsync(host, new { });
+        var code = room.GetProperty("roomCode").GetString()!;
+        var roomId = room.GetProperty("roomId").GetGuid();
+        await using var db = new CategoriesDbContext(_options);
+        await db.Database.ExecuteSqlAsync($"UPDATE rooms SET version = {int.MaxValue - 1} WHERE id = {roomId}");
+
+        var joined = await JoinRoomAsync(guest, code, "last");
+        joined.GetProperty("stateVersion").GetInt32().Should().Be(int.MaxValue);
+        (await JoinRoomAsync(guest, code, "last")).GetRawText().Should().Be(joined.GetRawText());
+        (await JoinRoomAsync(guest, code, "again")).GetRawText().Should().Be(joined.GetRawText());
+        using var response = await third.PostAsJsonAsync($"/api/rooms/{code}/join", new { commandId = "overflow" });
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        var saved = await new RoomStore(db).LoadRoomAsync(roomId);
+        saved!.Value.Version.Should().Be(int.MaxValue);
+        saved.Value.Room.Members.Should().HaveCount(2);
+        var versions = await db.Database.SqlQuery<int>($"""
+            SELECT (payload->>'roomVersion')::integer AS "Value" FROM outbox_messages
+            WHERE event_type = 'PlayerJoined' AND payload->>'roomId' = {roomId.ToString()}
+            """).ToListAsync();
+        versions.Should().Equal(int.MaxValue);
+    }
+
+    [Test]
+    public async Task Join_RefusesNewMembersAfterStart()
+    {
+        using var app = CreateApp(new TestClock(StartedAt));
+        using var anonymous = CreateClient(app);
+        using var host = CreateClient(app, (await CreateProfileAsync(anonymous, "Host")).Token);
+        using var guest = CreateClient(app, (await CreateProfileAsync(anonymous, "Guest")).Token);
+        using var outsider = CreateClient(app, (await CreateProfileAsync(anonymous, "New")).Token);
+        var room = await CreateRoomAsync(host, new { });
+        var code = room.GetProperty("roomCode").GetString()!;
+        await JoinRoomAsync(guest, code, "join");
+        await using var database = new CategoriesDbContext(_options);
+        await new StartGameHandler().HandleAsync(new GameStore(database), room.GetProperty("roomId").GetGuid(),
+            room.GetProperty("hostPlayerId").GetGuid(), StartedAt);
+        using var response = await outsider.PostAsync($"/api/rooms/{code}/join", null);
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await JoinRoomAsync(guest, code, "return")).GetProperty("phase").GetString().Should().Be("inGame");
+    }
+
+    private static async Task<JsonElement> CreateRoomAsync(HttpClient client, object command)
+    {
+        using var response = await client.PostAsJsonAsync("/api/rooms", command);
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("snapshot");
+    }
+
+    private static async Task<JsonElement> JoinRoomAsync(HttpClient client, string code, string commandId)
+    {
+        using var response = await client.PostAsJsonAsync($"/api/rooms/{code}/join", new { commandId });
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var result = await response.Content.ReadFromJsonAsync<JsonElement>();
+        result.GetProperty("commandId").GetString().Should().Be(commandId);
+        return result.GetProperty("snapshot");
+    }
+}

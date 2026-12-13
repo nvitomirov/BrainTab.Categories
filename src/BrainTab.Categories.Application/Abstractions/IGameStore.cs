@@ -5,11 +5,11 @@ namespace BrainTab.Categories.Application.Abstractions;
 
 public interface IGameStore
 {
-    Task<(Room Room, long Version)?> LoadRoomAsync(Guid roomId, CancellationToken cancellationToken = default);
+    Task<(Room Room, int Version)?> LoadRoomAsync(Guid roomId, CancellationToken cancellationToken = default);
 
     Task SaveStartedGameAsync(
         Room room,
         StartGameResult startedGame,
-        long expectedVersion,
+        int expectedVersion,
         CancellationToken cancellationToken = default);
 }

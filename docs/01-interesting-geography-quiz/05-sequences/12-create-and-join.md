@@ -1,6 +1,6 @@
 # 12. Creating and joining a room
 
-A new player first chooses a nickname and optional avatar, then creates or joins a room. A returning player with a valid session uses the existing profile. The invitation link retains the room code while the nickname is chosen. The sequence describes the target behavior. The current API has mock create and join responses and a SignalR room subscription; session handling and production create/join handlers remain planned.
+A new player first chooses a nickname and optional avatar, then creates or joins a room. A returning player with a valid session uses the existing profile. The invitation link retains the room code while the nickname is chosen. The API stores sessions, rooms, memberships and command receipts in PostgreSQL. The diagram also shows planned Redis coordination and SignalR event delivery.
 
 ```mermaid
 sequenceDiagram
@@ -77,11 +77,11 @@ sequenceDiagram
 
 ## Current domain behavior and proposed event delivery
 
-The current `Room.Join` returns `true` when it adds a membership and records `PlayerJoined(RoomId, MemberId)` on the room. If it finds an existing member, it returns `false`; a new participant cannot join a full room. `PlayerJoined` currently has no room-version field. Application-handler responses and persistence are planned.
+The current `Room.Join` returns `true` when it adds a membership and records `PlayerJoined(RoomId, MemberId)` on the room. It returns `false` for an existing member. A new participant can only join a lobby with space available.
 
-Once persistence is introduced, the application handler will save the membership, new room version, and event delivery record (transactional outbox) in one transaction. Checking the expected room version protects the last free place from concurrent writes. On conflict, the handler reloads the room and checks the request again. If MassTransit is introduced for state management, its outbox will be considered at the same time.
+The store locks the room row before reading the member list to protect the last free place. It saves membership, the incremented room version, the versioned outbox event and any command receipt in one transaction. The HTTP response includes a personalized snapshot. Clients can request the latest version with `GET /api/rooms/{code}`.
 
-After commit, the worker sends `PlayerJoined(roomId, memberId, roomVersion)` through SignalR to all connections in that room's group. It marks the record as sent after delivery and may retry on failure. The API checks the session and active membership for every group subscription. [SignalR groups](https://learn.microsoft.com/en-us/aspnet/core/signalr/groups?view=aspnetcore-10.0)
+The planned worker will send `PlayerJoined(roomId, memberId, roomVersion)` through SignalR to all connections in that room's group after commit. It will mark the record as sent after delivery and may retry on failure. The API will check the session and active membership for every group subscription. [SignalR groups](https://learn.microsoft.com/en-us/aspnet/core/signalr/groups?view=aspnetcore-10.0)
 
 Ana's frontend listens for `PlayerJoined`. When it receives a newer version, it fetches the current room state from the API and replaces the displayed member list. Rows use `memberId` as their key, so two players named Ana have separate rows. The frontend ignores a version already shown and accepts only a response at least as new as its current state. After connecting or reconnecting, it confirms the subscription before fetching the current state, so it also sees changes made before subscribing.
 

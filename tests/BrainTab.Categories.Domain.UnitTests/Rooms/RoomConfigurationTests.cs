@@ -6,6 +6,24 @@ namespace BrainTab.Categories.Domain.UnitTests.Rooms;
 
 public class RoomConfigurationTests
 {
+    [TestCase("", "City")]
+    [TestCase("city", " ")]
+    [TestCase("country", "Other")]
+    public void Create_RejectsBlankOrDuplicateColumns(string key, string label)
+    {
+        Action create = () => RoomConfiguration.Create(columns: [new("country", "Country"), new(key, label)]);
+
+        create.Should().Throw<ArgumentException>().WithParameterName("columns");
+    }
+
+    [Test]
+    public void Create_RequiresAtLeastOneColumn()
+    {
+        Action create = () => RoomConfiguration.Create(columns: []);
+
+        create.Should().Throw<ArgumentException>().WithParameterName("columns");
+    }
+
     [Test]
     public void Create_SetsTwentySecondsForReviewingEachCategory()
     {
