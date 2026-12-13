@@ -3,6 +3,7 @@ using BrainTab.Categories.Application.Abstractions;
 using BrainTab.Categories.Application.Participants;
 using BrainTab.Categories.Application.Rooms;
 using BrainTab.Categories.Infrastructure.Persistence;
+using BrainTab.Categories.Infrastructure.Persistence.Outbox;
 using BrainTab.Categories.Infrastructure.Persistence.Participants;
 using BrainTab.Categories.Infrastructure.Persistence.Rooms;
 using BrainTab.Categories.Infrastructure.Persistence.Rounds;
@@ -37,6 +38,7 @@ if (!string.IsNullOrWhiteSpace(postgres))
     builder.Services.AddDbContext<CategoriesDbContext>(options => options.UseNpgsql(postgres));
     builder.Services.AddRoundExpiration();
     builder.Services.AddRoundReviews();
+    builder.Services.AddOutboxProcessing<PlayerJoinedOutboxHandler>();
     builder.Services.AddScoped<IRoomStore, RoomStore>();
     builder.Services.AddScoped<CreateRoomHandler>();
     builder.Services.AddScoped<JoinRoomHandler>();
@@ -49,6 +51,7 @@ builder.Services.AddAuthentication(AnonymousSessionAuthenticationHandler.SchemeN
     .AddScheme<AuthenticationSchemeOptions, AnonymousSessionAuthenticationHandler>(
         AnonymousSessionAuthenticationHandler.SchemeName, _ => { });
 builder.Services.AddHttpContextAccessor();
+builder.Services.AddAuthorization();
 builder.Services.AddScoped<ICurrentParticipant, HttpCurrentParticipant>();
 builder.Services.AddSignalR();
 builder.Services.AddEndpointsApiExplorer();
@@ -169,7 +172,8 @@ api.MapPost("/rooms/{code}/leave", (string code, CommandRequest? request, HttpCo
     .WithSummary("Leave a room")
     .WithDescription("Ends the participant's room membership and returns a departure acknowledgement.");
 
-app.MapHub<GameHub>("/hubs/game");
+app.MapHub<GameHub>("/hubs/game", options => options.CloseOnAuthenticationExpiration = true)
+    .RequireAuthorization();
 app.Run();
 
 public partial class Program;

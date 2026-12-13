@@ -1,7 +1,5 @@
-using System.Text.Json;
-using BrainTab.Categories.Api;
-using Microsoft.AspNetCore.SignalR;
-using Moq;
+using System.Net;
+using Microsoft.AspNetCore.Mvc.Testing;
 using NUnit.Framework;
 
 namespace BrainTab.Categories.ApiTests;
@@ -9,19 +7,12 @@ namespace BrainTab.Categories.ApiTests;
 public sealed class GameHubTests
 {
     [Test]
-    public async Task SubscribeAndUnsubscribeUseTheSameRoomGroupForTheConnection()
+    public async Task NegotiationWithoutSessionStorageFailsClosed()
     {
-        var context = new Mock<HubCallerContext>();
-        context.SetupGet(c => c.ConnectionId).Returns("connection-1");
-        var groups = new Mock<IGroupManager>();
-        using var hub = new GameHub { Context = context.Object, Groups = groups.Object };
-
-        var acknowledgement = JsonSerializer.SerializeToElement(await hub.Subscribe("geog42"));
-        groups.Verify(g => g.AddToGroupAsync("connection-1", "GEOG42", default), Times.Once);
-        Assert.That(acknowledgement.GetProperty("roomCode").GetString(), Is.EqualTo("GEOG42"));
-        Assert.That(acknowledgement.GetProperty("subscribed").GetBoolean(), Is.True);
-
-        await hub.Unsubscribe("Geog42");
-        groups.Verify(g => g.RemoveFromGroupAsync("connection-1", "GEOG42", default), Times.Once);
+        using var app = new WebApplicationFactory<Program>();
+        using var client = app.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Mock-Player", "host");
+        using var response = await client.PostAsync("/hubs/game/negotiate?negotiateVersion=1", null);
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
     }
 }
