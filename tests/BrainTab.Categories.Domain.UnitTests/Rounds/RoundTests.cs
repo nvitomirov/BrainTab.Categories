@@ -7,6 +7,34 @@ namespace BrainTab.Categories.Domain.UnitTests.Rounds;
 
 public class RoundTests
 {
+    [TestCase("Č")]
+    [TestCase("Ć")]
+    [TestCase("Dž")]
+    [TestCase("Đ")]
+    [TestCase("Lj")]
+    [TestCase("Nj")]
+    [TestCase("Š")]
+    [TestCase("Ž")]
+    public void Start_KeepsTheSelectedLetterThroughoutReview(string letter)
+    {
+        var room = Room.Create(Guid.NewGuid(), "ABC123");
+        var round = Round.Start(room, DateTimeOffset.UnixEpoch, letter);
+        round.Expire(round.EndsAt);
+        round.Letter.Should().Be(letter);
+    }
+
+    [TestCase("")]
+    [TestCase("AB")]
+    [TestCase("X")]
+    [TestCase("Dz")]
+    [TestCase("Q")]
+    public void Start_RejectsInvalidLetters(string letter)
+    {
+        var room = Room.Create(Guid.NewGuid(), "ABC123");
+        Action start = () => Round.Start(room, DateTimeOffset.UnixEpoch, letter);
+        start.Should().Throw<ArgumentException>().WithParameterName("letter");
+    }
+
     [Test]
     public void Start_SetsTheDeadlineFromTheRoomConfiguration()
     {

@@ -18,15 +18,6 @@ public sealed class GetCurrentReviewHandler(
         var review = round.GetCurrentReview()
             ?? throw new ApplicationRequestException(ApplicationRequestFailure.Conflict, "The round has no active review.");
         var label = await rooms.FindColumnLabelAsync(round.RoomId, review.CategoryKey, cancellationToken);
-        var now = clock.GetUtcNow();
-        var votingOpen = now >= review.ReviewStartedAt && now < review.ReviewEndsAt;
-        var answers = round.Submissions.OrderBy(submission => submission.MemberId)
-            .SelectMany(submission => submission.Answers
-                .Where(answer => answer.CategoryKey == review.CategoryKey && !string.IsNullOrWhiteSpace(answer.Text))
-                .Select(answer => new CurrentReviewAnswer(
-                    submission.MemberId, answer.Text, votingOpen && submission.MemberId != memberId)))
-            .ToArray();
-
-        return new CurrentReview(new CurrentReviewColumn(review.CategoryKey, label ?? review.CategoryKey), review.ReviewEndsAt, answers);
+        return CurrentReview.FromRound(round, review, memberId, label, clock.GetUtcNow());
     }
 }

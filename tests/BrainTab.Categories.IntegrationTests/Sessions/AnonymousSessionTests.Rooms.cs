@@ -248,7 +248,7 @@ public sealed partial class AnonymousSessionTests
             room.GetProperty("hostPlayerId").GetGuid(), StartedAt);
         using var response = await outsider.PostAsync($"/api/rooms/{code}/join", null);
         response.StatusCode.Should().Be(HttpStatusCode.Conflict);
-        (await JoinRoomAsync(guest, code, "return")).GetProperty("phase").GetString().Should().Be("inGame");
+        (await JoinRoomAsync(guest, code, "return")).GetProperty("phase").GetString().Should().Be("entry");
     }
 
     private static async Task<JsonElement> CreateRoomAsync(HttpClient client, object command)

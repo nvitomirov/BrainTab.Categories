@@ -32,7 +32,9 @@ public sealed class GameStore(CategoriesDbContext database) : IGameStore
             throw new InvalidOperationException("The first round and event must belong to the room that started.");
         }
 
-        await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
+        await using var transaction = database.Database.CurrentTransaction is null
+            ? await database.Database.BeginTransactionAsync(cancellationToken)
+            : null;
 
         var updatedRooms = await database.Rooms
             .Where(savedRoom => savedRoom.Id == room.Id
@@ -56,7 +58,7 @@ public sealed class GameStore(CategoriesDbContext database) : IGameStore
             Id = Guid.NewGuid(),
             EventType = nameof(GameStarted),
             Payload = JsonSerializer.Serialize(
-                new GameStartedPayload(startedGame.Event.RoomId, firstRound.Id),
+                new GameStartedPayload(startedGame.Event.RoomId, firstRound.Id, expectedVersion + 1),
                 JsonSerializerOptions.Web),
             OccurredAt = firstRound.StartedAt.ToUniversalTime()
         };
@@ -67,7 +69,10 @@ public sealed class GameStore(CategoriesDbContext database) : IGameStore
             roundEntry.Property<int>(RoundMapping.Number).CurrentValue = 1;
             database.OutboxMessages.Add(message);
             await database.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
+            if (transaction is not null)
+            {
+                await transaction.CommitAsync(cancellationToken);
+            }
         }
         finally
         {

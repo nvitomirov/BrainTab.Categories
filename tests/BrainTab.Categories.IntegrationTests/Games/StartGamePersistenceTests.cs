@@ -154,8 +154,8 @@ public class StartGamePersistenceTests
         await using (var db = new CategoriesDbContext(_options))
         {
             await db.Database.ExecuteSqlAsync($"""
-                INSERT INTO rounds (id, room_id, round_number, started_at, ends_at)
-                VALUES ({existingRoundId}, {room.Id}, 1, {StartedAt}, {StartedAt.AddMinutes(2)})
+                INSERT INTO rounds (id, room_id, round_number, started_at, ends_at, letter)
+                VALUES ({existingRoundId}, {room.Id}, 1, {StartedAt}, {StartedAt.AddMinutes(2)}, 'A')
                 """);
         }
 

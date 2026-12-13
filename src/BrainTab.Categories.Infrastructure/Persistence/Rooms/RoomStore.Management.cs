@@ -1,6 +1,10 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using BrainTab.Categories.Application.Exceptions;
+using BrainTab.Categories.Application.Abstractions;
+using BrainTab.Categories.Application.Games.Commands.StartGame;
+using BrainTab.Categories.Application.Rounds.Reviews;
+using BrainTab.Categories.Infrastructure.Persistence.Games;
 using BrainTab.Categories.Application.Rooms;
 using BrainTab.Categories.Domain.Rooms;
 using BrainTab.Categories.Domain.Rooms.Events;
@@ -11,8 +15,26 @@ using Npgsql;
 
 namespace BrainTab.Categories.Infrastructure.Persistence.Rooms;
 
-public sealed partial class RoomStore
+public sealed partial class RoomStore : IStartGameStore
 {
+    public Task<RoomView> StartAsync(Guid participantId, string code, string? commandId,
+        Func<Room, StartGameResult> start, CancellationToken cancellationToken)
+        => ExecuteCommandAsync(participantId, commandId, new { start = code }, async () =>
+        {
+            var (room, version) = await LockRoomAsync(code, cancellationToken);
+            var game = start(room);
+            try
+            {
+                await new GameStore(database).SaveStartedGameAsync(room, game, version, cancellationToken);
+            }
+            catch (GameStartConflictException exception)
+            {
+                throw new ApplicationRequestException(ApplicationRequestFailure.Conflict, exception.Message);
+            }
+
+            return await ReadViewAsync(room, version + 1, participantId, cancellationToken);
+        }, cancellationToken);
+
     public Task<RoomView> CreateAsync(Guid participantId, RoomConfiguration configuration, string? commandId,
         CancellationToken cancellationToken)
         => ExecuteCommandAsync(participantId, commandId, new { create = configuration },
@@ -104,13 +126,18 @@ public sealed partial class RoomStore
         throw new ApplicationRequestException(ApplicationRequestFailure.Conflict, "Could not allocate a room code.");
     }
 
-    private async Task<RoomView> JoinRoomAsync(Guid participantId, string code, CancellationToken cancellationToken)
+    private async Task<(Room Room, int Version)> LockRoomAsync(string code, CancellationToken cancellationToken)
     {
         // Read membership only after taking the lock so the last seat cannot be assigned twice.
         var ids = await database.Database.SqlQuery<Guid>($"""
             SELECT id AS "Value" FROM rooms WHERE upper(code) = {code} FOR UPDATE
             """).ToListAsync(cancellationToken);
-        var (room, version) = await LoadRequiredAsync(ids.SingleOrDefault(), cancellationToken);
+        return await LoadRequiredAsync(ids.SingleOrDefault(), cancellationToken);
+    }
+
+    private async Task<RoomView> JoinRoomAsync(Guid participantId, string code, CancellationToken cancellationToken)
+    {
+        var (room, version) = await LockRoomAsync(code, cancellationToken);
         bool joined;
         try
         {
@@ -181,8 +208,36 @@ public sealed partial class RoomStore
             profiles.TryGetValue(member.ParticipantId, out var profile);
             return new RoomMemberView(member.Id, profile?.Nickname ?? string.Empty, profile?.AvatarKey);
         }).ToArray();
+        var round = room.Status == RoomStatus.InGame
+            ? await ReadRoundAsync(room, current.Id, cancellationToken)
+            : null;
         return new RoomView(room.Id, room.Code, version, room.Status, current.Id, room.HostMemberId,
             room.PlayerCapacity, (int)room.Configuration.RoundDuration.TotalSeconds,
-            (int)room.Configuration.ReviewDurationPerCategory.TotalSeconds, room.Columns.ToArray(), members);
+            (int)room.Configuration.ReviewDurationPerCategory.TotalSeconds, room.Columns.ToArray(), members, round);
+    }
+
+    private async Task<RoomRoundView?> ReadRoundAsync(Room room, Guid memberId, CancellationToken cancellationToken)
+    {
+        var saved = await database.Rounds.AsNoTracking().AsSingleQuery()
+            .Where(round => round.RoomId == room.Id)
+            .OrderByDescending(round => EF.Property<int>(round, RoundMapping.Number))
+            .Select(round => new { Round = round, Number = EF.Property<int>(round, RoundMapping.Number) })
+            .FirstOrDefaultAsync(cancellationToken);
+        if (saved is null)
+        {
+            return null;
+        }
+
+        var round = saved.Round;
+        var submission = round.Submissions.SingleOrDefault(s => s.MemberId == memberId);
+        CurrentReview? review = null;
+        if (round.GetCurrentReview() is { } active && submission is not null)
+        {
+            var label = room.Columns.FirstOrDefault(column => column.Key == active.CategoryKey)?.Label;
+            review = CurrentReview.FromRound(round, active, memberId, label, (clock ?? TimeProvider.System).GetUtcNow());
+        }
+
+        return new RoomRoundView(round.Id, saved.Number, round.Letter, round.StartedAt, round.EndsAt,
+            review is null ? submission?.Answers.ToArray() ?? [] : null, review);
     }
 }

@@ -18,13 +18,14 @@ public class StartGameHandlerTests
         var configuration = RoomConfiguration.Create(roundDuration: TimeSpan.FromMinutes(2));
         var room = Room.Create(Guid.NewGuid(), "K7M4PX", configuration);
         room.Join(Guid.NewGuid());
-        var handler = new StartGameHandler();
+        var handler = new StartGameHandler(() => "Dž");
         var store = new TestGameStore(room);
 
         var result = await handler.HandleAsync(store, room.Id, room.HostMemberId, StartedAt);
 
         room.Status.Should().Be(RoomStatus.InGame);
         result.FirstRound.RoomId.Should().Be(room.Id);
+        result.FirstRound.Letter.Should().Be("Dž");
         result.FirstRound.StartedAt.Should().Be(StartedAt);
         result.FirstRound.EndsAt.Should().Be(new DateTimeOffset(2026, 12, 3, 12, 2, 0, TimeSpan.Zero));
         foreach (var member in room.Members)

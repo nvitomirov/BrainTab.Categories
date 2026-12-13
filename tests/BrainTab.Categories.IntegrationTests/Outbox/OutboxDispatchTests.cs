@@ -93,7 +93,7 @@ public class OutboxDispatchTests
         (await dispatcher.DispatchNextAsync()).Should().BeTrue();
         (await dispatcher.DispatchNextAsync()).Should().BeFalse();
 
-        published.Should().Equal(new GameStartedNotification(messageId, result.Event.RoomId, result.FirstRound.Id));
+        published.Should().Equal(new GameStartedNotification(messageId, result.Event.RoomId, result.FirstRound.Id, 2));
         (await ReadProcessedAtAsync(messageId)).Should().Be(ProcessedAt);
     }
 

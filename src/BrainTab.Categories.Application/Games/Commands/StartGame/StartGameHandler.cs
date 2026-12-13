@@ -1,11 +1,37 @@
 using BrainTab.Categories.Application.Abstractions;
+using BrainTab.Categories.Application.Exceptions;
+using BrainTab.Categories.Application.Rooms;
 using BrainTab.Categories.Domain.Rooms;
 using BrainTab.Categories.Domain.Rounds;
 
 namespace BrainTab.Categories.Application.Games.Commands.StartGame;
 
-public sealed class StartGameHandler
+public sealed class StartGameHandler(Func<string>? drawLetter = null)
 {
+    public Task<RoomView> StartRoomAsync(IStartGameStore store, ICurrentParticipant current,
+        string code, string? commandId, TimeProvider clock, CancellationToken cancellationToken)
+    {
+        var participantId = RoomRequest.RequireParticipant(current);
+        return store.StartAsync(participantId, RoomRequest.NormalizeCode(code), RoomRequest.ValidateCommandId(commandId),
+            room =>
+            {
+                var member = room.Members.SingleOrDefault(m => m.ParticipantId == participantId);
+                if (member is null || member.Id != room.HostMemberId)
+                {
+                    throw new ApplicationRequestException(ApplicationRequestFailure.Forbidden, "Only the host can start the game.");
+                }
+
+                try
+                {
+                    return StartGame(room, member.Id, clock.GetUtcNow());
+                }
+                catch (InvalidOperationException exception)
+                {
+                    throw new ApplicationRequestException(ApplicationRequestFailure.Conflict, exception.Message);
+                }
+            }, cancellationToken);
+    }
+
     public async Task<StartGameResult> HandleAsync(
         IGameStore store,
         Guid roomId,
@@ -24,11 +50,11 @@ public sealed class StartGameHandler
         return result;
     }
 
-    private static StartGameResult StartGame(Room room, Guid requestingMemberId, DateTimeOffset startedAt)
+    private StartGameResult StartGame(Room room, Guid requestingMemberId, DateTimeOffset startedAt)
     {
         ArgumentNullException.ThrowIfNull(room);
 
-        var firstRound = Round.Start(room, startedAt);
+        var firstRound = Round.Start(room, startedAt, drawLetter?.Invoke() ?? Round.DrawLetter());
         var gameStarted = room.StartGame(requestingMemberId);
 
         return new StartGameResult(firstRound, gameStarted);

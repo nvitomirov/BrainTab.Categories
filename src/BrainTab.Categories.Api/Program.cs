@@ -1,5 +1,6 @@
 using BrainTab.Categories.Api;
 using BrainTab.Categories.Application.Abstractions;
+using BrainTab.Categories.Application.Games.Commands.StartGame;
 using BrainTab.Categories.Application.Participants;
 using BrainTab.Categories.Application.Rooms;
 using BrainTab.Categories.Infrastructure.Persistence;
@@ -39,6 +40,10 @@ if (!string.IsNullOrWhiteSpace(postgres))
     builder.Services.AddRoundExpiration();
     builder.Services.AddRoundReviews();
     builder.Services.AddOutboxProcessing<PlayerJoinedOutboxHandler>();
+    builder.Services.AddOutboxProcessing();
+    builder.Services.AddScoped<IGameStartedPublisher, SignalRGameStartedPublisher>();
+    builder.Services.AddScoped<IStartGameStore, RoomStore>();
+    builder.Services.AddScoped<StartGameHandler>();
     builder.Services.AddScoped<IRoomStore, RoomStore>();
     builder.Services.AddScoped<CreateRoomHandler>();
     builder.Services.AddScoped<JoinRoomHandler>();
@@ -105,15 +110,10 @@ api.MapGet("/rooms/{code}/resync", (string code, string? phase, HttpContext cont
     .ProducesValidationProblem()
     .WithSummary("Reload a room snapshot")
     .WithDescription("Returns the latest personalized room snapshot after a connection interruption.");
-api.MapPost("/rooms/{code}/start", (string code, CommandRequest? request, HttpContext context) =>
-    Results.Ok(new
-    {
-        commandId = request?.CommandId,
-        snapshot = MockResponses.Room(code, "entry", MockResponses.Player(context)),
-        mock = true
-    }))
-    .WithSummary("Start a round")
-    .WithDescription("Starts a round and returns the entry-phase room snapshot, letter, and answer deadline.");
+rooms.MapPost("/{code}/start", RoomEndpoints.StartAsync)
+    .Produces<RoomCommandResponse>().Produces(400).Produces(401).Produces(403).Produces(404).Produces(409).Produces(503)
+    .WithSummary("Start the game")
+    .WithDescription("The host starts a lobby with at least two players. Returns the first round, letter and answer deadline. Retry with the same commandId to replay the response.");
 api.MapPut("/rooms/{code}/rounds/{roundId}/answers/{columnId}",
     (string code, string roundId, string columnId, SaveAnswerRequest request, HttpContext context) =>
         Results.Ok(new

@@ -5,6 +5,13 @@ namespace BrainTab.Categories.Domain.Rounds;
 
 public sealed class Round
 {
+    private static readonly string[] Alphabet =
+        "A B C Č Ć D Dž Đ E F G H I J K L Lj M N Nj O P R S Š T U V Z Ž".Split(' ');
+
+    public static string DrawLetter() => Alphabet[System.Security.Cryptography.RandomNumberGenerator.GetInt32(Alphabet.Length)];
+
+    public string Letter { get; private set; } = null!;
+
     private readonly List<RoundSubmission> _submissions = [];
     private readonly List<RoundCategory> _categories = [];
     private readonly List<RoundVote> _votes = [];
@@ -31,14 +38,22 @@ public sealed class Round
     public RoundReviewStarted? GetCurrentReview() => _review;
 
     public static Round Start(Room room, DateTimeOffset startedAt)
+        => Start(room, startedAt, DrawLetter());
+
+    public static Round Start(Room room, DateTimeOffset startedAt, string letter)
     {
         ArgumentNullException.ThrowIfNull(room);
+        if (!Alphabet.Contains(letter, StringComparer.Ordinal))
+        {
+            throw new ArgumentException("Choose one Serbian Latin letter.", nameof(letter));
+        }
         if (room.Columns.Count == 0 || room.Columns.Select(column => column.Key).Distinct(StringComparer.Ordinal).Count() != room.Columns.Count)
         {
             throw new InvalidOperationException("A round must have at least one category and each category key must be unique.");
         }
 
         var round = Start(room.Id, startedAt, room.Configuration.RoundDuration);
+        round.Letter = letter;
         round.ReviewDurationTicks = room.Configuration.ReviewDurationPerCategory.Ticks;
         round._categories.AddRange(room.Columns.Select((column, position) => new RoundCategory(column.Key, position)));
         round._submissions.AddRange(room.Members.Select(member => new RoundSubmission(member.Id)));
