@@ -21,13 +21,13 @@ internal sealed class AnonymousSessionAuthenticationHandler(
             return AuthenticateResult.NoResult();
         }
 
-        var participantId = await sessions.AuthenticateAsync(token, Context.RequestAborted);
-        if (participantId is not Guid id)
+        if (await sessions.AuthenticateAsync(token, Context.RequestAborted) is not { } session)
         {
             return AuthenticateResult.Fail("The anonymous session is invalid or expired.");
         }
 
-        var identity = new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, id.ToString())], SchemeName);
-        return AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(identity), SchemeName));
+        var identity = new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, session.ParticipantId.ToString())], SchemeName);
+        var properties = new AuthenticationProperties { ExpiresUtc = session.ExpiresAt };
+        return AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(identity), properties, SchemeName));
     }
 }

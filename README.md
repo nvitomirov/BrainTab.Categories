@@ -15,7 +15,7 @@ The checklist reflects the current implementation and the work planned for the p
 - [ ] **Idempotent event processing** — Handle repeat event deliveries without applying the same effect more than once.
 - [x] **Room management** — Players with anonymous sessions can create, join and read rooms. PostgreSQL stores memberships, versioned join events and receipts for commands with IDs.
 - [x] **Sample responses** — The API provides sample responses for game routes still under development.
-- [x] **SignalR room subscriptions** — The hub supports joining and leaving room groups.
+- [x] **SignalR room subscriptions** — The hub checks session identity and room membership. A worker delivers committed `PlayerJoined` events to subscribed connections on the same API instance.
 - [ ] **Live game updates** — Publish game changes to subscribed clients through SignalR.
 - [ ] **React frontend** — Build the browser client and connect it to the API and live updates.
 - [ ] **Caching** — Use Redis for short-lived game data and coordination.
