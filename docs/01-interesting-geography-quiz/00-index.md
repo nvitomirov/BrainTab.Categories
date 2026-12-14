@@ -65,7 +65,7 @@ The .NET solution includes the API, domain, application, infrastructure, and fiv
 
 ## Responsibilities
 
-The table describes the target architecture. Domain rules, game-start processing, PostgreSQL persistence, and outbox dispatch have initial implementations; the API still serves mock responses.
+The table describes the target architecture. Game start uses PostgreSQL and publishes updates through SignalR. The [API reference](../../src/BrainTab.Categories.Api/README.md) lists the routes that still return sample data.
 
 | Component | Responsibility |
 |---|---|

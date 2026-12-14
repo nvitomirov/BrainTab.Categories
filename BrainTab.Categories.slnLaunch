@@ -1,0 +1,9 @@
+[
+  {
+    "Name": "API + Web",
+    "Projects": [
+      { "Path": "src\\BrainTab.Categories.Api\\BrainTab.Categories.Api.csproj", "Action": "Start" },
+      { "Path": "src\\BrainTab.Categories.Web\\BrainTab.Categories.Web.esproj", "Action": "StartWithoutDebugging" }
+    ]
+  }
+]

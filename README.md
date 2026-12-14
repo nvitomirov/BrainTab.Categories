@@ -15,8 +15,10 @@ The checklist reflects the current implementation and the work planned for the p
 - [ ] **Idempotent event processing** — Handle repeat event deliveries without applying the same effect more than once.
 - [x] **Room management** — Players with anonymous sessions can create, join and read rooms. PostgreSQL stores memberships, versioned join events and receipts for commands with IDs.
 - [x] **Sample responses** — The API provides sample responses for game routes still under development.
-- [x] **SignalR room subscriptions** — The hub checks session identity and room membership. A worker delivers committed `PlayerJoined` events to subscribed connections on the same API instance.
-- [ ] **Live game updates** — Publish game changes to subscribed clients through SignalR.
+- [x] **SignalR room subscriptions** — The hub checks session identity and room membership. A worker delivers committed `PlayerJoined` and `GameStarted` events to subscribed connections on the same API instance.
+- [x] **Game start** — The host can start a lobby with at least two players. Members can read the saved letter, deadline and personalized round snapshot.
+- [x] **Private answer entry** — Players can save, edit and clear individual cells. PostgreSQL stores the draft and optional retry receipt in one transaction.
+- [ ] **Live game updates** — Publish subsequent round changes to subscribed clients through SignalR.
 - [x] **React frontend foundation** — Build the browser client, local artwork, and anonymous profile session flow. Room and live game integration remain in progress.
 - [ ] **Caching** — Use Redis for short-lived game data and coordination.
 - [ ] **Reconciliation** — Restore a player's view from a personalized snapshot after reconnection and use versions to avoid applying stale responses.
@@ -24,13 +26,25 @@ The checklist reflects the current implementation and the work planned for the p
 - [ ] **[Observability](docs/observability/README.md)** — Measure command duration and correlate operations by room, round, and command ID to support investigation of delays and failures.
 - [x] **Integration tests** — Tests cover transaction rollback and failed event publication.
 
-## Run the API with Docker
+## Visual Studio
 
-With Docker running in Linux container mode and Docker Compose installed, copy `.env.example` to `.env` in the repository root and set `POSTGRES_PASSWORD` to your local database password. For a new volume, `POSTGRES_DB` and `POSTGRES_USER` both default to `BrainTabCategories`. For an existing volume, set `POSTGRES_DB`, `POSTGRES_USER`, and `POSTGRES_PASSWORD` in `.env` to the values used when the volume was initialized. For a deployment, supply the password from the deployment's secret manager.
+Open [BrainTab.Categories.sln](BrainTab.Categories.sln) with the JavaScript and Docker Compose tools installed. Select the startup option that matches your environment.
 
-Run this command from the repository root.
+- **API + Web** starts the API with debugging and Vite without debugging. Install Node.js 24 and run `npm ci` in [the Web directory](src/BrainTab.Categories.Web/) once per checkout. Set `BRAINTAB_POSTGRESQL` for the API to a reachable, migrated PostgreSQL database before starting Visual Studio. Open [the development client](http://localhost:5173). The Visual Studio Vite configuration forwards `/api` and `/hubs/game` to the local API on port 6302. Set `BRAINTAB_API_URL` to override it.
+- **[BrainTab.Categories.Docker](docker/BrainTab.Categories.Docker.dcproj)** runs PostgreSQL, migrations, the API and the Web container. Follow the [Docker setup](docker/README.md), set this project as the single startup project and start it without debugging. Open [the containerized client](http://localhost:8080).
+
+Both projects use paths relative to the current checkout. The default solution build and `dotnet test BrainTab.Categories.sln` exclude Web and Compose. Run `npm run build` and `npm test` in the Web directory separately. Run `node --test tests/visual-studio.test.mjs` from the repository root to check the solution and startup profile.
+
+## Run the stack with Docker
+
+Prepare `docker/.env` using the [Docker project instructions](docker/README.md).
+The default Compose project is `braintab-categories`. To keep an existing database,
+[select its volume](docker/README.md#reuse-an-existing-database) before starting the renamed stack.
+
+Start from the repository root.
 
 ```sh
+cd docker
 docker compose up --build
 ```
 
@@ -38,13 +52,16 @@ Compose starts PostgreSQL, applies the database migrations, builds the React web
 
 Open the React client at [http://localhost:8080](http://localhost:8080), Swagger UI at [http://localhost:5188/swagger](http://localhost:5188/swagger), and the [health endpoint](http://localhost:5188/api/health). The web container serves the SPA and proxies `/api` and `/hubs/game` to the API, so browser requests use one origin.
 
-With the stack running, execute the Docker smoke checks from the repository root.
+With a disposable stack running, execute the Docker smoke checks from the repository root
+using Node.js 24. They verify SPA routes, static assets, profile cookies and SignalR
+authentication through Nginx. They create test profiles in PostgreSQL. Set
+`BRAINTAB_WEB_PORT` if the web container uses a host port other than 8080.
 
 ```sh
 node --test tests/docker-web.test.mjs
 ```
 
-To follow the API logs or stop and remove the container, use these commands from a second terminal.
+To follow the API logs or stop the stack, run these commands in `docker/`.
 
 ```sh
 docker compose logs -f api

@@ -7,6 +7,67 @@ namespace BrainTab.Categories.Domain.UnitTests.Rounds;
 
 public class RoundTests
 {
+    [TestCase("Č")]
+    [TestCase("Ć")]
+    [TestCase("Dž")]
+    [TestCase("Đ")]
+    [TestCase("Lj")]
+    [TestCase("Nj")]
+    [TestCase("Š")]
+    [TestCase("Ž")]
+    public void Start_KeepsTheSelectedLetterThroughoutReview(string letter)
+    {
+        var room = Room.Create(Guid.NewGuid(), "ABC123");
+        var round = Round.Start(room, DateTimeOffset.UnixEpoch, letter);
+        round.Expire(round.EndsAt);
+        round.Letter.Should().Be(letter);
+    }
+
+    [TestCase("")]
+    [TestCase("AB")]
+    [TestCase("X")]
+    [TestCase("Dz")]
+    [TestCase("Q")]
+    public void Start_RejectsInvalidLetters(string letter)
+    {
+        var room = Room.Create(Guid.NewGuid(), "ABC123");
+        Action start = () => Round.Start(room, DateTimeOffset.UnixEpoch, letter);
+        start.Should().Throw<ArgumentException>().WithParameterName("letter")
+            .WithMessage("Choose a letter from the current alphabet.*");
+    }
+
+    [Test]
+    public void SaveAnswer_ChangesOnlyTheRequestedCell()
+    {
+        var (round, ana, marko) = StartRound();
+        round.SaveDraft(ana, [new("city", "Paris"), new("country", "Portugal")], round.StartedAt);
+        round.SaveAnswer(ana, new("city", " Porto "), round.StartedAt);
+        round.GetSubmission(ana).Answers.Should().BeEquivalentTo(
+            new[] { new RoundAnswer("city", " Porto "), new RoundAnswer("country", "Portugal") });
+        round.GetSubmission(marko).Answers.Should().BeEmpty();
+        round.SaveAnswer(ana, new("city", ""), round.StartedAt);
+        round.GetSubmission(ana).Answers.Should().Equal(new RoundAnswer("country", "Portugal"));
+    }
+
+    [TestCase("")]
+    [TestCase("Oslo")]
+    public void SaveAnswer_RequiresAConfiguredColumnEvenWhenClearing(string text)
+    {
+        var (round, ana, _) = StartRound();
+        Action edit = () => round.SaveAnswer(ana, new("unknown", text), round.StartedAt);
+        edit.Should().Throw<ArgumentException>();
+    }
+
+    [Test]
+    public void SaveAnswer_RejectsEditsDuringEarlyReview()
+    {
+        var (round, ana, marko) = StartRound();
+        round.SubmitAnswers(ana, [], round.StartedAt);
+        round.SubmitAnswers(marko, [], round.StartedAt);
+        Action edit = () => round.SaveAnswer(ana, new("city", "Oslo"), round.StartedAt);
+        edit.Should().Throw<InvalidOperationException>();
+    }
+
     [Test]
     public void Start_SetsTheDeadlineFromTheRoomConfiguration()
     {

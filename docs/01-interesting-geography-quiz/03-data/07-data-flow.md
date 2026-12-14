@@ -1,6 +1,6 @@
 # 07. Data flow
 
-The diagram shows the planned path from a player's command to persistent state and notifications. The game-start handler, PostgreSQL store, and outbox dispatcher are implemented, but the API still returns mock responses and does not invoke the handler. The browser and live SignalR delivery remain planned.
+The diagram shows how a player's command reaches persistent storage and subscribers. The start endpoint authenticates the host and saves the first round and its outbox event in one transaction. The worker delivers `GameStarted` to the room's SignalR group. Members fetch their own room snapshots over HTTP.
 
 ```mermaid
 flowchart LR

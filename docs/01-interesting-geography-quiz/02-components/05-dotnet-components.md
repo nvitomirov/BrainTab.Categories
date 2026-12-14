@@ -1,6 +1,6 @@
 # 05. Current .NET domain components
 
-This diagram shows the current domain types. The [API project](../../../src/BrainTab.Categories.Api/README.md) exposes mock HTTP responses and room subscriptions. The application layer implements game start, and the infrastructure layer persists that transition and dispatches its outbox event. Production API handlers and live game updates remain planned.
+The [API project](../../../src/BrainTab.Categories.Api/README.md) exposes HTTP commands, personalized room snapshots and SignalR subscriptions. The application layer checks who can start a game. The infrastructure layer persists the room transition and first round, then dispatches the committed event to subscribers.
 
 ```mermaid
 flowchart TB

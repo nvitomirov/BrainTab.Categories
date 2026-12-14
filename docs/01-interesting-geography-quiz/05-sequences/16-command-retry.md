@@ -6,11 +6,10 @@ How the server recognizes an already processed request when the first HTTP respo
 sequenceDiagram
     participant Browser as React frontend
     participant API as ASP.NET Core<br/>API
-    participant Redis
     participant DB as PostgreSQL
 
     Browser->>API: Save answer commandId=123
-    API->>DB: Writes answer
+    API->>DB: Commits answer and receipt together
     API-->>Browser: Timeout before response
 
     Browser->>API: Retry commandId=123
@@ -25,6 +24,6 @@ sequenceDiagram
     end
 ```
 
-The initial answer write and command receipt belong to the same PostgreSQL transaction. On retry, the server also checks the sender's identity.
+The session identifies the participant. Each edit can include a distinct command ID. Matching retries return the original acknowledgement without touching the current draft. A different edit with the same participant and command ID returns HTTP 409.
 
 [← Documentation index](../00-index.md)
