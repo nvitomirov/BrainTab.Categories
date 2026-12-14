@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="280" height="280" viewBox="0 0 280 280">
+  <defs>
+    <pattern id="grid" width="56" height="56" patternUnits="userSpaceOnUse">
+      <path d="M0 56V0H56" fill="none" stroke="#b8c7d9" stroke-opacity=".48"/>
+      <path d="M25 28h6m-3-3v6" stroke="#b8c7d9" stroke-opacity=".55"/>
+    </pattern>
+    <g id="island" stroke="#8fc5ae" fill="none" stroke-width="1.2" stroke-linejoin="round">
+      <path fill="#daf1dc" d="M-59-7Q-47-32-17-30T21-45Q53-63 60-24T38 8Q20 11 10 32T-24 38Q-31 19-49 17T-59-7Z"/>
+      <path d="M-41-4Q-34-21-10-19T27-34Q49-49 48-21T30-3Q8 1 0 20T-17 26Q-22 10-35 7T-41-4Z"/>
+      <path d="M-23-4Q-7-11 6-9T30-21Q46-23 25-13T0 3Q-8 16-15 6Z"/>
+    </g>
+  </defs>
+  <rect width="280" height="280" fill="#f2f8fb"/>
+  <rect width="280" height="280" fill="url(#grid)"/>
+  <g opacity=".56">
+    <use href="#island" transform="translate(79 73) rotate(-24)"/>
+    <use href="#island" transform="translate(207 202) rotate(131) scale(.94)"/>
+    <use href="#island" transform="translate(224 54) rotate(32) scale(.36)"/>
+    <use href="#island" transform="translate(58 213) rotate(85) scale(.44)"/>
+  </g>
+  <path d="M61 196C136 205 124 65 207 55" fill="none" stroke="#d29972" stroke-dasharray="4 5" opacity=".6"/>
+  <g fill="#e4917c">
+    <circle cx="61" cy="196" r="2.5"/>
+    <circle cx="207" cy="55" r="2.5"/>
+  </g>
+</svg>

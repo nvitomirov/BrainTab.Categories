@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./fonts.css";
 
 @theme {
   --color-primary: #0B63B8;
@@ -123,6 +124,15 @@
 }
 
 .material-symbols-outlined {
+  font-family: "Material Symbols Outlined";
+  font-weight: normal;
+  font-style: normal;
+  font-size: 24px;
+  font-feature-settings: "liga";
+  letter-spacing: normal;
+  text-transform: none;
+  word-wrap: normal;
+  -webkit-font-smoothing: antialiased;
   display: inline-block;
   width: 1em;
   height: 1em;
@@ -136,7 +146,7 @@
 
 .atlas-frame {
   background-color: #FFFDF7;
-  background-image: url('https://lh3.googleusercontent.com/aida/ALJJyrDbG3-3hLAdTwBUnRuWJW_XMqqC1YXcB6CY0hSSNrPB5qHNAihrDLm45c79eFESeFYkozCP8hH6PxAWV8_eLl4JapJOLTJSXkjEbsPeQIvI_ckz-Q45sG3i8xEWkUu7hLVfb8wMnXyv84dTWRPOIUeLSVBSMFdDSnxt3MLAWCGyK5AL0hKpAyfiBzjbiImfyf2YFfaIH5hJoAjbjRfeIdJVsWP90rzpOLJnF4VodJA4qzlXf1G5efsck7yuUw');
+  background-image: url('./assets/textures/atlas-frame.svg');
   background-size: 280px auto;
   background-repeat: repeat;
 }
