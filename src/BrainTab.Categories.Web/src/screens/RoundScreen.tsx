@@ -5,9 +5,11 @@ import type { RoomStateView } from '../shared/gameTypes';
 import { MaterialIcon } from './BrandAndAvatars';
 
 interface RoundScreenProps {
-  room: Pick<RoomStateView, 'letter' | 'roundNumber' | 'phaseEndsAt' | 'categories' | 'myAnswers'>;
+  room: Pick<RoomStateView, 'phase' | 'letter' | 'roundNumber' | 'phaseEndsAt' | 'categories' | 'myAnswers'> & {
+    players: { id: string; submittedRound: boolean }[];
+  };
+  playerId: string;
   labels?: Record<string, string>;
-  submitted?: boolean;
   sending?: boolean;
   retry?: boolean;
   error?: string;
@@ -20,7 +22,7 @@ interface RoundScreenProps {
 
 export const RoundScreen: React.FC<RoundScreenProps> = ({
   room,
-  labels, submitted, sending, retry, error,
+  playerId, labels, sending, retry, error,
   connectionStatus,
   autosaveState,
   clockOffsetMs,
@@ -28,7 +30,8 @@ export const RoundScreen: React.FC<RoundScreenProps> = ({
   onFinishEarly,
 }) => {
   const { formatted, secondsLeft } = useCountdown(room.phaseEndsAt, clockOffsetMs);
-  const locked = submitted || sending || secondsLeft === 0;
+  const submitted = room.players.some(player => player.id === playerId && player.submittedRound);
+  const locked = room.phase !== 'answering' || submitted || sending || secondsLeft === 0;
 
   return (
     <div className="lined-paper min-h-screen w-full max-w-md md:max-w-4xl mx-auto rounded-lg border-2 border-outline-variant flex flex-col justify-between px-4 md:px-8 py-6 gap-4">

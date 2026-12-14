@@ -112,10 +112,14 @@ export function ActiveGame({ room, round, offline, refresh, expire }: Props) {
   const answers = Object.fromEntries((round.myAnswers ?? []).map(item => [item.columnId, item.answer]));
   const columns = room.configuration.columns;
   return <RoundScreen room={{
+    phase: room.phase,
+    players: room.members.map(m => ({
+      id: m.playerId, submittedRound: m.playerId === room.currentPlayerId ? submitted : m.submittedRound,
+    })),
     roundNumber: round.number, letter: round.letter, phaseEndsAt: Date.parse(round.endsAt),
     categories: columns.map(c => c.id), myAnswers: { ...answers, ...draft },
   }} labels={Object.fromEntries(columns.map(c => [c.id, c.name]))}
-    submitted={submitted} sending={sending} retry={!!submission.current && !submitted && !sending}
+    playerId={room.currentPlayerId} sending={sending} retry={!!submission.current && !submitted && !sending}
     error={error} connectionStatus={offline ? 'reconnecting' : 'connected'}
     autosaveState={error ? 'error' : saving ? 'saving' : 'saved'} clockOffsetMs={0}
     onUpdateAnswer={change} onFinishEarly={() => void finish()} />;

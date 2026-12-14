@@ -47,7 +47,7 @@ export function DesignPreview({ screen }: { screen: string }) {
     case 'join': return <JoinRoomScreen onBack={noop} onGoCreate={noop} onJoinRoom={noop}
       serverError={null} onClearError={noop} />;
     case 'waiting': return <WaitingRoomScreen room={room} playerId={playerId} onLeave={noop} onStartRound={noop} />;
-    case 'round': return <RoundScreen room={room}
+    case 'round': return <RoundScreen room={{ ...room, phase: 'answering' }} playerId={playerId}
       connectionStatus="connected" autosaveState="saved" clockOffsetMs={0}
       onUpdateAnswer={noop} onFinishEarly={noop} />;
     case 'voting': return <VotingScreen room={{ ...room, phase: 'reviewing' }} playerId={playerId}
