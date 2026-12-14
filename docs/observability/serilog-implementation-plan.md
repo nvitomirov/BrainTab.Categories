@@ -9,7 +9,7 @@ The first milestone is to explain a failed start-game request from one sanitized
 | Step | Proposed branch | Deliverable | Engineering days |
 |---|---|---|---|
 | 1 | `feature/serilog-foundation` | Host, migration and console logging | 0.5 |
-| 2 | `feature/http-request-logging` | Safe HTTP completion events | 0.5 |
+| 2 | `feature/http-request-logging` | [Safe HTTP completion events](http-request-logging-plan.md) | 1 |
 | 3 | `feature/logging-correlation` | Request and background scopes | 0.5 |
 | 4 | `feature/logging-error-handling` | Exception ownership and privacy regression suite | 1 |
 | 5 | `feature/game-event-logging` | Committed business events | 1 |
@@ -17,7 +17,7 @@ The first milestone is to explain a failed start-game request from one sanitized
 | 7 | `feature/local-seq-logging` | Optional local search | 0.5 |
 | 8 | `feature/logging-otlp-export` | Collector and Loki integration | 0.5–1 |
 
-Allow 5–6 engineering days for existing flows. Add pending events alongside the features that produce them. Apply privacy safeguards from the first commit. Step 4 extends coverage across components. Steps 7 and 8 can proceed independently once the core policy is tested.
+Allow 5.5–6.5 engineering days for existing flows. Add pending events alongside the features that produce them. Apply privacy safeguards from the first commit. Step 4 extends coverage across components. Steps 7 and 8 can proceed independently once the core policy is tested.
 
 ## 1. Configure the host
 
@@ -48,7 +48,7 @@ Start in [Program.cs](../../src/BrainTab.Categories.Api/Program.cs). Put registr
 
 ## 2. Record HTTP completion
 
-Use `UseSerilogRequestLogging()` only with a verified safe event shape. Resolve the route template after routing. Cover authentication, endpoints and handled failures. Place exception handling inside the completion boundary so the event sees the final status. Use dedicated middleware if unsafe default properties cannot be removed.
+Follow the [HTTP request logging plan](http-request-logging-plan.md). Use dedicated middleware after routing to capture only approved properties. Cover authentication, endpoints and handled failures. Place exception handling inside the completion boundary so the event sees the final status.
 
 Keep method, route template, status, duration, outcome and trace context. Use a fixed `unmatched` value for unknown routes. Adding a template while keeping the raw request path still leaks invitation codes. Inspect the rendered message and every property. Exclude query strings, headers, bodies, raw paths and client IPs. Suppress successful health checks. Track hub invocations separately from transport lifetime.
 
