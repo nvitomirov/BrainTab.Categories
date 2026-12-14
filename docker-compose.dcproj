@@ -1,0 +1,18 @@
+<Project ToolsVersion="15.0" Sdk="Microsoft.Docker.Sdk">
+  <PropertyGroup>
+    <ProjectVersion>2.1</ProjectVersion>
+    <ProjectGuid>{41999974-2A6E-424B-9B50-7325EBA5E8FD}</ProjectGuid>
+    <DockerTargetOS>Linux</DockerTargetOS>
+    <DockerDevelopmentMode>Regular</DockerDevelopmentMode>
+    <DockerComposeBaseFilePath>compose</DockerComposeBaseFilePath>
+    <DockerServiceName>web</DockerServiceName>
+    <DockerLaunchAction>LaunchBrowser</DockerLaunchAction>
+    <DockerServiceUrl>http://localhost:8080</DockerServiceUrl>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="compose.yaml" />
+    <None Include=".env.example" />
+    <None Include="Dockerfile" />
+    <None Include="src\BrainTab.Categories.Web\Dockerfile" />
+  </ItemGroup>
+</Project>
