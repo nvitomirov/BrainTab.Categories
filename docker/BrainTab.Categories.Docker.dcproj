@@ -5,6 +5,9 @@
     <DockerTargetOS>Linux</DockerTargetOS>
     <DockerDevelopmentMode>Regular</DockerDevelopmentMode>
     <DockerComposeBaseFilePath>compose</DockerComposeBaseFilePath>
+    <DockerComposeProjectName Condition="'$(DockerComposeProjectName)' == ''">$(COMPOSE_PROJECT_NAME)</DockerComposeProjectName>
+    <DockerComposeProjectName Condition="'$(DockerComposeProjectName)' == ''">igrice</DockerComposeProjectName>
+    <DockerComposeEnvFilePath Condition="Exists('$(MSBuildProjectDirectory)\.env')">$(MSBuildProjectDirectory)\.env</DockerComposeEnvFilePath>
     <DockerServiceName>web</DockerServiceName>
     <DockerLaunchAction>LaunchBrowser</DockerLaunchAction>
     <DockerServiceUrl>http://localhost:8080</DockerServiceUrl>
@@ -12,7 +15,11 @@
   <ItemGroup>
     <None Include="compose.yaml" />
     <None Include=".env.example" />
-    <None Include="Dockerfile" />
-    <None Include="src\BrainTab.Categories.Web\Dockerfile" />
+    <None Include="README.md" />
+    <None Include="api\Dockerfile" />
+    <None Include="api\Dockerfile.dockerignore" />
+    <None Include="web\Dockerfile" />
+    <None Include="web\Dockerfile.dockerignore" />
+    <None Include="web\nginx.conf" />
   </ItemGroup>
 </Project>

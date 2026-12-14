@@ -1,7 +1,0 @@
-.git
-.env
-**/bin
-**/obj
-.vs
-docs
-tests

@@ -27,7 +27,7 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BrainTab.Categories.ApiTest
 EndProject
 Project("{54A90642-561A-4BB1-A94E-469ADEE60C69}") = "BrainTab.Categories.Web", "src\BrainTab.Categories.Web\BrainTab.Categories.Web.esproj", "{8D681017-675B-4CB7-A5EB-D70B12D403D9}"
 EndProject
-Project("{E53339B2-1760-4266-BCC7-CA923CBCF16C}") = "docker-compose", "docker-compose.dcproj", "{41999974-2A6E-424B-9B50-7325EBA5E8FD}"
+Project("{E53339B2-1760-4266-BCC7-CA923CBCF16C}") = "BrainTab.Categories.Docker", "docker\BrainTab.Categories.Docker.dcproj", "{41999974-2A6E-424B-9B50-7325EBA5E8FD}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution

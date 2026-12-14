@@ -48,13 +48,13 @@ Keep Domain independent of telemetry libraries. Emit business outcomes only afte
 
 ## Deployment and failure isolation
 
-The existing local workflow remains available.
+Run the local stack from the [Docker directory](../../docker/README.md).
 
 ```powershell
 docker compose up --build
 ```
 
-After the monitoring stack lands, the proposed opt-in workflow is
+Once the monitoring overlay is available, run the following from the same directory.
 
 ```powershell
 docker compose -f compose.yaml -f compose.observability.yaml up --build

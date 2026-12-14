@@ -1,5 +1,10 @@
+# Keep the original CLI project and PostgreSQL volume after moving into docker/.
+name: igrice
+
 x-api: &api
-  build: .
+  build:
+    context: ..
+    dockerfile: docker/api/Dockerfile
   image: braintab-categories-api:local
   environment:
     BRAINTAB_POSTGRESQL: "Host=postgres;Database=${POSTGRES_DB:-BrainTabCategories};Username=${POSTGRES_USER:-BrainTabCategories}"
@@ -39,7 +44,10 @@ services:
 
   web:
     build:
-      context: ./src/BrainTab.Categories.Web
+      context: ../src/BrainTab.Categories.Web
+      dockerfile: ../../docker/web/Dockerfile
+      additional_contexts:
+        nginx_config: ./web
     image: braintab-categories-web:local
     depends_on:
       api:

@@ -16,10 +16,11 @@ npm run dev
 
 ## Docker Compose
 
-From the repository root, copy `.env.example` to `.env`, set
-`POSTGRES_PASSWORD`, and start the complete local stack.
+Prepare [the Docker project](../../docker/README.md) and its `docker/.env`
+file. From the repository root, start the complete local stack.
 
 ```powershell
+cd docker
 docker compose up --build
 ```
 

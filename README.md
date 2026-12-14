@@ -31,17 +31,18 @@ The checklist reflects the current implementation and the work planned for the p
 Open [BrainTab.Categories.sln](BrainTab.Categories.sln) with the JavaScript and Docker Compose tools installed. Select the startup option that matches your environment.
 
 - **API + Web** starts the API with debugging and Vite without debugging. Install Node.js 24 and run `npm ci` in [the Web directory](src/BrainTab.Categories.Web/) once per checkout. Set `BRAINTAB_POSTGRESQL` for the API to a reachable, migrated PostgreSQL database before starting Visual Studio. Open [the development client](http://localhost:5173). The Visual Studio Vite configuration forwards `/api` and `/hubs/game` to the local API on port 6302. Set `BRAINTAB_API_URL` to override it.
-- **docker-compose** runs PostgreSQL, migrations, the API and the Web container. Prepare `.env` as described below, set the Compose project as the single startup project and start it without debugging. Open [the containerized client](http://localhost:8080). Visual Studio can use a different Compose project name and database volume from the CLI. Stop any stack using the same host ports before switching.
+- **[BrainTab.Categories.Docker](docker/BrainTab.Categories.Docker.dcproj)** runs PostgreSQL, migrations, the API and the Web container. Follow the [Docker setup](docker/README.md), set this project as the single startup project and start it without debugging. Open [the containerized client](http://localhost:8080).
 
 Both projects use paths relative to the current checkout. The default solution build and `dotnet test BrainTab.Categories.sln` exclude Web and Compose. Run `npm run build` and `npm test` in the Web directory separately. Run `node --test tests/visual-studio.test.mjs` from the repository root to check the solution and startup profile.
 
-## Run the API with Docker
+## Run the stack with Docker
 
-With Docker running in Linux container mode and Docker Compose installed, copy `.env.example` to `.env` in the repository root and set `POSTGRES_PASSWORD` to your local database password. For a new volume, `POSTGRES_DB` and `POSTGRES_USER` both default to `BrainTabCategories`. For an existing volume, set `POSTGRES_DB`, `POSTGRES_USER`, and `POSTGRES_PASSWORD` in `.env` to the values used when the volume was initialized. For a deployment, supply the password from the deployment's secret manager.
+Prepare `docker/.env` using the [Docker project instructions](docker/README.md). If you already have a database, reuse its original credentials and Compose project name.
 
-Run this command from the repository root.
+Start from the repository root.
 
 ```sh
+cd docker
 docker compose up --build
 ```
 
@@ -55,7 +56,7 @@ With the stack running, execute the Docker smoke checks from the repository root
 node --test tests/docker-web.test.mjs
 ```
 
-To follow the API logs or stop and remove the container, use these commands from a second terminal.
+To follow the API logs or stop the stack, run these commands in `docker/`.
 
 ```sh
 docker compose logs -f api
