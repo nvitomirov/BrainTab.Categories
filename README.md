@@ -37,7 +37,9 @@ Both projects use paths relative to the current checkout. The default solution b
 
 ## Run the stack with Docker
 
-Prepare `docker/.env` using the [Docker project instructions](docker/README.md). If you already have a database, reuse its original credentials and Compose project name.
+Prepare `docker/.env` using the [Docker project instructions](docker/README.md).
+The default Compose project is `braintab-categories`. To keep an existing database,
+[select its volume](docker/README.md#reuse-an-existing-database) before starting the renamed stack.
 
 Start from the repository root.
 

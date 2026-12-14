@@ -12,17 +12,29 @@ are ignored by Git. For a new database, copy [.env.example](.env.example) to
 `.env` and replace the placeholder password. Keep deployment credentials in
 your deployment secret manager.
 
-The default Compose project name is `igrice`, preserving the original CLI
-volume `igrice_postgres-data`. Both `POSTGRES_USER` and `POSTGRES_DB` default to
-`BrainTabCategories`. An existing volume requires its original username, database
-and password. Changing the environment file does not reset the stored password.
+The CLI and Visual Studio default to the project name `braintab-categories`,
+network `braintab-categories_default` and volume `braintab-categories_postgres-data`.
+The database and username both default to `BrainTabCategories`. For a separate
+stack, set `COMPOSE_PROJECT_NAME` in the environment before starting Visual Studio
+or the CLI. Each project gets its own volume unless explicitly overridden.
 
-If you previously used a different CLI or generated Visual Studio project name,
-check `docker volume ls` for the existing volume ending in `_postgres-data`.
-Use its original project prefix with `docker compose -p <prefix>` for every
-command, or set `COMPOSE_PROJECT_NAME` in the environment before starting
-Visual Studio or the CLI. Stop the old stack before switching. Never use
-`down --volumes` to migrate an existing database.
+## Reuse an existing database
+
+Before starting the renamed project, stop the old stack without deleting its
+volumes. For the original CLI project, run `docker compose -p igrice down`.
+Check the original volume name with `docker volume ls`. To keep that database,
+add these settings to `docker/.env`, substituting the actual volume name if needed.
+
+```dotenv
+POSTGRES_VOLUME_NAME=igrice_postgres-data
+POSTGRES_VOLUME_EXTERNAL=true
+```
+
+Use the database credentials that initialized the volume. Quote literal values
+containing dollar signs with single quotes to prevent Compose interpolation.
+An external volume must already exist and Compose will not remove it. Do not
+run two PostgreSQL servers against the same volume. Omit both settings for a
+fresh, project-specific database.
 
 To reuse a root-level environment file with the CLI before moving your settings,
 run `docker compose --env-file ../.env up --build` from this directory.
@@ -54,4 +66,5 @@ reads [nginx.conf](web/nginx.conf) through the separate `nginx_config` context.
 From the repository root, run
 `node --test tests/visual-studio.test.mjs tests/docker-compose.test.mjs`
 to check solution paths, build contexts, ports and volume naming without
-starting containers. The Compose configuration test uses the example file.
+starting containers. The Compose configuration test uses isolated values and
+does not load your local environment file.

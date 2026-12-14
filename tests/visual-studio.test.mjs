@@ -23,7 +23,10 @@ test('Web and Compose are selectable without joining the default backend build',
     assert.ok(entry, extension);
     const [, path, guid] = entry.match(/, "([^"]+)", "(\{[^}]+\})"/);
     await read(path);
-    if (extension === 'dcproj') assert.equal(path, 'docker\\BrainTab.Categories.Docker.dcproj');
+    if (extension === 'dcproj') {
+      assert.equal(path, 'docker\\BrainTab.Categories.Docker.dcproj');
+      assert.match(await read(path), /<DockerComposeProjectName[^>]*>braintab-categories<\/DockerComposeProjectName>/);
+    }
     assert.ok(solution.includes(guid + '.Debug|Any CPU.ActiveCfg'));
     assert.ok(!solution.split('\n').some(line => line.includes(guid) && line.includes('.Build.0')));
   }

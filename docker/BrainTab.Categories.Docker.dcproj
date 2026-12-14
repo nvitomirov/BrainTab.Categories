@@ -6,7 +6,7 @@
     <DockerDevelopmentMode>Regular</DockerDevelopmentMode>
     <DockerComposeBaseFilePath>compose</DockerComposeBaseFilePath>
     <DockerComposeProjectName Condition="'$(DockerComposeProjectName)' == ''">$(COMPOSE_PROJECT_NAME)</DockerComposeProjectName>
-    <DockerComposeProjectName Condition="'$(DockerComposeProjectName)' == ''">igrice</DockerComposeProjectName>
+    <DockerComposeProjectName Condition="'$(DockerComposeProjectName)' == ''">braintab-categories</DockerComposeProjectName>
     <DockerComposeEnvFilePath Condition="Exists('$(MSBuildProjectDirectory)\.env')">$(MSBuildProjectDirectory)\.env</DockerComposeEnvFilePath>
     <DockerServiceName>web</DockerServiceName>
     <DockerLaunchAction>LaunchBrowser</DockerLaunchAction>

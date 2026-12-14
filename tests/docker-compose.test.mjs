@@ -8,15 +8,21 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const directory = join(root, 'docker');
 
-test('Compose keeps the existing database, local ports and build contexts', async () => {
-  const env = { ...process.env, POSTGRES_PASSWORD: 'test-only' };
-  delete env.COMPOSE_PROJECT_NAME;
-  delete env.COMPOSE_FILE;
-  const { name, services, volumes } = JSON.parse(execFileSync('docker',
-    ['compose', '--env-file', '.env.example', 'config', '--format', 'json'],
-    { cwd: directory, env, encoding: 'utf8' }));
-  assert.equal(name, 'igrice');
-  assert.equal(volumes['postgres-data'].name, 'igrice_postgres-data');
+function config(overrides = {}) {
+  const env = { ...process.env, COMPOSE_DISABLE_ENV_FILE: '1', POSTGRES_PASSWORD: 'test-only' };
+  for (const key of ['COMPOSE_PROJECT_NAME', 'COMPOSE_ENV_FILES', 'POSTGRES_VOLUME_NAME', 'POSTGRES_VOLUME_EXTERNAL']) {
+    delete env[key];
+  }
+  return JSON.parse(execFileSync('docker', ['compose', '-f', 'compose.yaml', 'config', '--format', 'json'],
+    { cwd: directory, env: { ...env, ...overrides }, encoding: 'utf8' }));
+}
+
+test('Compose defaults to braintab-categories and keeps local ports and build contexts', async () => {
+  const { name, services, volumes, networks } = config();
+  assert.equal(name, 'braintab-categories');
+  assert.equal(networks.default.name, 'braintab-categories_default');
+  assert.equal(volumes['postgres-data'].name, 'braintab-categories_postgres-data');
+  assert.ok(!volumes['postgres-data'].external);
   assert.equal(services.postgres.volumes[0].source, 'postgres-data');
   assert.deepEqual(services.api.build, services.migrate.build);
   assert.equal(resolve(services.api.build.context), resolve(root));
@@ -31,4 +37,19 @@ test('Compose keeps the existing database, local ports and build contexts', asyn
     await access(dockerfile + '.dockerignore');
   }
   await access(join(services.web.build.additional_contexts.nginx_config, 'nginx.conf'));
+});
+
+test('an existing external volume can be reused without changing the project name', () => {
+  const { name, volumes } = config({
+    POSTGRES_VOLUME_NAME: 'igrice_postgres-data',
+    POSTGRES_VOLUME_EXTERNAL: 'true',
+  });
+  assert.equal(name, 'braintab-categories');
+  assert.equal(volumes['postgres-data'].name, 'igrice_postgres-data');
+  assert.equal(volumes['postgres-data'].external, true);
+});
+
+test('custom project names still isolate their database by default', () => {
+  const { volumes } = config({ COMPOSE_PROJECT_NAME: 'isolated-test' });
+  assert.equal(volumes['postgres-data'].name, 'isolated-test_postgres-data');
 });

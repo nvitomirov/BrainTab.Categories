@@ -1,5 +1,4 @@
-# Keep the original CLI project and PostgreSQL volume after moving into docker/.
-name: igrice
+name: braintab-categories
 
 x-api: &api
   build:
@@ -57,3 +56,5 @@ services:
 
 volumes:
   postgres-data:
+    name: ${POSTGRES_VOLUME_NAME:-${COMPOSE_PROJECT_NAME}_postgres-data}
+    external: ${POSTGRES_VOLUME_EXTERNAL:-false}
