@@ -15,10 +15,11 @@ The checklist reflects the current implementation and the work planned for the p
 - [ ] **Idempotent event processing** — Handle repeat event deliveries without applying the same effect more than once.
 - [x] **Room management** — Players with anonymous sessions can create, join and read rooms. PostgreSQL stores memberships, versioned join events and receipts for commands with IDs.
 - [x] **Sample responses** — The API provides sample responses for game routes still under development.
-- [x] **SignalR room subscriptions** — The hub checks session identity and room membership. A worker delivers committed `PlayerJoined` and `GameStarted` events to subscribed connections on the same API instance.
+- [x] **SignalR room subscriptions** — The hub checks session identity and room membership. A worker delivers committed `PlayerJoined`, `GameStarted`, `AnswersSubmitted` and `RoundReviewStarted` events to subscribed connections on the same API instance.
 - [x] **Game start** — The host can start a lobby with at least two players. Members can read the saved letter, deadline and personalized round snapshot.
-- [x] **Private answer entry** — Players can save, edit and clear individual cells. PostgreSQL stores the draft and optional retry receipt in one transaction.
-- [ ] **Live game updates** — Publish subsequent round changes to subscribed clients through SignalR.
+- [x] **Private answer entry** — Players can save, edit and clear individual cells. PostgreSQL stores the draft and retry receipt in one transaction.
+- [x] **Answer submission** — Players finalize saved drafts. Review opens on the last submission or when time expires.
+- [ ] **Live game updates** — Publish subsequent category changes and results to subscribed clients through SignalR.
 - [x] **React frontend foundation** — Build the browser client, local artwork, and anonymous profile session flow. Room and live game integration remain in progress.
 - [ ] **Caching** — Use Redis for short-lived game data and coordination.
 - [ ] **Reconciliation** — Restore a player's view from a personalized snapshot after reconnection and use versions to avoid applying stale responses.

@@ -16,7 +16,7 @@ function previewRoom(): RoomStateView {
     isHost: true, connected: true, score: 10, readyForNext: false, submittedRound: false };
   return {
     code: 'PREVIEW', maxSeats: 4, roundDurationSec: 90, categories: ['Grad'],
-    phase: 'waiting', roundNumber: 1, letter: 'B', phaseEndsAt: Date.now() + 60_000,
+    phase: 'lobby', roundNumber: 1, letter: 'B', phaseEndsAt: Date.now() + 60_000,
     serverNow: Date.now(), hostId: player.id,
     players: [player, { ...player, id: 'preview-guest', nickname: 'Iva', avatar: 'koala', isHost: false }],
     myAnswers: { Grad: 'Beograd' },
@@ -47,10 +47,10 @@ export function DesignPreview({ screen }: { screen: string }) {
     case 'join': return <JoinRoomScreen onBack={noop} onGoCreate={noop} onJoinRoom={noop}
       serverError={null} onClearError={noop} />;
     case 'waiting': return <WaitingRoomScreen room={room} playerId={playerId} onLeave={noop} onStartRound={noop} />;
-    case 'round': return <RoundScreen room={{ ...room, phase: 'round' }} playerId={playerId}
+    case 'round': return <RoundScreen room={{ ...room, phase: 'answering' }} playerId={playerId}
       connectionStatus="connected" autosaveState="saved" clockOffsetMs={0}
       onUpdateAnswer={noop} onFinishEarly={noop} />;
-    case 'voting': return <VotingScreen room={{ ...room, phase: 'voting' }} playerId={playerId}
+    case 'voting': return <VotingScreen room={{ ...room, phase: 'reviewing' }} playerId={playerId}
       clockOffsetMs={0} onCastVote={noop} onAdvanceVoting={noop} />;
     case 'results': return <ResultsScreen room={{ ...room, phase: 'results' }} playerId={playerId}
       onToggleReady={noop} onLeave={noop} />;

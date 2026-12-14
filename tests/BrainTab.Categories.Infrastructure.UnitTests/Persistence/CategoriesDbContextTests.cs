@@ -83,6 +83,8 @@ public class CategoriesDbContextTests
         var receipt = db.Model.GetEntityTypes().Should().ContainSingle(entity =>
             entity.GetTableName() == "room_command_receipts").Which;
         receipt.FindPrimaryKey()!.Properties.Select(p => p.Name).Should().Equal("ParticipantId", "CommandId");
+        receipt.FindProperty("CommandId")!.ClrType.Should().Be(typeof(Guid));
+        receipt.FindProperty("CommandId")!.GetColumnType().Should().Be("uuid");
     }
 
     [Test]

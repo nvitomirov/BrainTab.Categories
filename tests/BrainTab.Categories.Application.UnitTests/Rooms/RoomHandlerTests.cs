@@ -21,8 +21,8 @@ public sealed class RoomHandlerTests
         var anonymous = new Player(null);
         Func<Task> act = () => operation switch
         {
-            "create" => new CreateRoomHandler(anonymous, _store).HandleAsync(null, null, null, null, default),
-            "join" => new JoinRoomHandler(anonymous, _store).HandleAsync("ABC123", null, default),
+            "create" => new CreateRoomHandler(anonymous, _store).HandleAsync(Guid.NewGuid(), null, null, null, default),
+            "join" => new JoinRoomHandler(anonymous, _store).HandleAsync("ABC123", Guid.NewGuid(), default),
             _ => new GetRoomHandler(anonymous, _store).HandleAsync("ABC123", default)
         };
         (await act.Should().ThrowAsync<ApplicationRequestException>()).Which.Failure
@@ -40,11 +40,10 @@ public sealed class RoomHandlerTests
             .Should().Be(ApplicationRequestFailure.Invalid);
     }
 
-    [TestCase(" ")]
-    [TestCase("bad\0id")]
-    public async Task JoinRejectsInvalidCommandIds(string commandId)
+    [Test]
+    public async Task JoinRejectsEmptyCommandId()
     {
-        Func<Task> join = () => new JoinRoomHandler(_player, _store).HandleAsync("ABC123", commandId, default);
+        Func<Task> join = () => new JoinRoomHandler(_player, _store).HandleAsync("ABC123", Guid.Empty, default);
         (await join.Should().ThrowAsync<ApplicationRequestException>()).Which.Failure
             .Should().Be(ApplicationRequestFailure.Invalid);
     }
@@ -54,7 +53,7 @@ public sealed class RoomHandlerTests
     public async Task CreateRejectsColumnsThatCannotBeStoredInPostgreSql(string key, string label)
     {
         Func<Task> create = () => new CreateRoomHandler(_player, _store)
-            .HandleAsync(null, null, null, [new RoomColumn(key, label)], default);
+            .HandleAsync(Guid.NewGuid(), null, null, [new RoomColumn(key, label)], default);
         (await create.Should().ThrowAsync<ApplicationRequestException>()).Which.Failure
             .Should().Be(ApplicationRequestFailure.Invalid);
     }
@@ -63,13 +62,13 @@ public sealed class RoomHandlerTests
 
     private sealed class UnexpectedStore : IRoomStore
     {
-        public Task<RoomView> CreateAsync(Guid participantId, RoomConfiguration configuration, string? commandId,
+        public Task<RoomView> CreateAsync(Guid participantId, RoomConfiguration configuration, Guid commandId,
             CancellationToken cancellationToken) => throw new AssertionException("Unexpected room creation.");
 
-        public Task<RoomView> JoinAsync(Guid participantId, string code, string? commandId,
+        public Task<RoomView> JoinAsync(Guid participantId, string code, Guid commandId,
             CancellationToken cancellationToken) => throw new AssertionException("Unexpected room join.");
 
-        public Task<RoomView> StartAsync(Guid participantId, string code, string? commandId,
+        public Task<RoomView> StartAsync(Guid participantId, string code, Guid commandId,
             Func<Room, StartGameResult> start, CancellationToken cancellationToken)
             => throw new AssertionException("Unexpected game start.");
 
