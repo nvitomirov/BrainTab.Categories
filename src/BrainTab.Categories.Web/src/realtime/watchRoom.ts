@@ -38,13 +38,14 @@ export function watchRoom(code: string, id: string, refresh: (version?: number) 
     }
   }
 
-  function joined(event: { roomId: string; roomVersion: number }) {
-    if (!disposed && event?.roomId === id && Number.isInteger(event.roomVersion)) {
-      refresh(event.roomVersion);
-    }
+  function changed(event: { roomId: string; roomVersion?: number | null }) {
+    if (disposed || event?.roomId !== id) return;
+    if (event.roomVersion == null) refresh();
+    else if (Number.isInteger(event.roomVersion)) refresh(event.roomVersion);
   }
 
-  hub.on('PlayerJoined', joined);
+  const events = ['PlayerJoined', 'GameStarted', 'AnswersSubmitted', 'RoundReviewStarted'];
+  for (const event of events) hub.on(event, changed);
   hub.onreconnecting(() => { if (!disposed) status('offline'); });
   hub.onreconnected(connect);
   hub.onclose(retryLater);
@@ -54,7 +55,7 @@ export function watchRoom(code: string, id: string, refresh: (version?: number) 
   return () => {
     disposed = true;
     clearTimeout(retry);
-    hub.off('PlayerJoined', joined);
+    for (const event of events) hub.off(event, changed);
     if (hub.state === HubConnectionState.Connected) {
       void hub.invoke('Unsubscribe', code).catch(() => {}).finally(() => hub.stop());
     } else {

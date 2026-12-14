@@ -200,7 +200,7 @@ export const WaitingRoomScreen: React.FC<WaitingRoomScreenProps> = ({
           <button
             type="button"
             disabled={!onStartRound}
-            title={onStartRound ? undefined : 'Pokretanje runde još nije dostupno.'}
+            title={onStartRound ? undefined : 'Za početak su potrebna najmanje dva igrača.'}
             onClick={onStartRound}
             className="disabled:opacity-50 disabled:cursor-not-allowed w-full inline-flex items-center justify-center gap-2 rounded-full bg-pastel-sky text-on-pastel-sky border border-outline-variant px-6 py-3.5 font-label text-label-lg transition-opacity duration-100 ease-out hover:opacity-90 cursor-pointer"
           >

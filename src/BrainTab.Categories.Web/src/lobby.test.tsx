@@ -105,3 +105,64 @@ it('refreshes on a newer event and never rolls membership back', async () => {
   await waitFor(() => expect(request).toHaveBeenCalledTimes(5));
   expect(screen.getByText('Iva')).toBeTruthy();
 });
+
+const round = {
+  roundId: 'round-1', number: 1, letter: 'A', endsAt: new Date(Date.now() + 90000).toISOString(),
+  myAnswers: [], submittedAt: null, review: null,
+};
+const active = { ...room, phase: 'answering', stateVersion: 3, members: [host, guest], round };
+const receipt = { roundId: round.roundId, roomCode: room.roomCode, stateVersion: 4, submitted: true,
+  submittedAt: new Date().toISOString(), phase: 'answering', mock: false };
+
+it('starts a real round and waits for the final save before submitting once', async () => {
+  const request = visit('/room/ABC123', Response.json({ ...room, members: [host, guest] }),
+    Response.json({ snapshot: active, mock: false }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Pokreni rundu' }));
+  const input = await screen.findByRole('textbox');
+  expect(request.mock.calls[3][0]).toBe('/api/rooms/ABC123/start');
+  let finishSave!: (response: Response) => void;
+  request.mockImplementationOnce(() => new Promise<Response>(resolve => { finishSave = resolve; }));
+  fireEvent.change(input, { target: { value: 'Atina' } });
+  const button = screen.getByRole('button', { name: 'Završi moj unos' });
+  fireEvent.click(button);
+  fireEvent.click(button);
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(5));
+  const [path, options] = request.mock.calls[4];
+  expect(path).toBe('/api/rooms/ABC123/rounds/round-1/answers/city');
+  expect(options.method).toBe('PUT');
+  const edit = JSON.parse(options.body);
+  expect(edit.answer).toBe('Atina');
+  request.mockImplementationOnce(async (_url, init) => Response.json({ ...receipt, commandId: JSON.parse(init.body).commandId }))
+    .mockResolvedValueOnce(Response.json({ ...active, stateVersion: 4, members: [{ ...host, submittedRound: true }, guest],
+      round: { ...round, submittedAt: receipt.submittedAt, myAnswers: [{ columnId: 'city', answer: 'Atina', saved: true }] } }));
+  finishSave(Response.json({ ...edit, roomCode: room.roomCode, roundId: round.roundId, columnId: 'city', mock: false }));
+  await screen.findByText(/Završeno/);
+  expect(request.mock.calls[5][0]).toBe('/api/rooms/ABC123/rounds/round-1/submit');
+  const submit = JSON.parse(request.mock.calls[5][1].body);
+  expect(submit).toEqual({ commandId: expect.stringMatching(/^[0-9a-f-]{36}$/) });
+  expect(submit.commandId).not.toEqual(edit.commandId);
+  expect(input.hasAttribute('disabled')).toBe(true);
+  expect(request.mock.calls.filter(([url]) => url.endsWith('/submit'))).toHaveLength(1);
+});
+
+it('keeps the guest draft and blocks submission when saving fails', async () => {
+  const request = visit('/room/ABC123', Response.json({ ...active, currentPlayerId: guest.playerId }),
+    new Response(null, { status: 500 }));
+  const input = await screen.findByRole('textbox') as HTMLInputElement;
+  fireEvent.change(input, { target: { value: 'Atina' } });
+  fireEvent.click(screen.getByText('Završi moj unos'));
+  await screen.findByRole('alert');
+  expect(input.value).toBe('Atina');
+  expect(input.disabled).toBe(false);
+  expect(request.mock.calls.some(([url]) => url.endsWith('/submit'))).toBe(false);
+});
+
+it('reuses the submit UUID after an ambiguous network failure', async () => {
+  const request = visit('/room/ABC123', Response.json(active));
+  request.mockRejectedValueOnce(new Error('offline')).mockRejectedValueOnce(new Error('offline'));
+  fireEvent.click(await screen.findByText('Završi moj unos'));
+  await screen.findByRole('alert');
+  fireEvent.click(screen.getByRole('button', { name: /Ponovi predaju/ }));
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(5));
+  expect(request.mock.calls[3][1].body).toEqual(request.mock.calls[4][1].body);
+});

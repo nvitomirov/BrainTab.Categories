@@ -4,8 +4,13 @@ React and TypeScript client using the imported screen layouts from the supplied
 `braintab.categories-fe-project.zip`. Profile creation and restoration use the
 ASP.NET Core anonymous session. Players can create a room, join via a six-character
 code or invitation, and reload their personalized lobby at `/room/:code`.
-Returning home preserves membership. Start and leave commands are disabled until
-the backend persists those operations.
+Returning home preserves membership. Hosts can start once two players have joined.
+During answering, the client queues cell edits by column ID and waits for every
+save acknowledgement before submitting. An unsuccessful save keeps the draft
+editable. An ambiguous submit failure keeps the inputs locked and retries with
+the same UUID. Refreshing restores the server snapshot, including submission
+status. Review displays the first active category and its deadline. Casting
+votes and leaving the room are separate features.
 
 ## Development
 
@@ -58,8 +63,9 @@ is authoritative. Existing profiles are displayed read-only because this API
 currently supports creation and retrieval. Identity and session tokens are never
 written to browser storage by this client.
 
-The lobby subscribes to SignalR after membership is confirmed. A PlayerJoined
-event triggers a personalized HTTP read. Reconnecting repeats the subscription
+The client stays subscribed to SignalR during play. PlayerJoined, GameStarted,
+AnswersSubmitted and RoundReviewStarted trigger personalized HTTP reads when
+their version is newer or unavailable. Reconnecting repeats the subscription
 and read to cover missed events. An older state version cannot replace a newer one.
 
 ## Design previews
@@ -91,6 +97,8 @@ profile submission and all seven screen fixtures. The production build includes
 strict TypeScript checking. To check two independent sessions against a disposable local stack, set
 `BRAINTAB_LOBBY_TEST_URL` to the local API or web origin and run
 `npm test -- src/lobby.integration.test.ts`. This creates test profiles and rooms.
+Use the API with the submit endpoint and UUID migration applied. Two independent
+sessions verify draft privacy, retries and both round notifications.
 Without this variable the integration suite is skipped.
 
 Backend session integration tests reside in

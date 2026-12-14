@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router';
 import { QueryClient, QueryClientProvider, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '../../api/http';
-import { createRoom, getRoom, joinRoom, roomError, type Room } from '../../api/rooms';
+import { ActiveGame } from './ActiveGame';
+import { startRound, createRoom, getRoom, joinRoom, roomError, type Room } from '../../api/rooms';
 import { CreateRoomScreen } from '../../screens/CreateRoomScreen';
 import { JoinRoomScreen } from '../../screens/JoinRoomScreen';
 import { WaitingRoomScreen } from '../../screens/WaitingRoomScreen';
@@ -57,10 +58,24 @@ function RoomForm({ expire, create }: SessionProps & { create?: boolean }) {
 function Lobby({ expire }: SessionProps) {
   const code = useParams().code!.toUpperCase();
   const navigate = useNavigate();
+  const client = useQueryClient();
+  const startId = useRef<string | null>(null);
+  const start = useMutation({
+    mutationFn: () => startRound(code, startId.current ??= crypto.randomUUID()),
+    onSuccess: room => client.setQueryData(['room', code], room),
+    onError: () => { void client.invalidateQueries({ queryKey: ['room', code] }); },
+    retry: false,
+  });
+  useExpiry(start.error, expire);
   const query = useQuery({
     queryKey: ['room', code],
     queryFn: ({ signal }) => getRoom(code, signal),
     staleTime: 1000,
+    refetchInterval: query => {
+      const data = query.state.data as Room | undefined;
+      if (data?.phase !== 'answering' || !data.round) return false;
+      return Math.max(2000, Date.parse(data.round.endsAt) - Date.now() + 500);
+    },
     structuralSharing: (previous, incoming) => {
       const old = previous as Room | undefined;
       const next = incoming as Room;
@@ -73,6 +88,10 @@ function Lobby({ expire }: SessionProps) {
   const status = useLiveRoom(room);
   const home = () => navigate('/');
   if (query.isPending) return <p role="status">Učitavanje sobe…</p>;
+  if (room?.round && (room.phase === 'answering' || room.phase === 'reviewing')) {
+    return <ActiveGame key={room.round.roundId} room={room} round={room.round}
+      refresh={() => void query.refetch()} expire={expire} offline={status === 'offline'} />;
+  }
   if (!room || query.isError || room.phase !== 'lobby') {
     return <main className="lined-paper max-w-md mx-auto p-6 rounded-lg">
       <p role="alert">{roomError(query.error) ?? 'Igra je već počela.'}</p>
@@ -84,7 +103,9 @@ function Lobby({ expire }: SessionProps) {
     {status === 'offline' && <p role="status" className="text-center">
       Veza je prekinuta. Pokušavamo ponovo…
     </p>}
-    <WaitingRoomScreen playerId={room.currentPlayerId} onLeave={home} room={{
+    {start.error && <p role="alert">{roomError(start.error)}</p>}
+    <WaitingRoomScreen onStartRound={room.members.length >= 2 && !start.isPending ? () => start.mutate() : undefined}
+      playerId={room.currentPlayerId} onLeave={home} room={{
       code: room.roomCode, invitationPath: room.invitationPath, hostId: room.hostPlayerId,
       maxSeats: room.configuration.playerCapacity, roundDurationSec: room.configuration.roundDurationSeconds,
       categories: room.configuration.columns.map(column => column.name),

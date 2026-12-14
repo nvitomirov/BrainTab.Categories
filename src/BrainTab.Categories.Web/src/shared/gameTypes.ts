@@ -1,6 +1,6 @@
 export type AvatarId = 'fox' | 'frog' | 'koala' | 'panda' | 'bear';
 
-export type RoomPhase = 'waiting' | 'round' | 'voting' | 'results';
+export type GamePhase = 'lobby' | 'answering' | 'reviewing' | 'results' | 'finished';
 
 export type VoteChoice = 'accept' | 'reject';
 
@@ -78,7 +78,7 @@ export interface RoomStateView {
   maxSeats: number;
   roundDurationSec: number;
   categories: string[];
-  phase: RoomPhase;
+  phase: GamePhase;
   roundNumber: number;
   letter: string;
   phaseEndsAt: number | null;

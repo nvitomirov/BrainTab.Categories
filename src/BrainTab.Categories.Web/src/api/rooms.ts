@@ -3,16 +3,27 @@ import { ApiError, post, request } from './http';
 
 const id = z.string().min(1);
 const codePattern = /^[A-Z0-9]{6}$/;
+const review = z.object({
+  column: z.object({ id, name: id }), endsAt: z.iso.datetime({ offset: true }),
+  answers: z.array(z.object({ authorId: id, authorNickname: z.string().nullable(), text: z.string() })),
+});
+const round = z.object({
+  roundId: id, number: z.int().positive(), letter: id, endsAt: z.iso.datetime({ offset: true }),
+  submittedAt: z.iso.datetime({ offset: true }).nullable(),
+  myAnswers: z.array(z.object({ columnId: id, answer: z.string() })).nullable(),
+  review: review.nullable(),
+});
+export type ActiveRound = z.infer<typeof round>;
 const snapshot = z.object({
   roomId: id, roomCode: z.string().regex(codePattern), invitationPath: id,
-  stateVersion: z.int().positive(), phase: z.enum(['lobby', 'inGame']),
+  stateVersion: z.int().positive(), phase: z.enum(['lobby', 'answering', 'reviewing', 'results', 'finished']), round: round.nullable(),
   currentPlayerId: id, hostPlayerId: id, mock: z.literal(false),
   configuration: z.object({
     playerCapacity: z.int().min(2).max(8), roundDurationSeconds: z.int().min(30).max(300),
     reviewDurationSeconds: z.int().positive(), columns: z.array(z.object({ id, name: id })).nonempty(),
   }),
   members: z.array(z.object({
-    playerId: id, nickname: id, avatar: z.string().nullable(), isHost: z.boolean(), isActive: z.boolean(),
+    playerId: id, nickname: id, avatar: z.string().nullable(), isHost: z.boolean(), isActive: z.boolean(), submittedRound: z.boolean().default(false),
   })),
 }).refine(room => room.invitationPath === '/join/' + room.roomCode &&
   room.members.some(m => m.playerId === room.currentPlayerId) &&
@@ -62,4 +73,25 @@ export function roomError(error: Error | null) {
       return 'Zahtev nije prihvaćen. Proveri stanje sobe.';
     default: return error.message;
   }
+}
+
+export async function startRound(code: string, commandId: string) {
+  const result = await request('/rooms/' + code + '/start', command, post({ commandId }));
+  if (result.snapshot.roomCode !== code || !result.snapshot.round) throw new Error('Neispravna runda.');
+  return result.snapshot;
+}
+
+export function saveAnswer(code: string, roundId: string, columnId: string, answer: string, commandId: string) {
+  return request('/rooms/' + code + '/rounds/' + roundId + '/answers/' + encodeURIComponent(columnId),
+    z.object({ mock: z.literal(false), commandId: z.literal(commandId), roomCode: z.literal(code),
+      roundId: z.literal(roundId), columnId: z.literal(columnId) }),
+    { ...post({ commandId, answer }), method: 'PUT' });
+}
+
+export function submitAnswers(code: string, roundId: string, commandId: string) {
+  return request('/rooms/' + code + '/rounds/' + roundId + '/submit', z.object({
+    mock: z.literal(false), commandId: z.literal(commandId), roomCode: z.literal(code),
+    roundId: z.literal(roundId), submitted: z.literal(true),
+    stateVersion: z.int().positive(), phase: z.enum(['answering', 'reviewing']),
+  }), post({ commandId }));
 }

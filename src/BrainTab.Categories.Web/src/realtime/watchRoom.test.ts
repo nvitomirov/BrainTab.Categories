@@ -38,3 +38,15 @@ it('subscribes before the first refresh, filters events and resubscribes after d
   joined({ roomId: 'r1', roomVersion: 3 });
   expect(refresh).toHaveBeenCalledTimes(3);
 });
+
+it.each(['GameStarted', 'AnswersSubmitted', 'RoundReviewStarted'])('refreshes only the subscribed room for %s', async name => {
+  const { on, refresh, dispose } = setup();
+  await vi.waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+  const listener = on.mock.calls.find(([event]) => event === name)?.[1];
+  expect(listener).toBeDefined();
+  listener!({ roomId: 'r2', roomVersion: 4 });
+  listener!({ roomId: 'r1', roomVersion: 5 });
+  expect(refresh).toHaveBeenCalledTimes(2);
+  expect(refresh).toHaveBeenLastCalledWith(5);
+  dispose();
+});
