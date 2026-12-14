@@ -32,6 +32,7 @@ The .NET solution includes the API, domain, application, infrastructure, and fiv
 
 - [10. Room and round states](04-game-flow/10-room-states.md)
 - [11. Round lifecycle](04-game-flow/11-round-lifecycle.md)
+  - [Post-MVP final countdown](04-game-flow/final-countdown.md)
 
 ## 05. Participant sequences
 

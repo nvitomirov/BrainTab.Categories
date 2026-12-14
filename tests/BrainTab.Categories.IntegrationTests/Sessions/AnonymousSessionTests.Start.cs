@@ -32,10 +32,10 @@ public sealed partial class AnonymousSessionTests
         using var anonymous = CreateClient(app);
         using var host = CreateClient(app, (await CreateProfileAsync(anonymous, "Host")).Token);
         using var other = CreateClient(app, (await CreateProfileAsync(anonymous, "Other")).Token);
-        var created = await CreateRoomAsync(host, new { commandId = "create" });
+        var created = await CreateRoomAsync(host, new { commandId = CreateId });
         var code = created.GetProperty("roomCode").GetString()!;
         if (scenario is not ("solo" or "outsider"))
-            await JoinRoomAsync(other, code, "join");
+            await JoinRoomAsync(other, code, JoinId);
         if (scenario == "expired")
             clock.Now = StartedAt.AddDays(8);
         var sender = scenario switch
@@ -45,7 +45,7 @@ public sealed partial class AnonymousSessionTests
             _ => host
         };
         var target = scenario switch { "invalid-code" => "!", "missing" => "000000", _ => code };
-        var commandId = scenario switch { "invalid-command" => " ", "reused-id" => "create", _ => "start" };
+        var commandId = scenario switch { "invalid-command" => Guid.Empty, "reused-id" => CreateId, _ => StartId };
         using var response = await sender.PostAsJsonAsync($"/api/rooms/{target}/start", new { commandId });
         response.StatusCode.Should().Be(expected);
         await using var db = new CategoriesDbContext(_options);
@@ -63,12 +63,12 @@ public sealed partial class AnonymousSessionTests
         using var anonymous = CreateClient(app);
         using var host = CreateClient(app, (await CreateProfileAsync(anonymous, "Host")).Token);
         using var guest = CreateClient(app, (await CreateProfileAsync(anonymous, "Guest")).Token);
-        var created = await CreateRoomAsync(host, new { configuration = new { roundDurationSeconds = 45 } });
+        var created = await CreateRoomAsync(host, new { commandId = Guid.NewGuid(), configuration = new { roundDurationSeconds = 45 } });
         var code = created.GetProperty("roomCode").GetString()!;
-        await JoinRoomAsync(guest, code, "join");
+        await JoinRoomAsync(guest, code, JoinId);
         var path = $"/api/rooms/{code.ToLowerInvariant()}/start";
-        var responses = await Task.WhenAll(host.PostAsJsonAsync(path, new { commandId = "start" }),
-            host.PostAsJsonAsync(path, new { commandId = sameId ? "start" : "other" }));
+        var responses = await Task.WhenAll(host.PostAsJsonAsync(path, new { commandId = StartId }),
+            host.PostAsJsonAsync(path, new { commandId = sameId ? StartId : Guid.NewGuid() }));
         using var first = responses[0];
         using var second = responses[1];
         responses.Select(r => r.StatusCode).Should().BeEquivalentTo(
@@ -78,7 +78,7 @@ public sealed partial class AnonymousSessionTests
         var result = await responses.First(r => r.IsSuccessStatusCode).Content.ReadFromJsonAsync<JsonElement>();
         result.GetProperty("mock").GetBoolean().Should().BeFalse();
         var snapshot = result.GetProperty("snapshot");
-        snapshot.GetProperty("phase").GetString().Should().Be("entry");
+        snapshot.GetProperty("phase").GetString().Should().Be("answering");
         snapshot.GetProperty("stateVersion").GetInt32().Should().Be(3);
         var round = snapshot.GetProperty("round");
         round.GetProperty("number").GetInt32().Should().Be(1);
@@ -94,7 +94,7 @@ public sealed partial class AnonymousSessionTests
             WHERE event_type = 'GameStarted' AND payload->>'roomId' = {id.ToString()}
             """).SingleAsync();
         events.Should().Be(1);
-        using var repeat = await host.PostAsync(path, null);
+        using var repeat = await host.PostAsJsonAsync(path, new { commandId = Guid.NewGuid() });
         repeat.StatusCode.Should().Be(HttpStatusCode.Conflict);
     }
 
@@ -107,11 +107,11 @@ public sealed partial class AnonymousSessionTests
         var (_, token) = await CreateProfileAsync(anonymous, "Guest");
         using var host = CreateClient(app, (await CreateProfileAsync(anonymous, "Host")).Token);
         using var guest = CreateClient(app, token);
-        var room = await CreateRoomAsync(host, new { });
+        var room = await CreateRoomAsync(host, new { commandId = Guid.NewGuid() });
         var code = room.GetProperty("roomCode").GetString()!;
         var path = $"/api/rooms/{code}";
-        await JoinRoomAsync(guest, code, "join");
-        var command = new { commandId = "start" };
+        await JoinRoomAsync(guest, code, JoinId);
+        var command = new { commandId = StartId };
         using var response = await host.PostAsJsonAsync(path + "/start", command);
         response.EnsureSuccessStatusCode();
         var original = await response.Content.ReadFromJsonAsync<JsonElement>();
@@ -133,8 +133,9 @@ public sealed partial class AnonymousSessionTests
         {
             await Task.Delay(100, timeout.Token);
             review = await guest.GetFromJsonAsync<JsonElement>(path, timeout.Token);
-        } while (review.GetProperty("phase").GetString() == "entry");
-        review.GetProperty("phase").GetString().Should().Be("review");
+        } while (review.GetProperty("phase").GetString() == "answering");
+        review.GetProperty("phase").GetString().Should().Be("reviewing");
+        review.GetProperty("stateVersion").GetInt32().Should().Be(4);
         review.GetProperty("round").GetProperty("activeColumnId").GetString().Should().Be("city");
         review.GetRawText().Should().Contain("Private City").And.NotContain("Hidden Country");
         using var replay = await host.PostAsJsonAsync(path + "/start", command);
@@ -149,18 +150,18 @@ public sealed partial class AnonymousSessionTests
         var (hostId, token) = await CreateProfileAsync(anonymous, "Host");
         using var host = CreateClient(app, token);
         using var guest = CreateClient(app, (await CreateProfileAsync(anonymous, "Guest")).Token);
-        var room = await CreateRoomAsync(host, new { });
+        var room = await CreateRoomAsync(host, new { commandId = Guid.NewGuid() });
         var code = room.GetProperty("roomCode").GetString()!;
         var id = room.GetProperty("roomId").GetGuid();
-        await JoinRoomAsync(guest, code, "join");
+        await JoinRoomAsync(guest, code, JoinId);
         await using var db = new CategoriesDbContext(_options);
         var store = RoomStoreFactory.Create(db);
         Task<RoomView> Start() =>
-            store.StartAsync(hostId, code, "retry-start", lobby =>
+            store.StartAsync(hostId, code, Guid.Parse("00000000-0000-4000-8000-000000000001"), lobby =>
                 new StartGameResult(Round.Start(lobby, StartedAt, "Dž"), lobby.StartGame(lobby.HostMemberId)), default);
         await db.Database.ExecuteSqlRawAsync("""
             ALTER TABLE room_command_receipts ADD CONSTRAINT reject_start_test
-            CHECK (command_id <> 'retry-start') NOT VALID
+            CHECK (command_id <> '00000000-0000-4000-8000-000000000001') NOT VALID
             """);
         try
         {
@@ -190,23 +191,23 @@ public sealed partial class AnonymousSessionTests
         var (_, token) = await CreateProfileAsync(anonymous, "Guest");
         using var host = CreateClient(app, (await CreateProfileAsync(anonymous, "Host")).Token);
         using var guest = CreateClient(app, token);
-        var room = await CreateRoomAsync(host, new { });
+        var room = await CreateRoomAsync(host, new { commandId = Guid.NewGuid() });
         var code = room.GetProperty("roomCode").GetString()!;
-        await JoinRoomAsync(guest, code, "join");
+        await JoinRoomAsync(guest, code, JoinId);
         await using var connection = GameConnection(app, token);
         var received = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
         connection.On<JsonElement>("GameStarted", value => received.TrySetResult(value));
         await connection.StartAsync();
         await connection.InvokeAsync("Subscribe", code);
-        var otherRoom = await CreateRoomAsync(guest, new { });
+        var otherRoom = await CreateRoomAsync(guest, new { commandId = Guid.NewGuid() });
         var otherCode = otherRoom.GetProperty("roomCode").GetString()!;
-        await JoinRoomAsync(host, otherCode, "join-other");
+        await JoinRoomAsync(host, otherCode, Guid.NewGuid());
         await using var other = GameConnection(app, token);
         var otherReceived = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
         other.On<JsonElement>("GameStarted", value => otherReceived.TrySetResult(value));
         await other.StartAsync();
         await other.InvokeAsync("Subscribe", otherCode);
-        using var response = await host.PostAsync($"/api/rooms/{code}/start", null);
+        using var response = await host.PostAsJsonAsync($"/api/rooms/{code}/start", new { commandId = Guid.NewGuid() });
         response.EnsureSuccessStatusCode();
         var notice = await received.Task.WaitAsync(TimeSpan.FromSeconds(12));
         var snapshot = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("snapshot");
@@ -214,7 +215,7 @@ public sealed partial class AnonymousSessionTests
         notice.GetProperty("roomId").GetGuid().Should().Be(room.GetProperty("roomId").GetGuid());
         notice.GetProperty("roundId").GetGuid().Should().Be(snapshot.GetProperty("round").GetProperty("roundId").GetGuid());
         notice.GetProperty("roomVersion").GetInt32().Should().Be(snapshot.GetProperty("stateVersion").GetInt32());
-        using var second = await guest.PostAsync($"/api/rooms/{otherCode}/start", null);
+        using var second = await guest.PostAsJsonAsync($"/api/rooms/{otherCode}/start", new { commandId = Guid.NewGuid() });
         second.EnsureSuccessStatusCode();
         var otherNotice = await otherReceived.Task.WaitAsync(TimeSpan.FromSeconds(12));
         otherNotice.GetProperty("roomId").GetGuid().Should().Be(otherRoom.GetProperty("roomId").GetGuid());

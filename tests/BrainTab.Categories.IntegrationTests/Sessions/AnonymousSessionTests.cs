@@ -205,7 +205,7 @@ public sealed partial class AnonymousSessionTests
         using var guest = CreateClient(app, guestToken);
         var review = await guest.GetFromJsonAsync<JsonElement>($"{route}/current");
         var answerId = review.GetProperty("answers")[0].GetProperty("answerId").GetGuid();
-        using var vote = await guest.PostAsJsonAsync($"{route}/{answerId}/votes", new { accepted = true, columnId = "city" });
+        using var vote = await guest.PostAsJsonAsync($"{route}/{answerId}/votes", new { commandId = Guid.NewGuid(), accepted = true, columnId = "city" });
         vote.StatusCode.Should().Be(HttpStatusCode.OK);
         var saved = await rounds.LoadAsync(round.Id);
         saved!.Votes.Should().ContainSingle().Which.VoterId.Should().Be(room.Members[1].Id);

@@ -232,8 +232,8 @@ namespace BrainTab.Categories.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("participant_id");
 
-                    b.Property<string>("CommandId")
-                        .HasColumnType("text")
+                    b.Property<Guid>("CommandId")
+                        .HasColumnType("uuid")
                         .HasColumnName("command_id");
 
                     b.Property<string>("RequestHash")

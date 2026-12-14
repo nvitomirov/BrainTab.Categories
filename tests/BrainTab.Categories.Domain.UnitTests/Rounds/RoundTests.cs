@@ -69,6 +69,22 @@ public class RoundTests
     }
 
     [Test]
+    public void SubmitSavedAnswers_RecognizesOnlyTheFirstSubmissionWithoutShorteningTheDeadline()
+    {
+        var (round, ana, marko) = StartRound();
+        var deadline = round.EndsAt;
+        round.SaveAnswer(ana, new("city", "Niš"), round.StartedAt);
+        var first = round.SubmitSavedAnswers(ana, round.StartedAt);
+        first.IsFirstSubmission.Should().BeTrue();
+        first.Review.Should().BeNull();
+        round.EndsAt.Should().Be(deadline);
+        round.GetSubmission(ana).Answers.Should().Equal(new RoundAnswer("city", "Niš"));
+        var last = round.SubmitSavedAnswers(marko, round.StartedAt);
+        last.IsFirstSubmission.Should().BeFalse();
+        last.Review.Should().NotBeNull();
+    }
+
+    [Test]
     public void Start_SetsTheDeadlineFromTheRoomConfiguration()
     {
         var room = Room.Create(Guid.NewGuid(), "K7M4PX");

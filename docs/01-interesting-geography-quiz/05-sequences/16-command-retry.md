@@ -8,11 +8,11 @@ sequenceDiagram
     participant API as ASP.NET Core<br/>API
     participant DB as PostgreSQL
 
-    Browser->>API: Save answer commandId=123
+    Browser->>API: Save answer commandId=dc8c1657-d307-4013-aac6-c83f8bec1a47
     API->>DB: Commits answer and receipt together
     API-->>Browser: Timeout before response
 
-    Browser->>API: Retry commandId=123
+    Browser->>API: Retry commandId=dc8c1657-d307-4013-aac6-c83f8bec1a47
     API->>DB: Checks command receipt
 
     alt Command already processed
@@ -24,6 +24,6 @@ sequenceDiagram
     end
 ```
 
-The session identifies the participant. Each edit can include a distinct command ID. Matching retries return the original acknowledgement without touching the current draft. A different edit with the same participant and command ID returns HTTP 409.
+The session identifies the participant. Each edit requires a distinct UUID. Matching retries return the original acknowledgement without touching the current draft. A different edit with the same participant and command ID returns HTTP 409.
 
 [← Documentation index](../00-index.md)

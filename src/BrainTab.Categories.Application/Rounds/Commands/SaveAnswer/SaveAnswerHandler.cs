@@ -6,9 +6,9 @@ using BrainTab.Categories.Domain.Rounds;
 namespace BrainTab.Categories.Application.Rounds.Commands.SaveAnswer;
 
 public sealed record SaveAnswerCommand(Guid ParticipantId, string RoomCode, Guid RoundId,
-    string ColumnId, string Answer, string? CommandId);
+    string ColumnId, string Answer, Guid CommandId);
 
-public sealed record SavedAnswerResult(string? CommandId, string RoomCode, Guid RoundId, string ColumnId,
+public sealed record SavedAnswerResult(Guid CommandId, string RoomCode, Guid RoundId, string ColumnId,
     Guid PlayerId, string Answer, DateTimeOffset SavedAt, int StateVersion);
 
 public interface ISaveAnswerStore
@@ -20,7 +20,7 @@ public interface ISaveAnswerStore
 public sealed class SaveAnswerHandler(ICurrentParticipant current, ISaveAnswerStore store, TimeProvider clock)
 {
     public Task<SavedAnswerResult> HandleAsync(string code, Guid roundId, string columnId, string? answer,
-        string? commandId, CancellationToken cancellationToken)
+        Guid commandId, CancellationToken cancellationToken)
     {
         var participant = RoomRequest.RequireParticipant(current);
         if (roundId == Guid.Empty || string.IsNullOrWhiteSpace(columnId) || columnId.Contains('\0')

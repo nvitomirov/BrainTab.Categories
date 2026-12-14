@@ -5,4 +5,5 @@ public sealed record RoundReviewStarted(
     Guid RoundId,
     string CategoryKey,
     DateTimeOffset ReviewStartedAt,
-    DateTimeOffset ReviewEndsAt);
+    DateTimeOffset ReviewEndsAt,
+    int? RoomVersion = null);
