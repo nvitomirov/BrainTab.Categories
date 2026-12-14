@@ -119,7 +119,7 @@ Record worker start and graceful stop once. In the [expiration worker](../../src
 
 Create `compose.logging.yaml` with a development-only Seq service, loopback UI binding, restricted ingestion, persistent volume and retention limit. Verify license terms and configure authentication before enabling it. Supply ingestion credentials through local secrets. Use Compose service discovery from the API and a separate loopback address for the UI.
 
-Proposed command once the overlay exists
+Once the overlay exists, run this command from the [Docker directory](../../docker/README.md).
 
 ```powershell
 docker compose -f compose.yaml -f compose.logging.yaml up -d
