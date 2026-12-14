@@ -52,7 +52,10 @@ Compose starts PostgreSQL, applies the database migrations, builds the React web
 
 Open the React client at [http://localhost:8080](http://localhost:8080), Swagger UI at [http://localhost:5188/swagger](http://localhost:5188/swagger), and the [health endpoint](http://localhost:5188/api/health). The web container serves the SPA and proxies `/api` and `/hubs/game` to the API, so browser requests use one origin.
 
-With the stack running, execute the Docker smoke checks from the repository root.
+With a disposable stack running, execute the Docker smoke checks from the repository root
+using Node.js 24. They verify SPA routes, static assets, profile cookies and SignalR
+authentication through Nginx. They create test profiles in PostgreSQL. Set
+`BRAINTAB_WEB_PORT` if the web container uses a host port other than 8080.
 
 ```sh
 node --test tests/docker-web.test.mjs
