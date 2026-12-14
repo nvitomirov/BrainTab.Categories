@@ -8,16 +8,59 @@ namespace BrainTab.Categories.ApiTests;
 
 public sealed class ApiRoutesTests
 {
+    [TestCase("lobby")]
+    [TestCase("answering")]
+    [TestCase("reviewing")]
+    [TestCase("results")]
+    public async Task ResyncUsesCanonicalGamePhases(string phase)
+    {
+        using var app = new WebApplicationFactory<Program>();
+        using var client = app.CreateClient();
+        var snapshot = await client.GetFromJsonAsync<JsonElement>($"/api/rooms/GEOG42/resync?phase={phase}");
+        Assert.That(snapshot.GetProperty("phase").GetString(), Is.EqualTo(phase));
+    }
+
+    [TestCase("/api/rooms")]
+    [TestCase("/api/rooms/GEOG42/join")]
+    [TestCase("/api/rooms/GEOG42/start")]
+    [TestCase("/api/rooms/GEOG42/rounds/round-001/continue")]
+    [TestCase("/api/rooms/GEOG42/leave")]
+    [TestCase("/api/rooms/GEOG42/rounds/11111111-1111-1111-1111-111111111111/reviews/22222222-2222-2222-2222-222222222222/votes")]
+    [TestCase("/api/rooms/GEOG42/rounds/11111111-1111-1111-1111-111111111111/answers/city")]
+    public async Task MissingCommandIdIsRejected(string path)
+    {
+        using var app = new WebApplicationFactory<Program>();
+        using var client = app.CreateClient();
+        var body = new { answer = "Atina", accepted = true, columnId = "city" };
+        using var response = path.Contains("/answers/")
+            ? await client.PutAsJsonAsync(path, body)
+            : await client.PostAsJsonAsync(path, body);
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+    }
+
+    [TestCase("not-a-guid")]
+    [TestCase("00000000-0000-0000-0000-000000000000")]
+    public async Task RejectsInvalidCommandIds(string commandId)
+    {
+        using var app = new WebApplicationFactory<Program>();
+        using var client = app.CreateClient();
+        using var response = await client.PostAsJsonAsync("/api/rooms/GEOG42/leave", new { commandId });
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+    }
+
     [TestCase("POST", "/api/rooms")]
     [TestCase("POST", "/api/rooms/GEOG42/join")]
     [TestCase("POST", "/api/rooms/GEOG42/start")]
     [TestCase("PUT", "/api/rooms/GEOG42/rounds/11111111-1111-1111-1111-111111111111/answers/city")]
+    [TestCase("POST", "/api/rooms/GEOG42/rounds/11111111-1111-1111-1111-111111111111/submit")]
     [TestCase("GET", "/api/rooms/GEOG42")]
     public async Task RoomRoutesRequirePostgreSql(string method, string path)
     {
         using var app = new WebApplicationFactory<Program>();
         using var client = app.CreateClient();
         using var request = new HttpRequestMessage(new HttpMethod(method), path);
+        if (method != "GET")
+            request.Content = JsonContent.Create(new { commandId = Guid.NewGuid(), answer = "Test" });
         using var response = await client.SendAsync(request);
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable));
     }
@@ -30,7 +73,7 @@ public sealed class ApiRoutesTests
         using var app = new WebApplicationFactory<Program>();
         using var client = app.CreateClient();
         client.DefaultRequestHeaders.Add("X-Mock-Player", player);
-        using var response = await client.PostAsJsonAsync("/api/rooms/GEOG42/rounds/round-001/continue", new { });
+        using var response = await client.PostAsJsonAsync("/api/rooms/GEOG42/rounds/round-001/continue", new { commandId = Guid.NewGuid() });
         var result = await response.Content.ReadFromJsonAsync<JsonElement>();
 
         Assert.That(result.GetProperty("playerId").GetString(), Is.EqualTo(playerId));
@@ -45,9 +88,9 @@ public sealed class ApiRoutesTests
         using var app = new WebApplicationFactory<Program>();
         using var client = app.CreateClient();
         const string room = "/api/rooms/GEOG42/resync";
-        var entry = (await client.GetFromJsonAsync<JsonElement>($"{room}?phase=entry")).GetProperty("round");
-        var review = (await client.GetFromJsonAsync<JsonElement>($"{room}?phase=review")).GetProperty("round");
-        var resync = (await client.GetFromJsonAsync<JsonElement>($"{room}?phase=review")).GetProperty("round");
+        var entry = (await client.GetFromJsonAsync<JsonElement>($"{room}?phase=answering")).GetProperty("round");
+        var review = (await client.GetFromJsonAsync<JsonElement>($"{room}?phase=reviewing")).GetProperty("round");
+        var resync = (await client.GetFromJsonAsync<JsonElement>($"{room}?phase=reviewing")).GetProperty("round");
         var startedAt = entry.GetProperty("startedAt").GetDateTimeOffset();
         var endsAt = entry.GetProperty("endsAt").GetDateTimeOffset();
         Assert.That(endsAt - startedAt, Is.EqualTo(TimeSpan.FromSeconds(90)));
@@ -86,10 +129,10 @@ public sealed class ApiRoutesTests
         var routes = new (HttpMethod Method, string Path, object? Body)[]
         {
             (HttpMethod.Get, "/api/health", null),
-            (HttpMethod.Get, "/api/rooms/GEOG42/resync?phase=entry", null),
+            (HttpMethod.Get, "/api/rooms/GEOG42/resync?phase=answering", null),
             (HttpMethod.Get, "/api/rooms/GEOG42/rounds/round-001/results", null),
-            (HttpMethod.Post, "/api/rooms/GEOG42/rounds/round-001/continue", new { commandId = "continue-1" }),
-            (HttpMethod.Post, "/api/rooms/GEOG42/leave", new { commandId = "leave-1" })
+            (HttpMethod.Post, "/api/rooms/GEOG42/rounds/round-001/continue", new { commandId = Guid.NewGuid() }),
+            (HttpMethod.Post, "/api/rooms/GEOG42/leave", new { commandId = Guid.NewGuid() })
         };
 
         foreach (var (method, path, body) in routes)
@@ -115,7 +158,7 @@ public sealed class ApiRoutesTests
         const string reviewPath = "/api/rooms/GEOG42/rounds/round-001/reviews";
         using var review = await client.GetAsync($"{reviewPath}/current");
         using var vote = await client.PostAsJsonAsync($"{reviewPath}/answer-marko-city/votes",
-            new { accepted = true, columnId = "city" });
+            new { commandId = Guid.NewGuid(), accepted = true, columnId = "city" });
 
         Assert.That(review.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
         Assert.That(vote.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
@@ -128,8 +171,8 @@ public sealed class ApiRoutesTests
         using var client = app.CreateClient();
         client.DefaultRequestHeaders.Add("X-Mock-Player", "marko");
 
-        var entry = await client.GetFromJsonAsync<JsonElement>("/api/rooms/GEOG42/resync?phase=entry");
-        var review = await client.GetFromJsonAsync<JsonElement>("/api/rooms/GEOG42/resync?phase=review");
+        var entry = await client.GetFromJsonAsync<JsonElement>("/api/rooms/GEOG42/resync?phase=answering");
+        var review = await client.GetFromJsonAsync<JsonElement>("/api/rooms/GEOG42/resync?phase=reviewing");
 
         Assert.Multiple(() =>
         {
@@ -173,7 +216,19 @@ public sealed class ApiRoutesTests
             Assert.That(document.RootElement.GetProperty("openapi").GetString(), Does.StartWith("3."));
             Assert.That(document.RootElement.GetProperty("paths").GetProperty("/api/rooms").TryGetProperty("post", out _), Is.True);
             Assert.That(document.RootElement.GetProperty("paths").GetProperty("/api/rooms/{code}/rounds/{roundId}/answers/{columnId}").TryGetProperty("put", out _), Is.True);
-            Assert.That(operations.Length, Is.EqualTo(15));
+            Assert.That(operations, Has.Length.EqualTo(16));
+            Assert.That(operations.Any(op => op.Path == "/api/rooms/{code}/rounds/{roundId}/submit"
+                && op.Method == "post"), Is.True);
+            var schemas = document.RootElement.GetProperty("components").GetProperty("schemas");
+            foreach (var name in new[] { "CreateRoomRequest", "CommandRequest", "SaveAnswerRequest", "VoteRequest" })
+            {
+                var schema = schemas.GetProperty(name);
+                Assert.That(schema.GetProperty("required").EnumerateArray().Select(p => p.GetString()), Does.Contain("commandId"));
+                Assert.That(schema.GetProperty("properties").GetProperty("commandId").GetProperty("format").GetString(),
+                    Is.EqualTo("uuid"));
+            }
+            Assert.That(schemas.GetProperty("GamePhase").GetProperty("enum").EnumerateArray().Select(v => v.GetString()),
+                Is.EqualTo(new[] { "lobby", "answering", "reviewing", "results", "finished" }));
             foreach (var operation in operations)
             {
                 Assert.That(operation.Value.GetProperty("summary").GetString(), Is.Not.Empty,

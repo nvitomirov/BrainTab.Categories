@@ -1,8 +1,10 @@
 using System.Text.Json;
 using BrainTab.Categories.Application.Abstractions;
+using BrainTab.Categories.Application.Exceptions;
 using BrainTab.Categories.Domain.Rounds;
 using BrainTab.Categories.Domain.Rounds.Events;
 using BrainTab.Categories.Infrastructure.Persistence.Outbox;
+using BrainTab.Categories.Infrastructure.Persistence.Configurations;
 using Microsoft.EntityFrameworkCore;
 
 namespace BrainTab.Categories.Infrastructure.Persistence.Rounds;
@@ -37,6 +39,35 @@ public sealed class RoundStore(DbContextOptions<CategoriesDbContext> options) : 
         return review;
     }
 
+    internal static async Task<(Guid MemberId, int Version)> LockForMemberAsync(CategoriesDbContext database,
+        string code, Guid roundId, Guid participantId, CancellationToken cancellationToken)
+    {
+        var room = await database.Rooms
+            .Where(r => r.Code.ToUpper() == code &&
+                database.Rounds.Any(round => round.RoomId == r.Id && round.Id == roundId))
+            .Select(r => new
+            {
+                r.Id,
+                MemberId = r.Members.Where(m => m.ParticipantId == participantId)
+                    .Select(m => (Guid?)m.Id).SingleOrDefault()
+            })
+            .SingleOrDefaultAsync(cancellationToken)
+            ?? throw new ApplicationRequestException(ApplicationRequestFailure.NotFound, "Round not found.");
+        if (room.MemberId is not Guid memberId)
+        {
+            throw new ApplicationRequestException(ApplicationRequestFailure.Forbidden, "Room membership required.");
+        }
+
+        if (!await LockAsync(database, roundId, cancellationToken))
+        {
+            throw new ApplicationRequestException(ApplicationRequestFailure.NotFound, "Round not found.");
+        }
+
+        var version = await database.Rooms.Where(r => r.Id == room.Id)
+            .Select(r => EF.Property<int>(r, RoomMapping.Version)).SingleAsync(cancellationToken);
+        return (memberId, version);
+    }
+
     internal static async Task<bool> LockAsync(CategoriesDbContext database, Guid roundId,
         CancellationToken cancellationToken)
     {
@@ -58,7 +89,21 @@ public sealed class RoundStore(DbContextOptions<CategoriesDbContext> options) : 
     {
         var round = await database.Rounds.AsTracking().AsSplitQuery()
             .SingleAsync(round => round.Id == roundId, cancellationToken);
+        var submitted = round.Submissions.Count(s => s.SubmittedAt.HasValue);
         var review = update(round);
+        // A last submission and the resulting review are a single public state change.
+        if (review is not null || submitted != round.Submissions.Count(s => s.SubmittedAt.HasValue))
+        {
+            var changed = await database.Rooms
+                .Where(r => r.Id == round.RoomId && EF.Property<int>(r, RoomMapping.Version) < int.MaxValue)
+                .ExecuteUpdateAsync(set => set.SetProperty(r => EF.Property<int>(r, RoomMapping.Version),
+                    r => EF.Property<int>(r, RoomMapping.Version) + 1), cancellationToken);
+            if (changed == 0)
+            {
+                throw new ApplicationRequestException(ApplicationRequestFailure.Conflict, "Room version exhausted.");
+            }
+        }
+
         if (review is not null)
         {
             database.OutboxMessages.Add(new OutboxMessage

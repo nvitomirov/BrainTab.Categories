@@ -96,6 +96,13 @@ public sealed class Round
     public void SaveDraft(Guid memberId, IReadOnlyList<RoundAnswer> answers, DateTimeOffset now)
         => SaveAnswers(memberId, answers, now, submittedAt: null);
 
+    public (bool IsFirstSubmission, RoundReviewStarted? Review) SubmitSavedAnswers(Guid memberId, DateTimeOffset now)
+    {
+        var isFirst = _submissions.All(submission => submission.SubmittedAt is null);
+        var review = SubmitAnswers(memberId, GetSubmission(memberId).Answers, now);
+        return (isFirst, review);
+    }
+
     public RoundReviewStarted? SubmitAnswers(Guid memberId, IReadOnlyList<RoundAnswer> answers, DateTimeOffset now)
     {
         SaveAnswers(memberId, answers, now, submittedAt: now);

@@ -1,6 +1,6 @@
 # 13. Entering answers and starting review
 
-The API saves each private answer under a PostgreSQL round lock. The expiration worker opens the first review. The diagram also shows planned live updates and progression through later categories.
+The API saves each private answer under a PostgreSQL round lock. The last submission or the expiration worker opens the first review. The diagram also shows planned live updates and progression through later categories.
 
 ```mermaid
 sequenceDiagram
@@ -16,7 +16,7 @@ sequenceDiagram
     Browser->>API: Save answer command
     API->>DB: Checks membership and locks the round
     API->>Domain: Checks the deadline and edits one cell
-    API->>DB: Commits draft and optional receipt
+    API->>DB: Commits draft and receipt
     DB-->>API: Success
     API-->>Browser: Answer saved
 

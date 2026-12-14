@@ -17,7 +17,8 @@ The checklist reflects the current implementation and the work planned for the p
 - [x] **Sample responses** — The API provides sample responses for game routes still under development.
 - [x] **SignalR room subscriptions** — The hub checks session identity and room membership. A worker delivers committed `PlayerJoined` and `GameStarted` events to subscribed connections on the same API instance.
 - [x] **Game start** — The host can start a lobby with at least two players. Members can read the saved letter, deadline and personalized round snapshot.
-- [x] **Private answer entry** — Players can save, edit and clear individual cells. PostgreSQL stores the draft and optional retry receipt in one transaction.
+- [x] **Private answer entry** — Players can save, edit and clear individual cells. PostgreSQL stores the draft and retry receipt in one transaction.
+- [x] **Answer submission** — Players finalize saved drafts. Review opens on the last submission or when time expires.
 - [ ] **Live game updates** — Publish subsequent round changes to subscribed clients through SignalR.
 - [x] **React frontend foundation** — Build the browser client, local artwork, and anonymous profile session flow. Room and live game integration remain in progress.
 - [ ] **Caching** — Use Redis for short-lived game data and coordination.

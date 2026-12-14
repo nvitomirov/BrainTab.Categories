@@ -2,6 +2,12 @@
 
 The diagram shows the planned sequence from choosing a letter to the final confirmation for a new round. `Round.Start` creates a round ID, assigns a room ID, and calculates `EndsAt` from `StartedAt` and a positive duration. The game-start handler saves the chosen letter with the first round. The expiration worker opens review when the entry deadline passes. Scoring remains planned.
 
+## Submission and deadlines
+
+Each player can finalize their saved answers once. The first submission is identified under the round lock from the absence of earlier submission timestamps. It keeps the original deadline. Review opens immediately on the last submission or when the deadline is reached.
+
+After MVP, an optional final countdown could shorten the deadline on the first submission only. Use the earlier of the current deadline and the first submission time plus the configured duration. Persist the effective deadline, expose it on reconnect and notify subscribers. Later submissions must never reset the timer. If everyone has submitted, open review directly.
+
 ```mermaid
 flowchart LR
     Start[Start round]
