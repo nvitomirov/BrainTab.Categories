@@ -38,11 +38,11 @@ The transaction advances the room version once and saves the first round, its pl
 
 ## Live room updates
 
-Connect to `/hubs/game` with the anonymous session cookie and register listeners for `PlayerJoined` and `GameStarted`. Invoke `Subscribe(roomCode)` after connecting and after each reconnect. The hub verifies membership and acknowledges the subscription with `roomCode`, `subscribed: true` and `mock: false`. Invoke `Unsubscribe(roomCode)` to stop receiving updates for that room.
+Connect to `/hubs/game` with the anonymous session cookie and register listeners for `PlayerJoined`, `GameStarted`, `AnswersSubmitted` and `RoundReviewStarted`. Invoke `Subscribe(roomCode)` after connecting and after each reconnect. The hub verifies membership and acknowledges the subscription with `roomCode`, `subscribed: true` and `mock: false`. Invoke `Unsubscribe(roomCode)` to stop receiving updates for that room.
 
 After each successful subscription, refresh the room with `GET /api/rooms/{code}` to catch changes made while disconnected. A committed join produces a `PlayerJoined` notification with `eventId`, `roomId`, `memberId` and `roomVersion`. A committed start produces `GameStarted` with `eventId`, `roomId`, `roundId` and `roomVersion`. Refresh for legacy events without a version or when the version exceeds the displayed `stateVersion`. Ignore duplicate notifications and older snapshots.
 
-The hub closes the connection at the session expiry recorded during authentication. After renewing a session, reconnect and subscribe again. The API worker dispatches stored join and start events to local SignalR groups. Run one API replica for live updates until a shared backplane is configured.
+The hub closes the connection at the session expiry recorded during authentication. After renewing a session, reconnect and subscribe again. The API worker dispatches committed outbox events to local SignalR groups. Run one API replica for live updates until a shared backplane is configured.
 
 ## Save an answer
 
@@ -58,7 +58,7 @@ Wait for pending edits to finish. Send `POST /api/rooms/{code}/rounds/{roundId}/
 
 The acknowledgement contains `commandId`, `roomCode`, `roundId`, `submitted`, `submittedAt`, `isFirstSubmission`, `phase`, `stateVersion` and `mock: false`. An identical retry returns the original acknowledgement. The first submission leaves `round.endsAt` unchanged. The last submission opens review immediately. Expiration also opens review. Each submission increments the shared version once, including when it starts review. Expiration increments the version if it starts review.
 
-Refresh the room over HTTP to see each member's `submittedRound` flag and the caller's own `round.submittedAt`. During answering, drafts remain private. During review, the active column uses `round.reviewEndsAt`. These transitions have no live SignalR publisher yet.
+Refresh the room over HTTP to see each member's `submittedRound` flag and the caller's own `round.submittedAt`. During answering, drafts remain private. During review, the active column uses `round.reviewEndsAt`. A committed submission publishes `AnswersSubmitted` with `eventId`, `roomId`, `roundId`, `memberId` and `roomVersion`. The final submission or timer also publishes `RoundReviewStarted` with `eventId`, `roomId`, `roundId`, `columnId`, `reviewEndsAt` and `roomVersion`. Neither notification contains answers. The final submission and review share a version. Fetch the full snapshot on the first newer notification, regardless of delivery order.
 
 ## Persisted reviews
 
@@ -98,7 +98,7 @@ The sample round uses one timeline per API process. Its entry period starts on t
 | GET | `/api/rooms/{code}/rounds/{roundId}/results` | Returns fixed per-cell scores, reasons, totals, and ranking with 0, 5, and 10 point examples. |
 | POST | `/api/rooms/{code}/rounds/{roundId}/continue` | Acknowledges readiness and returns a sample waiting-for list; no next round starts. |
 | POST | `/api/rooms/{code}/leave` | Acknowledges departure; the sample membership remains unchanged. |
-| SignalR | `/hubs/game` | Authenticated room members can subscribe to and unsubscribe from `PlayerJoined` and `GameStarted` notifications. |
+| SignalR | `/hubs/game` | Authenticated room members can subscribe to and unsubscribe from `PlayerJoined`, `GameStarted`, `AnswersSubmitted` and `RoundReviewStarted` notifications. |
 
 Request bodies are JSON. `POST /api/profile` accepts `{ "nickname": "Ana", "avatar": "fox" }`. The optional `avatar` string is an image key for the frontend. Room creation accepts `{ "commandId": "80fe90ca-7aa5-4732-90a2-01e38fa53775", "configuration": { "playerCapacity": 4, "roundDurationSeconds": 90, "columns": [{ "id": "city", "name": "Grad" }] } }`. Configuration is optional. Create, join and start wrap the room snapshot in `snapshot`.
 

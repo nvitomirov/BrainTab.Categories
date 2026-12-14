@@ -78,6 +78,8 @@ static WebApplication BuildApi(WebApplicationBuilder builder, string? postgres)
         builder.Services.AddRoundExpiration();
         builder.Services.AddRoundReviews();
         builder.Services.AddOutboxProcessing<PlayerJoinedOutboxHandler>();
+        builder.Services.AddOutboxProcessing<AnswersSubmittedOutboxHandler>();
+        builder.Services.AddOutboxProcessing<RoundReviewStartedOutboxHandler>();
         builder.Services.AddOutboxProcessing();
         builder.Services.AddScoped<IGameStartedPublisher, SignalRGameStartedPublisher>();
         builder.Services.AddScoped<CommandExecutor>();

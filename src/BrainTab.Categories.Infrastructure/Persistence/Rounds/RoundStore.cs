@@ -89,10 +89,11 @@ public sealed class RoundStore(DbContextOptions<CategoriesDbContext> options) : 
     {
         var round = await database.Rounds.AsTracking().AsSplitQuery()
             .SingleAsync(round => round.Id == roundId, cancellationToken);
-        var submitted = round.Submissions.Count(s => s.SubmittedAt.HasValue);
+        var pending = round.Submissions.Where(s => !s.SubmittedAt.HasValue).ToArray();
         var review = update(round);
+        var submitted = pending.SingleOrDefault(s => s.SubmittedAt.HasValue);
         // A last submission and the resulting review are a single public state change.
-        if (review is not null || submitted != round.Submissions.Count(s => s.SubmittedAt.HasValue))
+        if (review is not null || submitted is not null)
         {
             var changed = await database.Rooms
                 .Where(r => r.Id == round.RoomId && EF.Property<int>(r, RoomMapping.Version) < int.MaxValue)
@@ -102,20 +103,30 @@ public sealed class RoundStore(DbContextOptions<CategoriesDbContext> options) : 
             {
                 throw new ApplicationRequestException(ApplicationRequestFailure.Conflict, "Room version exhausted.");
             }
-        }
 
-        if (review is not null)
-        {
-            database.OutboxMessages.Add(new OutboxMessage
+            var version = await database.Rooms.Where(r => r.Id == round.RoomId)
+                .Select(r => EF.Property<int>(r, RoomMapping.Version)).SingleAsync(cancellationToken);
+            if (submitted is not null)
             {
-                Id = Guid.NewGuid(),
-                EventType = nameof(RoundReviewStarted),
-                Payload = JsonSerializer.Serialize(review, JsonSerializerOptions.Web),
-                OccurredAt = review.ReviewStartedAt.ToUniversalTime()
-            });
+                var answers = new AnswersSubmitted(round.RoomId, round.Id, submitted.MemberId, version);
+                Enqueue(nameof(AnswersSubmitted), answers, submitted.SubmittedAt!.Value);
+            }
+            if (review is not null)
+            {
+                Enqueue(nameof(RoundReviewStarted), review with { RoomVersion = version }, review.ReviewStartedAt);
+            }
         }
 
         await database.SaveChangesAsync(cancellationToken);
         return review;
+
+        void Enqueue(string eventType, object payload, DateTimeOffset occurredAt)
+            => database.OutboxMessages.Add(new OutboxMessage
+            {
+                Id = Guid.NewGuid(),
+                EventType = eventType,
+                Payload = JsonSerializer.Serialize(payload, JsonSerializerOptions.Web),
+                OccurredAt = occurredAt.ToUniversalTime()
+            });
     }
 }

@@ -1,6 +1,6 @@
 # 13. Entering answers and starting review
 
-The API saves each private answer under a PostgreSQL round lock. The last submission or the expiration worker opens the first review. The diagram also shows planned live updates and progression through later categories.
+The API saves each private answer under a PostgreSQL round lock. The last submission or the expiration worker opens the first review. The diagram also shows planned progression through later categories.
 
 ```mermaid
 sequenceDiagram
@@ -11,6 +11,7 @@ sequenceDiagram
     participant DB as PostgreSQL
     participant Hub as SignalR GameHub
     participant Worker as Round worker
+    participant Outbox as Outbox worker
 
     Player->>Browser: Enters answer
     Browser->>API: Save answer command
@@ -20,10 +21,17 @@ sequenceDiagram
     DB-->>API: Success
     API-->>Browser: Answer saved
 
-    Worker->>DB: Finds expired rounds
-    Worker->>DB: Locks the round
-    Worker->>DB: Changes status to Review
-    Worker->>Hub: Publishes review start
+    Player->>Browser: Finishes entry
+    Browser->>API: Submit after all saves succeed
+    API->>DB: Commit submission, receipt and outbox events
+    Outbox->>Hub: AnswersSubmitted
+    alt Everyone submitted
+        Outbox->>Hub: RoundReviewStarted
+    else Deadline arrives first
+        Worker->>DB: Lock round and commit review with its event
+        Outbox->>Hub: RoundReviewStarted
+    end
+    Hub-->>Browser: Refresh room snapshot
 
     loop Each category in room<br/>order
         Worker->>DB: Opens category with a<br/>20-second deadline
