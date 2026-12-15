@@ -1,3 +1,4 @@
+using BrainTab.Categories.Application.Rounds.Queries.GetRoundResults;
 using BrainTab.Categories.Api.Contracts;
 using BrainTab.Categories.Application.Abstractions;
 using BrainTab.Categories.Application.Games.Commands.StartGame;
@@ -76,6 +77,25 @@ internal static class RoomEndpoints
         return Results.Ok(Snapshot(await handler.HandleAsync(code, cancellationToken)));
     }
 
+    public static async Task<IResult> ResultsAsync(string code, Guid roundId, [FromServices] GetRoundResultsHandler? handler,
+        CancellationToken cancellationToken)
+    {
+        if (roundId == Guid.Empty) return Results.BadRequest();
+        if (handler is null) return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+        var room = await handler.HandleAsync(code, roundId, cancellationToken);
+        return Results.Ok(MapResults(room, room.Round!));
+    }
+
+    private static RoundResults? MapResults(RoomView room, RoomRoundView round)
+    {
+        if (round.Results is null) return null;
+        var players = round.Results.Players.Select(p => new PlayerResult(p.MemberId.ToString(),
+            room.Members.Single(m => m.MemberId == p.MemberId).Nickname, p.Total, p.Rank,
+            p.Cells.Select(c => new ScoreCell(c.ColumnId, c.Answer, c.Points, c.Reason.ToString().ToLowerInvariant(),
+                c.RejectionVotes, c.EligibleVoters)).ToArray())).ToArray();
+        return new RoundResults(room.Code, round.Id.ToString(), room.Version, GamePhase.Results, round.Letter, players, Mock: false);
+    }
+
     private static RoomSnapshot Snapshot(RoomView room)
     {
         var settings = new RoomSettings(room.PlayerCapacity, room.RoundDurationSeconds, room.ReviewDurationSeconds,
@@ -100,7 +120,7 @@ internal static class RoomEndpoints
             snapshot = new RoundSnapshot(roundId, round.Number, round.Letter, round.StartedAt, round.EndsAt,
                 review?.Column.Id, review?.EndsAt,
                 round.MyAnswers?.Select(answer => new SavedAnswer(answer.CategoryKey, answer.Text, true)).ToArray(),
-                review, null, round.SubmittedAt);
+                review, MapResults(room, round), round.SubmittedAt);
         }
 
         return new RoomSnapshot(room.Id.ToString(), room.Code, $"/join/{room.Code}", room.Version,

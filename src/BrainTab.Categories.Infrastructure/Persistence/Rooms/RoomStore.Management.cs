@@ -1,3 +1,4 @@
+using BrainTab.Categories.Infrastructure.Persistence.Rounds;
 using System.Security.Cryptography;
 using System.Text.Json;
 using BrainTab.Categories.Application.Exceptions;
@@ -195,6 +196,7 @@ public sealed partial class RoomStore
         return new RoomRoundView(round.Id, saved.Number, round.Letter, round.StartedAt, round.EndsAt,
             round.ReviewCompletedAt is null && review is null ? submission?.Answers.ToArray() ?? [] : null, review, submission?.SubmittedAt,
             round.Submissions.Where(s => s.SubmittedAt.HasValue).Select(s => s.MemberId).ToArray(),
-            round.ReviewCompletedAt.HasValue);
+            round.ReviewCompletedAt.HasValue,
+            round.ScoredAt.HasValue ? await ScoreStore.ReadAsync(database, round, cancellationToken) : null);
     }
 }

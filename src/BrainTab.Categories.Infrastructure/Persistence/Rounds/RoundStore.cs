@@ -1,3 +1,5 @@
+using BrainTab.Categories.Application.Rounds.Commands.FinalizeRound;
+using BrainTab.Categories.Domain.Rounds.Scoring;
 using System.Text.Json;
 using BrainTab.Categories.Application.Abstractions;
 using BrainTab.Categories.Application.Exceptions;
@@ -85,7 +87,7 @@ public sealed class RoundStore(DbContextOptions<CategoriesDbContext> options) : 
         CategoriesDbContext database,
         Guid roundId,
         Func<Round, RoundReviewStarted?> update,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, DateTimeOffset? workerTime = null)
     {
         var round = await database.Rounds.AsTracking().AsSplitQuery()
             .SingleAsync(round => round.Id == roundId, cancellationToken);
@@ -93,9 +95,10 @@ public sealed class RoundStore(DbContextOptions<CategoriesDbContext> options) : 
         var wasCompleted = round.ReviewCompletedAt.HasValue;
         var review = update(round);
         var completed = !wasCompleted && round.ReviewCompletedAt.HasValue;
+        var scoreDue = round.ReviewCompletedAt.HasValue && !round.ScoredAt.HasValue && (completed || workerTime.HasValue);
         var submitted = pending.SingleOrDefault(s => s.SubmittedAt.HasValue);
         // A last submission and the resulting review are a single public state change.
-        if (review is not null || submitted is not null || completed)
+        if (review is not null || submitted is not null || scoreDue)
         {
             var changed = await database.Rooms
                 .Where(r => r.Id == round.RoomId && EF.Property<int>(r, RoomMapping.Version) < int.MaxValue)
@@ -112,6 +115,13 @@ public sealed class RoundStore(DbContextOptions<CategoriesDbContext> options) : 
             {
                 var answers = new AnswersSubmitted(round.RoomId, round.Id, submitted.MemberId, version);
                 Enqueue(nameof(AnswersSubmitted), answers, submitted.SubmittedAt!.Value);
+            }
+            if (scoreDue)
+            {
+                var now = workerTime ?? round.ReviewCompletedAt!.Value;
+                var scores = new FinalizeRoundHandler(new RoundScorer()).Handle(round, now);
+                ScoreStore.Add(database, round.Id, scores, now);
+                Enqueue(nameof(ResultsReady), new ResultsReady(round.RoomId, round.Id, version), now);
             }
             if (completed)
             {

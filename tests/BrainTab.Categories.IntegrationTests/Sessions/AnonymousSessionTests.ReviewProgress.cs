@@ -32,9 +32,13 @@ public sealed partial class AnonymousSessionTests
         using var start = await host.PostAsJsonAsync(room + "/start", new { commandId = Guid.NewGuid() });
         var round = (await start.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("snapshot").GetProperty("round");
         var path = $"{room}/rounds/{round.GetProperty("roundId").GetGuid()}";
+        using var early = await host.GetAsync(path + "/results");
+        ((int)early.StatusCode).Should().Be(409);
         using var save = await guest.PutAsJsonAsync(path + "/answers/river", new { commandId = Guid.NewGuid(), answer = "Dunav" });
         save.EnsureSuccessStatusCode();
         await using var live = GameConnection(app, token);
+        var ready = Channel.CreateUnbounded<JsonElement>();
+        live.On<JsonElement>("ResultsReady", e => ready.Writer.TryWrite(e));
         var events = Channel.CreateUnbounded<JsonElement>();
         live.On<JsonElement>("RoundReviewStarted", e => events.Writer.TryWrite(e));
         live.On<JsonElement>("RoundReviewCompleted", e => events.Writer.TryWrite(e));
@@ -75,6 +79,11 @@ public sealed partial class AnonymousSessionTests
         var done = await guest.GetFromJsonAsync<JsonElement>(room);
         done.GetProperty("phase").GetString().Should().Be("results");
         done.GetProperty("round").GetProperty("review").ValueKind.Should().Be(JsonValueKind.Null);
+        var results = await host.GetFromJsonAsync<JsonElement>(path + "/results");
+        results.GetProperty("mock").GetBoolean().Should().BeFalse();
+        results.GetProperty("players")[0].GetProperty("cells")[0].GetProperty("points").GetInt32().Should().Be(0);
+        results.GetRawText().Should().Be(done.GetProperty("round").GetProperty("results").GetRawText());
+        (await ready.Reader.ReadAsync(timeout.Token)).GetProperty("roomVersion").GetInt32().Should().Be(7);
         using var closed = await host.GetAsync(path + "/reviews/current");
         ((int)closed.StatusCode).Should().Be(409);
     }

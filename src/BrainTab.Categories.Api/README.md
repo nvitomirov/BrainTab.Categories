@@ -1,6 +1,6 @@
 # Categories web API
 
-This ASP.NET Core API serves a multiplayer geography quiz. Profiles, anonymous sessions, lobby creation, membership, game start, draft saves, submissions, room reads, review reads, and votes use PostgreSQL. Results, continuation, departure, and resync still serve sample responses.
+This ASP.NET Core API serves a multiplayer geography quiz. Profiles, anonymous sessions, lobby creation, membership, game start, draft saves, submissions, room reads, review reads, votes and results use PostgreSQL. Continuation, departure, and resync still serve sample responses.
 
 Run it with `dotnet run --project src/BrainTab.Categories.Api`. The API disables caching. The example room code is `GEOG42`, the sample round ID is `round-001`, and the sample players are Ana, Marko, and Iva.
 
@@ -42,7 +42,7 @@ The transaction advances the room version once and saves the first round, its pl
 
 ## Live room updates
 
-Connect to `/hubs/game` with the anonymous session cookie and register listeners for `PlayerJoined`, `GameStarted`, `AnswersSubmitted`, `RoundReviewStarted` and `RoundReviewCompleted`. Invoke `Subscribe(roomCode)` after connecting and after each reconnect. The hub verifies membership and acknowledges the subscription with `roomCode`, `subscribed: true` and `mock: false`. Invoke `Unsubscribe(roomCode)` to stop receiving updates for that room.
+Connect to `/hubs/game` with the anonymous session cookie and register listeners for `PlayerJoined`, `GameStarted`, `AnswersSubmitted`, `RoundReviewStarted`, `RoundReviewCompleted` and `ResultsReady`. Invoke `Subscribe(roomCode)` after connecting and after each reconnect. The hub verifies membership and acknowledges the subscription with `roomCode`, `subscribed: true` and `mock: false`. Invoke `Unsubscribe(roomCode)` to stop receiving updates for that room.
 
 After each successful subscription, refresh the room with `GET /api/rooms/{code}` to catch changes made while disconnected. A committed join produces a `PlayerJoined` notification with `eventId`, `roomId`, `memberId` and `roomVersion`. A committed start produces `GameStarted` with `eventId`, `roomId`, `roundId` and `roomVersion`. Refresh for legacy events without a version or when the version exceeds the displayed `stateVersion`. Ignore duplicate notifications and older snapshots.
 
@@ -70,7 +70,13 @@ With PostgreSQL configured, `GET /api/rooms/{code}/rounds/{roundId}/reviews/curr
 
 Apply `TrackReviewDeadlines` before deploying the worker. The migration copies existing category deadlines from stored review JSON. The worker opens the next category in configured order, including empty categories. Each gets its full configured interval (20 seconds by default) starting when the worker opens it. A delayed worker advances one category at a time.
 
-Every transition increments the room version once. Each new category publishes `RoundReviewStarted`. After the final deadline, `RoundReviewCompleted` carries `eventId`, `roomId`, `roundId` and `roomVersion`. Refreshing the room returns `phase: "results"` with no active review or scores.
+Every transition increments the room version once. Each new category publishes `RoundReviewStarted`. After the final deadline, `RoundReviewCompleted` carries `eventId`, `roomId`, `roundId` and `roomVersion`. Refreshing the room returns `phase: "results"` with the stored scores in `round.results`.
+
+### Round results
+
+Apply `PersistRoundScores` before deploying the API. The worker locks the round, calculates scores and writes both result tables, the completion marker and outbox notifications in one transaction. Previously completed rounds without scores are picked up by the worker. A normal completion publishes `RoundReviewCompleted` and `ResultsReady` with the same room version. Either event can trigger a snapshot refresh.
+
+Only room members can read the current round's results. The endpoint returns HTTP 409 while scores are pending. Empty or majority-rejected answers earn zero. Within each column, accepted answers are trimmed, normalized to Unicode Form C and compared in invariant uppercase. A duplicate earns five points and a unique answer earns ten. The stored text is preserved. Equal totals share a rank and the next position skips the tied places (1, 1, 3).
 
 ### Persisted review votes
 
@@ -105,10 +111,10 @@ The sample round uses one timeline per API process. Its entry period starts on t
 | POST | `/api/rooms/{code}/rounds/{roundId}/submit` | Finalizes saved answers and opens review when everyone has submitted. |
 | GET | `/api/rooms/{code}/rounds/{roundId}/reviews/current` | Returns the active category's filled answers, review deadline, and voting eligibility for each answer. |
 | POST | `/api/rooms/{code}/rounds/{roundId}/reviews/{answerId}/votes` | Acknowledges the vote. With PostgreSQL and a stored round, persists the decision for the resolved voter. |
-| GET | `/api/rooms/{code}/rounds/{roundId}/results` | Returns fixed per-cell scores, reasons, totals, and ranking with 0, 5, and 10 point examples. |
+| GET | `/api/rooms/{code}/rounds/{roundId}/results` | Returns stored scores, vote counts, reasons, totals and ranks for the current round. |
 | POST | `/api/rooms/{code}/rounds/{roundId}/continue` | Acknowledges readiness and returns a sample waiting-for list; no next round starts. |
 | POST | `/api/rooms/{code}/leave` | Acknowledges departure; the sample membership remains unchanged. |
-| SignalR | `/hubs/game` | Authenticated room members can subscribe to and unsubscribe from `PlayerJoined`, `GameStarted`, `AnswersSubmitted`, `RoundReviewStarted` and `RoundReviewCompleted` notifications. |
+| SignalR | `/hubs/game` | Authenticated room members can subscribe to and unsubscribe from `PlayerJoined`, `GameStarted`, `AnswersSubmitted`, `RoundReviewStarted`, `RoundReviewCompleted` and `ResultsReady` notifications. |
 
 Request bodies are JSON. `POST /api/profile` accepts `{ "nickname": "Ana", "avatar": "fox" }`. The optional `avatar` string is an image key for the frontend. Room creation accepts `{ "commandId": "80fe90ca-7aa5-4732-90a2-01e38fa53775", "configuration": { "playerCapacity": 4, "roundDurationSeconds": 90, "columns": [{ "id": "city", "name": "Grad" }] } }`. Configuration is optional. Create, join and start wrap the room snapshot in `snapshot`.
 

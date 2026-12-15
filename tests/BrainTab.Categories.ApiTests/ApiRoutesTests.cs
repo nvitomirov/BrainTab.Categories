@@ -130,7 +130,6 @@ public sealed class ApiRoutesTests
         {
             (HttpMethod.Get, "/api/health", null),
             (HttpMethod.Get, "/api/rooms/GEOG42/resync?phase=answering", null),
-            (HttpMethod.Get, "/api/rooms/GEOG42/rounds/round-001/results", null),
             (HttpMethod.Post, "/api/rooms/GEOG42/rounds/round-001/continue", new { commandId = Guid.NewGuid() }),
             (HttpMethod.Post, "/api/rooms/GEOG42/leave", new { commandId = Guid.NewGuid() })
         };

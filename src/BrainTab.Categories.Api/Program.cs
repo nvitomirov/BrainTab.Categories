@@ -1,3 +1,4 @@
+using BrainTab.Categories.Application.Rounds.Queries.GetRoundResults;
 using BrainTab.Categories.Api.Authentication;
 using BrainTab.Categories.Api.Contracts;
 using BrainTab.Categories.Api.Endpoints;
@@ -77,6 +78,8 @@ static WebApplication BuildApi(WebApplicationBuilder builder, string? postgres)
         builder.Services.AddDbContext<CategoriesDbContext>(options => options.UseNpgsql(postgres));
         builder.Services.AddRoundExpiration();
         builder.Services.AddRoundReviews();
+        builder.Services.AddScoped<GetRoundResultsHandler>();
+        builder.Services.AddOutboxProcessing<ResultsReadyOutboxHandler>();
         builder.Services.AddOutboxProcessing<PlayerJoinedOutboxHandler>();
         builder.Services.AddOutboxProcessing<AnswersSubmittedOutboxHandler>();
         builder.Services.AddOutboxProcessing<RoundReviewStartedOutboxHandler>();
@@ -190,8 +193,8 @@ static WebApplication BuildApi(WebApplicationBuilder builder, string? postgres)
     reviews.MapPost("/{answerId}/votes", ReviewEndpoints.SubmitAsync)
         .WithSummary("Submit a review vote")
         .WithDescription("Records an accept or reject vote for an answer and returns a vote acknowledgement.");
-    api.MapGet("/rooms/{code}/rounds/{roundId}/results",
-        (string code, string roundId) => Results.Ok(MockResponses.Results(code, roundId)))
+    rooms.MapGet("/{code}/rounds/{roundId}/results", RoomEndpoints.ResultsAsync)
+        .Produces<RoundResults>().Produces(400).Produces(401).Produces(403).Produces(404).Produces(409).Produces(503)
         .WithSummary("Get round results")
         .WithDescription("Returns answer scores and reasons, participant totals, and the round ranking.");
     api.MapPost("/rooms/{code}/rounds/{roundId}/continue",

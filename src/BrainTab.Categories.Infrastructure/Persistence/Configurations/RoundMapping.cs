@@ -30,6 +30,9 @@ internal sealed class RoundMapping : IEntityTypeConfiguration<Round>
         entity.HasIndex(round => new { round.EndsAt, round.Id })
             .HasDatabaseName("ix_rounds_pending_expiration")
             .HasFilter("review IS NULL");
+        entity.Property(round => round.ScoredAt).HasColumnName("scored_at");
+        entity.HasIndex(round => round.Id).HasDatabaseName("ix_rounds_pending_scores")
+            .HasFilter("review_completed_at IS NOT NULL AND scored_at IS NULL");
         entity.Property(round => round.ReviewEndsAt).HasColumnName("review_ends_at");
         entity.Property(round => round.ReviewCompletedAt).HasColumnName("review_completed_at");
         entity.HasIndex(round => new { round.ReviewEndsAt, round.Id })
