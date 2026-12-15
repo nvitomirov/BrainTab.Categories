@@ -2,7 +2,7 @@
 import { HubConnectionBuilder } from '@microsoft/signalr';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createProfile, getProfile, renewSession } from './api/profile';
-import { createRoom, getRoom, joinRoom, startRound, saveAnswer, submitAnswers } from './api/rooms';
+import { createRoom, getRoom, joinRoom, startRound, saveAnswer, submitAnswers, castVote } from './api/rooms';
 
 const origin = process.env.BRAINTAB_LOBBY_TEST_URL;
 const http = globalThis.fetch;
@@ -118,7 +118,13 @@ it.skipIf(!origin)('submits saved answers, receives both live events and reloads
     await vi.waitFor(() => expect(reviewing).toHaveBeenCalledWith(expect.objectContaining({
       columnId: 'city', roundId, roomVersion: last.stateVersion,
     })), { timeout: 10000 });
-    expect((await read()).round!.review?.answers[0].text).toBe('Atina');
+    const snapshot = await read();
+    const answer = snapshot.round!.review!.answers[0];
+    expect(answer.text).toBe('Atina');
+    await castVote(snapshot, roundId, 'city', answer.answerId, true);
+    expect((await read()).round!.review!.answers[0].myVote).toBe(true);
+    guest.use();
+    expect((await read()).round!.review!.answers[0].myVote).toBeNull();
   } finally {
     await hub.stop();
   }

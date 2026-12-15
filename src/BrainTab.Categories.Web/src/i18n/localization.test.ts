@@ -24,6 +24,11 @@ it('keeps transport failures independent of UI text', () => {
   expect(new ApiError(0).code).toBe('NETWORK_ERROR');
 });
 
+it('distinguishes an expired vote from an unconfirmed vote', () => {
+  expect(i18n.t('review:closed')).toBe('Glasanje je zatvoreno.');
+  expect(i18n.t('review:unconfirmed')).toBe('Glas nije potvrđen. Proveri svoj izbor.');
+});
+
 it('renders Serbian score forms and interpolates names', () => {
   expect([1, 2, 5, 11, 21].map(count => i18n.t('results:points', { count })))
     .toEqual(['1 bod', '2 boda', '5 bodova', '11 bodova', '21 bod']);

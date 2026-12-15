@@ -16,5 +16,12 @@
   "next": "Sledeća kategorija",
   "checking": "Provera odgovora · {{formatted}}",
   "none": "Nema unetih odgovora.",
-  "rejected": "{{rejected}} od {{total}} glasača odbilo (> 50%)"
+  "rejected": "{{rejected}} od {{total}} glasača odbilo (> 50%)",
+  "reconnecting": "Obnavljamo vezu…",
+  "expired": "Vreme za glasanje je isteklo.",
+  "complete": "Provera je završena",
+  "home": "Početna strana",
+  "ownAnswer": "Tvoj odgovor",
+  "closed": "Glasanje je zatvoreno.",
+  "unconfirmed": "Glas nije potvrđen. Proveri svoj izbor."
 }

@@ -85,8 +85,10 @@ function Lobby({ expire }: SessionProps) {
     staleTime: 1000,
     refetchInterval: query => {
       const data = query.state.data as Room | undefined;
-      if (data?.phase !== 'answering' || !data.round) return false;
-      return Math.max(2000, Date.parse(data.round.endsAt) - Date.now() + 500);
+      const deadline = data?.phase === 'reviewing' ? data.round?.review?.endsAt
+        : data?.phase === 'answering' ? data.round?.endsAt : null;
+      if (!deadline) return false;
+      return Math.max(2000, Date.parse(deadline) - Date.now() + 500);
     },
     structuralSharing: (previous, incoming) => {
       const old = previous as Room | undefined;
@@ -100,6 +102,10 @@ function Lobby({ expire }: SessionProps) {
   const status = useLiveRoom(room);
   const home = () => navigate('/');
   if (query.isPending) return <p role="status">{t('lobby:loading')}</p>;
+  if (room?.phase === 'results') return <main className="lined-paper max-w-md mx-auto rounded-lg p-6">
+    <h1 className="font-headline text-headline-lg">{t('review:complete')}</h1>
+    <button className="underline mt-4" onClick={home}>{t('review:home')}</button>
+  </main>;
   if (room?.round && (room.phase === 'answering' || room.phase === 'reviewing')) {
     return <ActiveGame key={room.round.roundId} room={room} round={room.round}
       refresh={() => void query.refetch()} expire={expire} offline={status === 'offline'} />;

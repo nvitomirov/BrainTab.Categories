@@ -9,8 +9,10 @@ During answering, the client queues cell edits by column ID and waits for every
 save acknowledgement before submitting. An unsuccessful save keeps the draft
 editable. An ambiguous submit failure keeps the inputs locked and retries with
 the same UUID. Refreshing restores the server snapshot, including submission
-status. Review displays the first active category and its deadline. Casting
-votes and leaving the room are separate features.
+status. The active category shows a countdown and each participant's filled answer.
+Players can accept or reject other players' answers and change their vote until
+the server deadline. The room snapshot restores their own choices on reconnect.
+The final screen confirms completion without displaying scores.
 
 ## Development
 
@@ -65,7 +67,7 @@ currently supports creation and retrieval. Identity and session tokens are never
 written to browser storage by this client.
 
 The client stays subscribed to SignalR during play. PlayerJoined, GameStarted,
-AnswersSubmitted and RoundReviewStarted trigger personalized HTTP reads when
+AnswersSubmitted, RoundReviewStarted and RoundReviewCompleted trigger personalized HTTP reads when
 their version is newer or unavailable. Reconnecting repeats the subscription
 and read to cover missed events. An older state version cannot replace a newer one.
 
@@ -98,8 +100,8 @@ profile submission and all seven screen fixtures. The production build includes
 strict TypeScript checking. To check two independent sessions against a disposable local stack, set
 `BRAINTAB_LOBBY_TEST_URL` to the local API or web origin and run
 `npm test -- src/lobby.integration.test.ts`. This creates test profiles and rooms.
-Use the API with the submit endpoint and UUID migration applied. Two independent
-sessions verify draft privacy, retries and both round notifications.
+Use the API with the TrackReviewDeadlines migration applied. Two independent
+sessions verify draft and vote privacy, retries and round notifications.
 Without this variable the integration suite is skipped.
 
 Backend session integration tests reside in

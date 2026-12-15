@@ -1,5 +1,6 @@
 import { t } from '../../i18n';
 import { useEffect, useRef, useState } from 'react';
+import { ReviewAnswer } from './ReviewAnswer';
 import { ApiError } from '../../api/http';
 import { saveAnswer, submitAnswers, type ActiveRound, type Room } from '../../api/rooms';
 import { useCountdown } from '../../hooks/useCountdown';
@@ -105,9 +106,11 @@ export function ActiveGame({ room, round, offline, refresh, expire }: Props) {
   if (review) return <main className="lined-paper max-w-md mx-auto rounded-lg p-6">
     <p>{t('review:checking', { formatted })}</p>
     <h1 className="font-headline text-headline-lg">{review.column.name}</h1>
-    {review.answers.map(item => <p key={item.authorId} className="py-2 border-b">
-      <strong>{item.authorNickname}</strong> · {item.text}
-    </p>)}
+    {offline && <p role="status">{t('review:reconnecting')}</p>}
+    {review.answers.map(item => <ReviewAnswer key={JSON.stringify([review.column.id, item.answerId])}
+      room={room} roundId={round.roundId} columnId={review.column.id} item={item}
+      closed={!secondsLeft} expire={expire} refresh={refresh} />)}
+    {!secondsLeft && <p role="status">{t('review:expired')}</p>}
     {!review.answers.length && <p>{t('review:none')}</p>}
   </main>;
 
