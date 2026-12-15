@@ -1,5 +1,6 @@
 using BrainTab.Categories.Api.Contracts;
-using BrainTab.Categories.Application.Rounds.Reviews;
+using BrainTab.Categories.Application.Rounds.Commands.SubmitReviewVote;
+using BrainTab.Categories.Application.Rounds.Queries.GetCurrentReview;
 using Microsoft.AspNetCore.Mvc;
 
 namespace BrainTab.Categories.Api.Endpoints;

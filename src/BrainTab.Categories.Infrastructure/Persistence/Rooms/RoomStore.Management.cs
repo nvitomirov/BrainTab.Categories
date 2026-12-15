@@ -2,7 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using BrainTab.Categories.Application.Exceptions;
 using BrainTab.Categories.Application.Games.Commands.StartGame;
-using BrainTab.Categories.Application.Rounds.Reviews;
+using BrainTab.Categories.Application.Rounds.Queries.GetCurrentReview;
 using BrainTab.Categories.Application.Rooms;
 using BrainTab.Categories.Domain.Rooms;
 using BrainTab.Categories.Domain.Rooms.Events;

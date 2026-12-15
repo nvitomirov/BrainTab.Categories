@@ -1,6 +1,6 @@
 using BrainTab.Categories.Domain.Rooms;
 using BrainTab.Categories.Domain.Rounds;
-using BrainTab.Categories.Application.Rounds.Reviews;
+using BrainTab.Categories.Application.Rounds.Queries.GetCurrentReview;
 
 namespace BrainTab.Categories.Application.Rooms;
 

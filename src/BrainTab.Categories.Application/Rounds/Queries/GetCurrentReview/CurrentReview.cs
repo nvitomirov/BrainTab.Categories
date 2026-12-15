@@ -1,7 +1,7 @@
 using BrainTab.Categories.Domain.Rounds;
 using BrainTab.Categories.Domain.Rounds.Events;
 
-namespace BrainTab.Categories.Application.Rounds.Reviews;
+namespace BrainTab.Categories.Application.Rounds.Queries.GetCurrentReview;
 
 public sealed record CurrentReview(
     CurrentReviewColumn Column, DateTimeOffset EndsAt, IReadOnlyList<CurrentReviewAnswer> Answers)

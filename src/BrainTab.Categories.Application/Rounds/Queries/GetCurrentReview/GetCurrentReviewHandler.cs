@@ -1,7 +1,8 @@
 using BrainTab.Categories.Application.Abstractions;
 using BrainTab.Categories.Application.Exceptions;
+using BrainTab.Categories.Application.Rounds.Reviews;
 
-namespace BrainTab.Categories.Application.Rounds.Reviews;
+namespace BrainTab.Categories.Application.Rounds.Queries.GetCurrentReview;
 
 public sealed class GetCurrentReviewHandler(
     ReviewMembership membership, IReviewRoomLookup rooms, IRoundReviewReader rounds, TimeProvider clock)

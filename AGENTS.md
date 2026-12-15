@@ -16,3 +16,9 @@
 - Use `feature/` for new functionality, `fix/` for bug fixes, `docs/` for documentation-only changes, and `chore/` for maintenance work.
 - Describe the change, not the author or tool. Never use `codex/` or another agent name as a branch prefix.
 - Example: `docs/english-documentation`.
+
+## Application handler structure
+
+- Place state-changing handlers under `<Feature>/Commands/<Operation>/` and read-only handlers under `<Feature>/Queries/<Operation>/`.
+- Keep operation-specific request and result types with their handler. Match namespaces to the folder structure.
+- Keep shared helpers such as `Rounds/Reviews/ReviewMembership.cs` outside individual operation folders.
