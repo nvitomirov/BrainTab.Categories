@@ -1,3 +1,4 @@
+import { t } from '../../i18n';
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '../../api/http';
@@ -16,7 +17,7 @@ type Props = {
 export function ReviewAnswer({ room, roundId, columnId, item, closed, expire, refresh }: Props) {
   const client = useQueryClient();
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<'' | 'closed' | 'unconfirmed'>('');
   const own = item.authorId === room.currentPlayerId;
 
   async function vote(accepted: boolean) {
@@ -35,7 +36,7 @@ export function ReviewAnswer({ room, roundId, columnId, item, closed, expire, re
     } catch (reason) {
       if (reason instanceof ApiError && reason.status === 401) return expire();
       setError(reason instanceof ApiError && reason.status === 409
-        ? 'Glasanje je zatvoreno.' : 'Glas nije potvrđen. Proveri svoj izbor.');
+        ? 'closed' : 'unconfirmed');
       refresh();
     } finally {
       setPending(false);
@@ -44,12 +45,12 @@ export function ReviewAnswer({ room, roundId, columnId, item, closed, expire, re
 
   return <section className="py-3 border-b" aria-label={item.authorNickname ?? undefined}>
     <p className="break-words"><strong>{item.authorNickname}</strong> · {item.text}</p>
-    {own ? <small>Tvoj odgovor</small> : <div className="flex gap-2 mt-2">
+    {own ? <small>{t('review:ownAnswer')}</small> : <div className="flex gap-2 mt-2">
       {[true, false].map(accepted => <button key={String(accepted)}
         className="rounded-lg border px-4 py-2 aria-pressed:bg-slate-800 aria-pressed:text-white disabled:opacity-60"
         aria-pressed={item.myVote === accepted} disabled={closed || !item.canVote || pending}
-        onClick={() => void vote(accepted)}>{accepted ? 'Prihvati' : 'Odbij'}</button>)}
+        onClick={() => void vote(accepted)}>{accepted ? t('review:accept') : t('review:reject')}</button>)}
     </div>}
-    {error && <p role="alert">{error}</p>}
+    {error && <p role="alert">{t(`review:${error}`)}</p>}
   </section>;
 }

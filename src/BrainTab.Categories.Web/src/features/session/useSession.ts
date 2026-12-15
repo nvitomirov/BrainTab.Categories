@@ -1,13 +1,14 @@
+import { t } from '../../i18n';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createProfile, getProfile, renewSession, type ParticipantProfile, type PlayerProfile } from '../../api/profile';
-import { ApiError } from '../../api/http';
+import { ApiError, type ErrorCode } from '../../api/http';
 
 type SessionStatus = 'loading' | 'anonymous' | 'saving' | 'ready' | 'error';
 
 export function useSession() {
   const [profile, setProfile] = useState<ParticipantProfile | null>(null);
   const [status, setStatus] = useState<SessionStatus>('loading');
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<ErrorCode | 'RENEW_FAILED' | 'PROFILE_FAILED' | null>(null);
   const requestVersion = useRef(0);
   const saving = useRef(false);
 
@@ -16,7 +17,7 @@ export function useSession() {
     requestVersion.current++;
     setProfile(null);
     setStatus('anonymous');
-    setError(new ApiError(401).message);
+    setError('SESSION_EXPIRED');
     setExpiresAt(null);
   }, []);
 
@@ -34,7 +35,7 @@ export function useSession() {
       setStatus(restored ? 'ready' : 'anonymous');
     } catch (cause) {
       if (version !== requestVersion.current) return;
-      setError(cause instanceof Error ? cause.message : 'Server nije dostupan.');
+      setError(cause instanceof ApiError ? cause.code : 'UNKNOWN');
       if (cause instanceof ApiError && cause.status === 401) return expire();
       setStatus('error');
     }
@@ -57,7 +58,7 @@ export function useSession() {
       } catch (cause) {
         if (cancelled) return;
         if (cause instanceof ApiError && cause.status === 401) return expire();
-        setError('Obnova sesije nije uspela. Pokušaćemo ponovo za minut.');
+        setError('RENEW_FAILED');
         timer = window.setTimeout(refresh, 60_000);
       }
     }
@@ -88,7 +89,7 @@ export function useSession() {
       return created;
     } catch (cause) {
       if (version !== requestVersion.current) return null;
-      setError(cause instanceof Error ? cause.message : 'Profil nije sačuvan.');
+      setError(cause instanceof ApiError ? cause.code : 'PROFILE_FAILED');
       setStatus('anonymous');
       return null;
     } finally {
@@ -96,5 +97,5 @@ export function useSession() {
     }
   };
 
-  return { profile, status, error, reload, save, expire };
+  return { profile, status, error: error && t(`errors:${error}`), reload, save, expire };
 }

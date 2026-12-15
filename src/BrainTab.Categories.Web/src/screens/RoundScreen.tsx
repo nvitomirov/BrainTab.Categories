@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import React from 'react';
 import { useCountdown } from '../hooks/useCountdown';
 type ConnectionStatus = 'connecting' | 'connected' | 'reconnecting';
@@ -43,10 +44,10 @@ export const RoundScreen: React.FC<RoundScreenProps> = ({
           <MaterialIcon name="wifi_off" className="text-title-lg shrink-0" />
           <div className="flex flex-col">
             <span className="font-label text-label-lg">
-              Veza je prekinuta — ponovno povezivanje...
+              {t('game:reconnecting')}
             </span>
             <span className="font-body text-body-md">
-              Po povratku sa važećom sesijom vraćamo te na ovu rundu.
+              {t('game:restore')}
             </span>
           </div>
         </div>
@@ -60,18 +61,18 @@ export const RoundScreen: React.FC<RoundScreenProps> = ({
             </span>
           </div>
           <div className="flex flex-col">
-            <span className="font-label text-label-sm text-on-surface-variant">Zadato slovo</span>
+            <span className="font-label text-label-sm text-on-surface-variant">{t('game:letter')}</span>
             <h1 className="font-title text-title-lg text-on-surface">
-              Runda {room.roundNumber}
+              {t('game:round', { roundNumber: room.roundNumber })}
             </h1>
             <span className="font-body text-body-md text-on-surface-variant">
-              Podržana i slova Lj, Nj, Dž
+              {t('game:letters')}
             </span>
           </div>
         </div>
 
         <div className="flex flex-col items-end shrink-0">
-          <span className="font-label text-label-sm text-on-surface-variant">Preostalo vreme</span>
+          <span className="font-label text-label-sm text-on-surface-variant">{t('game:remaining')}</span>
           <span
             className={`font-mono text-mono-lg tabular-nums ${
               secondsLeft <= 10 ? 'text-error' : 'text-secondary'
@@ -84,11 +85,11 @@ export const RoundScreen: React.FC<RoundScreenProps> = ({
 
       <div className="flex items-center justify-between gap-2 px-1">
         <span className="font-body text-body-md text-on-surface-variant">
-          Svako vidi samo svoje odgovore
+          {t('game:private')}
         </span>
         <span className="inline-flex items-center gap-1 rounded-full bg-success-container text-on-success-container px-2.5 py-1 font-label text-label-sm">
           <MaterialIcon name="cloud_done" className="text-body-md" />
-          <span>{autosaveState === 'error' ? 'Greška' : autosaveState === 'saving' ? 'Čuvanje...' : 'Sačuvano'}</span>
+          <span>{autosaveState === 'error' ? t('game:error') : autosaveState === 'saving' ? t('game:saving') : t('game:saved')}</span>
         </span>
       </div>
 
@@ -105,7 +106,7 @@ export const RoundScreen: React.FC<RoundScreenProps> = ({
                     filled ? 'text-success' : 'text-on-surface-variant'
                   }`}
                 >
-                  {filled ? (autosaveState === 'saved' ? 'Sačuvano' : 'Uneto') : 'Čeka unos'}
+                  {filled ? (autosaveState === 'saved' ? t('game:saved') : t('game:entered')) : t('game:pending')}
                 </span>
               </div>
               <input
@@ -114,7 +115,7 @@ export const RoundScreen: React.FC<RoundScreenProps> = ({
                 value={val}
                 onChange={(e) => onUpdateAnswer(category, e.target.value)}
                 disabled={locked || retry}
-                placeholder={`Pojam na slovo ${room.letter}...`}
+                placeholder={t('game:placeholder', { letter: room.letter })}
                 className="w-full rounded-md bg-surface-container-low border border-outline-variant px-4 py-2.5 font-body text-body-lg text-on-surface focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
               />
             </label>
@@ -125,13 +126,13 @@ export const RoundScreen: React.FC<RoundScreenProps> = ({
       <footer className="flex flex-col gap-2 pt-2 border-t border-outline-variant">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
           <span className="font-body text-body-md text-on-surface-variant">
-            {submitted ? 'Odgovori su predati. Čekamo ostale igrače.'
-              : secondsLeft === 0 ? 'Vreme je isteklo. Čekamo proveru odgovora.'
-              : 'Odgovori se automatski čuvaju do isteka vremena.'}
+            {submitted ? t('game:submitted')
+              : secondsLeft === 0 ? t('game:expired')
+              : t('game:autosave')}
           </span>
           <button type="button" disabled={!!sending || !!submitted || (locked && !retry)} onClick={onFinishEarly}
             className="rounded-full border border-outline-variant px-5 py-2.5 font-label text-label-lg bg-pastel-mint text-on-pastel-mint disabled:opacity-60 cursor-pointer">
-            {submitted ? 'Završeno ✓' : sending ? 'Predaja…' : retry ? 'Ponovi predaju' : 'Završi moj unos'}
+            {submitted ? t('game:finished') : sending ? t('game:sending') : retry ? t('game:retrySubmit') : t('game:submit')}
           </button>
         </div>
         {error && !submitted && <p role="alert" className="text-error">{error}</p>}

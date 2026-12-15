@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import React, { useState } from 'react';
 import { HomeButton } from './HomeButton';
 import type { AvatarId } from '../shared/gameTypes';
@@ -36,7 +37,7 @@ export const WaitingRoomScreen: React.FC<WaitingRoomScreenProps> = ({
     try {
       await navigator.clipboard.writeText(text);
     } catch {
-      message = 'Kopiranje nije uspelo. Kopiraj ručno: ' + text;
+      message = t('lobby:copyFailed', { text });
     }
     setCopyFeedback(message);
     setTimeout(() => {
@@ -51,16 +52,16 @@ export const WaitingRoomScreen: React.FC<WaitingRoomScreenProps> = ({
           <HomeButton onBack={onLeave} />
           <div className="flex flex-col">
             <h1 className="font-headline text-headline-lg-mobile md:text-headline-lg text-on-surface">
-              Čekaonica
+              {t('lobby:title')}
             </h1>
             <span className="font-body text-body-md text-on-surface-variant tabular-nums">
-              {room.players.length} / {room.maxSeats} mesta popunjeno
+              {t('lobby:occupancy', { length: room.players.length, maxSeats: room.maxSeats })}
             </span>
           </div>
         </div>
 
         <span className="rounded-full bg-pastel-lavender border border-outline-variant px-3 py-1 font-label text-label-sm text-on-pastel-lavender whitespace-nowrap">
-          {isHost ? 'Domaćin sobe' : 'Igrač u sobi'}
+          {isHost ? t('lobby:hostRole') : t('lobby:playerRole')}
         </span>
       </header>
 
@@ -69,16 +70,16 @@ export const WaitingRoomScreen: React.FC<WaitingRoomScreenProps> = ({
           <article className="bg-transparent p-4 flex flex-col gap-4">
             <div className="flex items-center justify-between gap-2">
               <div className="flex flex-col">
-                <span className="font-label text-label-sm text-on-surface-variant">Kod sobe</span>
+                <span className="font-label text-label-sm text-on-surface-variant">{t('lobby:code')}</span>
                 <span className="font-mono text-mono-lg text-primary">{room.code}</span>
               </div>
               <button
                 type="button"
-                onClick={() => copyText(room.code, `Kod sobe ${room.code} je kopiran.`)}
+                onClick={() => copyText(room.code, t('lobby:copiedCode', { code: room.code }))}
                 className="inline-flex items-center gap-1 rounded-full bg-pastel-sky border border-outline-variant px-4 py-2 font-label text-label-lg text-on-pastel-sky hover:opacity-90 cursor-pointer whitespace-nowrap"
               >
                 <MaterialIcon name="content_copy" className="text-title-md" />
-                <span>Kopiraj kod</span>
+                <span>{t('lobby:copyCode')}</span>
               </button>
             </div>
 
@@ -88,11 +89,11 @@ export const WaitingRoomScreen: React.FC<WaitingRoomScreenProps> = ({
               </span>
               <button
                 type="button"
-                onClick={() => copyText(inviteUrl, 'Pozivni link je kopiran.')}
+                onClick={() => copyText(inviteUrl, t('lobby:copiedLink'))}
                 className="inline-flex items-center gap-1 rounded-full bg-pastel-peach text-on-pastel-peach border border-outline-variant px-4 py-2 font-label text-label-lg hover:opacity-90 shrink-0 cursor-pointer whitespace-nowrap"
               >
                 <MaterialIcon name="link" className="text-title-md" />
-                <span>Kopiraj link</span>
+                <span>{t('lobby:copyLink')}</span>
               </button>
             </div>
 
@@ -103,9 +104,9 @@ export const WaitingRoomScreen: React.FC<WaitingRoomScreenProps> = ({
 
           <article className="bg-transparent p-4 flex flex-col gap-2">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="font-title text-title-md text-on-surface">Pravila runde</h2>
+              <h2 className="font-title text-title-md text-on-surface">{t('lobby:rules')}</h2>
               <span className="font-mono text-mono-md text-primary tabular-nums">
-                {room.roundDurationSec} sekundi
+                {t('lobby:duration', { roundDurationSec: room.roundDurationSec })}
               </span>
             </div>
             <div className="flex flex-wrap gap-1.5">
@@ -123,15 +124,15 @@ export const WaitingRoomScreen: React.FC<WaitingRoomScreenProps> = ({
 
         <article className="md:col-span-7 bg-transparent p-4 flex flex-col gap-2">
           <header className="flex items-center justify-between gap-2 pb-1">
-            <h2 className="font-title text-title-md text-on-surface">Igrači u sobi</h2>
+            <h2 className="font-title text-title-md text-on-surface">{t('lobby:players')}</h2>
             <span
               className={`font-label text-label-sm ${
                 room.players.length >= 2 ? 'text-success' : 'text-on-surface-variant'
               }`}
             >
               {room.players.length >= 2
-                ? 'Najmanje 2 igrača spremno'
-                : 'Pošalji kod prijateljima'}
+                ? t('lobby:enough')
+                : t('lobby:invite')}
             </span>
           </header>
 
@@ -147,17 +148,17 @@ export const WaitingRoomScreen: React.FC<WaitingRoomScreenProps> = ({
                   <div className="flex items-center gap-2">
                     <div
                       role="img"
-                      aria-label={`Avatar ${p.nickname}`}
+                      aria-label={t('common:avatarLabel', { nickname: p.nickname })}
                       className={`w-10 h-10 rounded-full overflow-hidden bg-surface-variant shrink-0 ${
                         isMe ? 'border-2 border-primary' : 'border border-outline-variant'
                       }`}
                     >
-                      <AvatarImage avatar={p.avatar} alt={`${p.nickname} avatar`} />
+                      <AvatarImage avatar={p.avatar} alt={t('common:avatar', { name: p.nickname })} />
                     </div>
                     <div className="flex flex-col">
                       <span className="font-title text-title-md text-on-surface">{p.nickname}</span>
                       {isMe && (
-                        <span className="font-body text-body-md text-on-surface-variant">Ti</span>
+                        <span className="font-body text-body-md text-on-surface-variant">{t('lobby:me')}</span>
                       )}
                     </div>
                   </div>
@@ -165,11 +166,11 @@ export const WaitingRoomScreen: React.FC<WaitingRoomScreenProps> = ({
                   {isPlayerHost ? (
                     <span className="inline-flex items-center gap-1 rounded-full bg-secondary-container text-on-secondary-container px-2.5 py-1 font-label text-label-sm">
                       <MaterialIcon name="star" className="text-body-md" />
-                      <span>Domaćin</span>
+                      <span>{t('lobby:host')}</span>
                     </span>
                   ) : (
                     <span className="font-label text-label-sm text-on-surface-variant">
-                      {p.connected ? 'U sobi' : 'Prekinuta veza'}
+                      {p.connected ? t('lobby:connected') : t('lobby:disconnected')}
                     </span>
                   )}
                 </li>
@@ -186,7 +187,7 @@ export const WaitingRoomScreen: React.FC<WaitingRoomScreenProps> = ({
                     <MaterialIcon name="person_add" className="text-title-md" />
                   </div>
                   <span className="font-body text-body-md text-on-surface-variant">
-                    Slobodno mesto
+                    {t('lobby:vacant')}
                   </span>
                 </div>
               </li>
@@ -200,18 +201,18 @@ export const WaitingRoomScreen: React.FC<WaitingRoomScreenProps> = ({
           <button
             type="button"
             disabled={!onStartRound}
-            title={onStartRound ? undefined : 'Za početak su potrebna najmanje dva igrača.'}
+            title={onStartRound ? undefined : t('lobby:startHint')}
             onClick={onStartRound}
             className="disabled:opacity-50 disabled:cursor-not-allowed w-full inline-flex items-center justify-center gap-2 rounded-full bg-pastel-sky text-on-pastel-sky border border-outline-variant px-6 py-3.5 font-label text-label-lg transition-opacity duration-100 ease-out hover:opacity-90 cursor-pointer"
           >
             <MaterialIcon name="play_arrow" className="text-title-lg" />
-            <span>Pokreni rundu</span>
+            <span>{t('lobby:start')}</span>
           </button>
         ) : (
           <div className="w-full rounded-full bg-surface-container-low border border-outline-variant px-6 py-3.5 flex items-center justify-center gap-2 text-on-surface-variant">
             <MaterialIcon name="hourglass_top" className="text-title-lg" />
             <span className="font-label text-label-lg">
-              Čekamo domaćina da pokrene rundu...
+              {t('lobby:waiting')}
             </span>
           </div>
         )}

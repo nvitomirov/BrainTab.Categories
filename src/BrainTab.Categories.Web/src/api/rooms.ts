@@ -39,7 +39,7 @@ const categoryIds = new Map([
 export const defaultCategories = Array.from(categoryIds.keys());
 
 function checkCode(code: string) {
-  if (!codePattern.test(code)) throw new Error('Kod sobe mora imati šest slova ili cifara.');
+  if (!codePattern.test(code)) throw new ApiError(0, 'INVALID_CODE');
 }
 
 export async function createRoom(playerCapacity: number, roundDurationSeconds: number, categories: string[]) {
@@ -53,7 +53,7 @@ export async function createRoom(playerCapacity: number, roundDurationSeconds: n
 export async function joinRoom(code: string) {
   checkCode(code);
   const result = await request('/rooms/' + code + '/join', command, post({ commandId: crypto.randomUUID() }));
-  if (result.snapshot.roomCode !== code) throw new Error('Server je vratio pogrešnu sobu.');
+  if (result.snapshot.roomCode !== code) throw new ApiError(200, 'INVALID_RESPONSE');
   return result.snapshot;
 }
 
@@ -62,23 +62,10 @@ export async function getRoom(code: string, signal: AbortSignal) {
   return request('/rooms/' + code, snapshot.refine(room => room.roomCode === code), { signal });
 }
 
-export function roomError(error: Error | null) {
-  if (!(error instanceof ApiError)) return error?.message ?? null;
-  switch (error.status) {
-    case 400: return 'Proveri kod i podešavanja sobe.';
-    case 403: return 'Nisi član ove sobe. Pridruži se pomoću koda.';
-    case 404: return 'Soba nije pronađena.';
-    case 409:
-      if (error.detail.includes('full')) return 'Soba je puna.';
-      if (error.detail.includes('started')) return 'Igra je već počela.';
-      return 'Zahtev nije prihvaćen. Proveri stanje sobe.';
-    default: return error.message;
-  }
-}
 
 export async function startRound(code: string, commandId: string) {
   const result = await request('/rooms/' + code + '/start', command, post({ commandId }));
-  if (result.snapshot.roomCode !== code || !result.snapshot.round) throw new Error('Neispravna runda.');
+  if (result.snapshot.roomCode !== code || !result.snapshot.round) throw new ApiError(200, 'INVALID_RESPONSE');
   return result.snapshot;
 }
 

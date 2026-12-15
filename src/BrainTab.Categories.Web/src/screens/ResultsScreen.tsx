@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import React from 'react';
 import type { RoomStateView } from '../shared/gameTypes';
 import { AvatarImage, MaterialIcon } from './BrandAndAvatars';
@@ -26,7 +27,7 @@ export const ResultsScreen: React.FC<ResultsScreenProps> = ({
 
   const myBreakdown = results.breakdownByPlayer[playerId] ?? {};
   const isTie = results.topWinners.length > 1;
-  const winnerNames = results.topWinners.map((w) => w.nickname).join(' i ');
+  const winnerNames = results.topWinners.map((w) => w.nickname).join(t('results:and'));
   const topScore = results.topWinners[0]?.totalScore ?? 0;
 
   return (
@@ -34,10 +35,10 @@ export const ResultsScreen: React.FC<ResultsScreenProps> = ({
       <header className="flex items-center justify-between gap-2">
         <div className="flex flex-col">
           <span className="font-label text-label-sm text-on-surface-variant">
-            Runda {results.roundNumber} · Slovo {results.letter}
+            {t('results:round', { roundNumber: results.roundNumber, letter: results.letter })}
           </span>
           <h1 className="font-headline text-headline-lg-mobile md:text-headline-lg text-on-surface">
-            Rezultati runde
+            {t('results:title')}
           </h1>
         </div>
         <span className="font-mono text-mono-md text-primary bg-surface-container-low border border-outline-variant px-2.5 py-1 rounded-full">
@@ -49,12 +50,12 @@ export const ResultsScreen: React.FC<ResultsScreenProps> = ({
         <MaterialIcon name="emoji_events" className="text-title-lg shrink-0" />
         <div className="flex flex-col">
           <span className="font-label text-label-lg">
-            {isTie ? 'Izjednačeno prvo mesto' : 'Vodi u ukupnom poretku'}
+            {isTie ? t('results:tie') : t('results:leader')}
           </span>
           <span className="font-body text-body-md">
             {isTie
-              ? `${winnerNames} dele 1. mesto sa po ${topScore} bodova.`
-              : `${winnerNames} vodi sa ${topScore} bodova.`}
+              ? t('results:tiedScore', { winnerNames, count: topScore })
+              : t('results:leaderScore', { winnerNames, count: topScore })}
           </span>
         </div>
       </div>
@@ -62,7 +63,7 @@ export const ResultsScreen: React.FC<ResultsScreenProps> = ({
       <main className="grid grid-cols-1 md:grid-cols-12 gap-4 md:gap-6 flex-1 items-start">
         <div className="md:col-span-5 flex flex-col gap-4">
           <article className="bg-transparent p-4 flex flex-col gap-2">
-            <h2 className="font-title text-title-md text-on-surface">Ukupan poredak</h2>
+            <h2 className="font-title text-title-md text-on-surface">{t('results:ranking')}</h2>
             <ul className="flex flex-col gap-1">
               {results.leaderboard.map((entry) => {
                 const isFirst = entry.rank === 1;
@@ -82,12 +83,12 @@ export const ResultsScreen: React.FC<ResultsScreenProps> = ({
                       </span>
                       <div
                         role="img"
-                        aria-label={`Avatar ${entry.nickname}`}
+                        aria-label={t('common:avatarLabel', { nickname: entry.nickname })}
                         className={`w-8 h-8 rounded-full overflow-hidden bg-surface-variant shrink-0 ${
                           isMe ? 'border border-primary' : 'border border-outline-variant'
                         }`}
                       >
-                        <AvatarImage avatar={entry.avatar} alt={`${entry.nickname} avatar`} />
+                        <AvatarImage avatar={entry.avatar} alt={t('common:avatar', { name: entry.nickname })} />
                       </div>
                       <span className="font-title text-title-md text-on-surface">
                         {entry.nickname}
@@ -99,7 +100,7 @@ export const ResultsScreen: React.FC<ResultsScreenProps> = ({
                         isFirst ? 'text-primary' : 'text-on-surface-variant'
                       }`}
                     >
-                      {entry.totalScore} bodova
+                      {t('results:points', { count: entry.totalScore })}
                     </span>
                   </li>
                 );
@@ -110,10 +111,10 @@ export const ResultsScreen: React.FC<ResultsScreenProps> = ({
           <div className="bg-transparent p-4 flex flex-col gap-2">
             <div className="flex items-center justify-between gap-2">
               <span className="font-label text-label-lg text-on-surface">
-                Spremni za sledeću rundu
+                {t('results:ready')}
               </span>
               <span className="font-mono text-mono-md text-primary tabular-nums">
-                {readyCount} / {connectedPlayers.length}
+                {t('results:readyCount', { readyCount, length: connectedPlayers.length })}
               </span>
             </div>
             <div className="flex flex-wrap gap-1.5">
@@ -126,7 +127,7 @@ export const ResultsScreen: React.FC<ResultsScreenProps> = ({
                       : 'rounded-full bg-surface-container-lowest border border-outline-variant px-2.5 py-1 font-label text-label-sm text-on-surface-variant'
                   }
                 >
-                  {p.readyForNext ? `${p.nickname} ✓` : `${p.nickname} (čeka)`}
+                  {p.readyForNext ? t('results:confirmed', { nickname: p.nickname }) : t('results:waiting', { nickname: p.nickname })}
                 </span>
               ))}
             </div>
@@ -134,7 +135,7 @@ export const ResultsScreen: React.FC<ResultsScreenProps> = ({
         </div>
 
         <article className="md:col-span-7 bg-transparent p-4 flex flex-col gap-2">
-          <h2 className="font-title text-title-md text-on-surface">Tvoji odgovori i bodovi</h2>
+          <h2 className="font-title text-title-md text-on-surface">{t('results:breakdown')}</h2>
 
           <div className="flex flex-col gap-2">
             {results.categories.map((category, idx) => {
@@ -154,11 +155,11 @@ export const ResultsScreen: React.FC<ResultsScreenProps> = ({
                         {category}
                       </span>
                       <span className="font-body text-body-md text-on-surface-variant">
-                        Prazno polje · 0 bodova
+                        {t('results:empty')}
                       </span>
                       {example && (
                         <span className="font-label text-label-sm text-primary">
-                          Primer za slovo {results.letter}: {example}
+                          {t('results:example', { letter: results.letter, example })}
                         </span>
                       )}
                     </div>
@@ -183,7 +184,7 @@ export const ResultsScreen: React.FC<ResultsScreenProps> = ({
                         {item.answer}
                       </span>
                       <span className="font-body text-body-md text-error">
-                        {item.rejectVotes}/{item.eligibleVoters} odbilo · Odbijeno glasanjem
+                        {t('results:rejected', { rejected: item.rejectVotes, total: item.eligibleVoters })}
                       </span>
                     </div>
                     <span className="font-mono text-mono-md text-error tabular-nums shrink-0">
@@ -207,11 +208,11 @@ export const ResultsScreen: React.FC<ResultsScreenProps> = ({
                         {item.answer}
                       </span>
                       <span className="font-body text-body-md text-error">
-                        Ne počinje na slovo {results.letter} · 0 bodova
+                        {t('results:wrongLetter', { letter: results.letter })}
                       </span>
                       {example && (
                         <span className="font-label text-label-sm text-primary">
-                          Primer za slovo {results.letter}: {example}
+                          {t('results:example', { letter: results.letter, example })}
                         </span>
                       )}
                     </div>
@@ -238,9 +239,9 @@ export const ResultsScreen: React.FC<ResultsScreenProps> = ({
                       </span>
                       <span className="font-body text-body-md text-on-surface-variant">
                         {item.eligibleVoters > 0
-                          ? `${accepts}/${item.eligibleVoters} prihvatilo · `
+                          ? t('results:accepted', { accepts, eligibleVoters: item.eligibleVoters })
                           : ''}
-                        Isti odgovor ({item.sharedWith.join(', ')})
+                        {t('results:shared', { names: item.sharedWith.join(', ') })}
                       </span>
                     </div>
                     <span className="font-mono text-mono-md text-primary tabular-nums shrink-0">
@@ -265,9 +266,9 @@ export const ResultsScreen: React.FC<ResultsScreenProps> = ({
                     </span>
                     <span className="font-body text-body-md text-success">
                       {item.eligibleVoters > 0
-                        ? `${accepts}/${item.eligibleVoters} prihvatilo · `
+                        ? t('results:accepted', { accepts, eligibleVoters: item.eligibleVoters })
                         : ''}
-                      Jedinstven odgovor
+                      {t('results:unique')}
                     </span>
                   </div>
                   <span className="font-mono text-mono-md text-success tabular-nums shrink-0">
@@ -286,7 +287,7 @@ export const ResultsScreen: React.FC<ResultsScreenProps> = ({
           onClick={onLeave}
           className="font-label text-label-lg text-on-surface-variant hover:text-on-surface underline underline-offset-4 cursor-pointer"
         >
-          Napusti sobu
+          {t('results:leave')}
         </button>
 
         <button
@@ -297,10 +298,10 @@ export const ResultsScreen: React.FC<ResultsScreenProps> = ({
           <MaterialIcon name="check_circle" className="text-title-lg" />
           <span>
             {allReady
-              ? 'Potvrđeno! Pokreće se runda...'
+              ? t('results:starting')
               : myReady
-              ? 'Spreman si ✓ (Čekamo ostale)'
-              : 'Spreman za sledeću rundu'}
+              ? t('results:waitingOthers')
+              : t('results:next')}
           </span>
         </button>
       </footer>

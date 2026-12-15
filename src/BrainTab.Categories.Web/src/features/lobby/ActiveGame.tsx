@@ -1,3 +1,4 @@
+import { t } from '../../i18n';
 import { useEffect, useRef, useState } from 'react';
 import { ReviewAnswer } from './ReviewAnswer';
 import { ApiError } from '../../api/http';
@@ -13,13 +14,14 @@ type Props = {
   expire: () => void;
 };
 
+type RoundError = 'closed' | 'saveFailed' | 'unconfirmed' | 'submitFailed';
 type Edit = { answer: string; id: string };
 
 export function ActiveGame({ room, round, offline, refresh, expire }: Props) {
   const review = round.review;
   const { secondsLeft, formatted } = useCountdown(Date.parse(review?.endsAt ?? round.endsAt), 0);
   const [draft, setDraft] = useState<Record<string, string>>({});
-  const [error, setError] = useState('');
+  const [error, setError] = useState<RoundError | ''>('');
   const [saving, setSaving] = useState(false);
   const [sending, setSending] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
@@ -37,12 +39,12 @@ export function ActiveGame({ room, round, offline, refresh, expire }: Props) {
     if (locked) clearTimeout(timer.current);
   }, [locked]);
 
-  function failed(reason: unknown, message: string) {
+  function failed(reason: unknown, message: RoundError) {
     if (reason instanceof ApiError && reason.status === 401) return expire();
     if (reason instanceof ApiError && reason.status === 409) {
       submission.current = null;
       refresh();
-      setError('Unos je zatvoren. Osvežavamo stanje runde.');
+      setError('closed');
       return;
     }
     setError(message);
@@ -76,7 +78,7 @@ export function ActiveGame({ room, round, offline, refresh, expire }: Props) {
     setSaving(true);
     clearTimeout(timer.current);
     timer.current = setTimeout(() => {
-      void flush().catch(reason => failed(reason, 'Čuvanje nije uspelo. Pokušaj ponovo pre predaje.'));
+      void flush().catch(reason => failed(reason, 'saveFailed'));
     }, 300);
   }
 
@@ -93,8 +95,8 @@ export function ActiveGame({ room, round, offline, refresh, expire }: Props) {
       refresh();
     } catch (reason) {
       failed(reason, submission.current
-        ? 'Nema potvrde servera. Ponovi predaju istim zahtevom.'
-        : 'Čuvanje nije uspelo. Odgovori nisu predati. Pokušaj ponovo.');
+        ? 'unconfirmed'
+        : 'submitFailed');
     } finally {
       busy.current = false;
       setSending(false);
@@ -102,14 +104,14 @@ export function ActiveGame({ room, round, offline, refresh, expire }: Props) {
   }
 
   if (review) return <main className="lined-paper max-w-md mx-auto rounded-lg p-6">
-    <p>Provera odgovora · {formatted}</p>
+    <p>{t('review:checking', { formatted })}</p>
     <h1 className="font-headline text-headline-lg">{review.column.name}</h1>
-    {offline && <p role="status">Obnavljamo vezu…</p>}
+    {offline && <p role="status">{t('review:reconnecting')}</p>}
     {review.answers.map(item => <ReviewAnswer key={JSON.stringify([review.column.id, item.answerId])}
       room={room} roundId={round.roundId} columnId={review.column.id} item={item}
       closed={!secondsLeft} expire={expire} refresh={refresh} />)}
-    {!secondsLeft && <p role="status">Vreme za glasanje je isteklo.</p>}
-    {!review.answers.length && <p>Nema unetih odgovora.</p>}
+    {!secondsLeft && <p role="status">{t('review:expired')}</p>}
+    {!review.answers.length && <p>{t('review:none')}</p>}
   </main>;
 
   const answers = Object.fromEntries((round.myAnswers ?? []).map(item => [item.columnId, item.answer]));
@@ -123,7 +125,7 @@ export function ActiveGame({ room, round, offline, refresh, expire }: Props) {
     categories: columns.map(c => c.id), myAnswers: { ...answers, ...draft },
   }} labels={Object.fromEntries(columns.map(c => [c.id, c.name]))}
     playerId={room.currentPlayerId} sending={sending} retry={!!submission.current && !submitted && !sending}
-    error={error} connectionStatus={offline ? 'reconnecting' : 'connected'}
+    error={error && t(`errors:${error}`)} connectionStatus={offline ? 'reconnecting' : 'connected'}
     autosaveState={error ? 'error' : saving ? 'saving' : 'saved'} clockOffsetMs={0}
     onUpdateAnswer={change} onFinishEarly={() => void finish()} />;
 }

@@ -1,0 +1,22 @@
+{
+  "reconnecting": "Veza je prekinuta — ponovno povezivanje...",
+  "restore": "Po povratku sa važećom sesijom vraćamo te na ovu rundu.",
+  "letter": "Zadato slovo",
+  "round": "Runda {{roundNumber}}",
+  "letters": "Podržana i slova Lj, Nj, Dž",
+  "remaining": "Preostalo vreme",
+  "private": "Svako vidi samo svoje odgovore",
+  "error": "Greška",
+  "saving": "Čuvanje...",
+  "saved": "Sačuvano",
+  "entered": "Uneto",
+  "pending": "Čeka unos",
+  "placeholder": "Pojam na slovo {{letter}}...",
+  "submitted": "Odgovori su predati. Čekamo ostale igrače.",
+  "expired": "Vreme je isteklo. Čekamo proveru odgovora.",
+  "autosave": "Odgovori se automatski čuvaju do isteka vremena.",
+  "finished": "Završeno ✓",
+  "sending": "Predaja…",
+  "retrySubmit": "Ponovi predaju",
+  "submit": "Završi moj unos"
+}

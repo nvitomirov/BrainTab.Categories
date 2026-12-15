@@ -1,3 +1,5 @@
+import { useTranslation } from 'react-i18next';
+import { t } from './i18n';
 import { useState } from 'react';
 import { BrowserRouter, useLocation, useMatch, useNavigate } from 'react-router';
 import { useSession } from './features/session/useSession';
@@ -10,6 +12,7 @@ export default function App() {
 }
 
 function SessionRoutes() {
+  useTranslation();
   const session = useSession();
   const navigate = useNavigate();
   const { pathname } = useLocation();
@@ -25,15 +28,15 @@ function SessionRoutes() {
     return <main className="lined-paper max-w-md mx-auto p-6 rounded-lg">
       {session.error ? <>
         <p role="alert">{session.error}</p>
-        <button type="button" onClick={() => void session.reload()}>Pokušaj ponovo</button>
-      </> : <p role="status">Učitavanje profila…</p>}
+        <button type="button" onClick={() => void session.reload()}>{t('common:retry')}</button>
+      </> : <p role="status">{t('profile:loading')}</p>}
     </main>;
   }
 
   return <>
     {session.error && <p role="alert" className="text-error p-3">{session.error}</p>}
     {(!session.profile || pathname === '/') ? <fieldset disabled={session.status === 'saving'} className="border-0 p-0 m-0 min-w-0">
-      {session.status === 'saving' && <p role="status">Čuvanje profila…</p>}
+      {session.status === 'saving' && <p role="status">{t('profile:saving')}</p>}
       <HomeScreen
         profile={session.profile ?? draft}
         profileReadOnly={session.profile !== null}
