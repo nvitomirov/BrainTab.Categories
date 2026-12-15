@@ -1,0 +1,52 @@
+# Frontend localization and monitoring
+
+This proposal extends the [frontend delivery plan](28-frontend-implementation.md). Use the integrated round and submission flow from [PR #28](https://github.com/nvitomirov/BrainTab.Categories/pull/28) as the baseline. Ship the catalog and local diagnostics before voting. Translation work and central reporting can proceed independently.
+
+## FE-05A Localization
+
+Initialize i18next and react-i18next once in `src/i18n/index.ts` under the Web project. Bundle local JSON files from `src/i18n/locales/sr-Latn/`. Derive key types from the default resources in `resources.ts`. Use `common`, `errors`, `profile`, `lobby`, `game`, `review` and `results` namespaces. Set the document language to the resolved locale.
+
+1. Record passing tests for existing profile, invitation, lobby and round behavior. Inventory messages in HTTP helpers, hooks, schemas and components, including placeholders, accessible names, status announcements and image descriptions.
+2. Return structured failures from the API client. Prefer stable server codes. Until available, classify by operation, HTTP status and transport or schema failure. Never match server prose. An initial profile 401 opens identification. A protected action returning 401 during play triggers session recovery.
+3. Store the error code and safe parameters in state. Resolve the key at render time so a language change also updates visible errors. Use a generic localized fallback for unknown codes. Never display raw server details.
+4. Migrate screens incrementally. Translate whole sentences with named parameters and plural forms. Format display values with Intl. Preserve protocol values, player input, category identifiers and server timestamps.
+
+| Condition | Client code | Translation key | Diagnostic event |
+|---|---|---|---|
+| Session expires during play | `SESSION_EXPIRED` | `errors:sessionExpired` | `session.expired` |
+| Save fails offline | `NETWORK_ERROR` | `errors:saveUnavailable` | `round.answer_save_failed` |
+| Invalid response shape | `INVALID_RESPONSE` | `errors:invalidResponse` | `http.invalid_response` |
+
+These are proposed client identifiers. Test missing keys, unknown errors, interpolation and Serbian plural forms with counts 1, 2, 5, 11 and 21. Fail CI on missing default resources. Require new screens to use typed keys.
+
+## FE-05B Client diagnostics
+
+Keep the shared logger, event schema, sanitization, performance observers, React error boundary and reporting adapter in `src/observability/`. Start with a local development sink and a disabled remote adapter. Route production diagnostics through the logger. Keep event names stable in English across locales.
+
+| Owner | Capture | Verification |
+|---|---|---|
+| React root | Render failures, uncaught errors and unhandled rejections | Show a localized fallback for render failures and deduplicate global reports. |
+| HTTP and session | Operation, status class, duration and renewal outcomes | Distinguish expected visitor responses from failed renewal. |
+| SignalR | Disconnect, reconnect attempts, resync outcome and recovery duration | Simulate interruption and verify one recovery outcome per cycle. |
+| Game features | Lobby load, draft save, submission and vote outcomes | Preserve unsaved edits and distinguish expected rejections from outages. |
+| Performance adapter | Load timing, LCP, INP and CLS where supported | Missing browser capabilities leave gameplay unaffected. |
+
+Assign one owner per failure. For a save failure the HTTP layer records duration and the feature emits the failure event. Register global listeners once and remove them on teardown. Test remounts and throwing sinks.
+
+Allow only known event names, severity, build revision, operation, bounded numeric fields, safe codes and approved correlation fields. Exclude answers, names, room codes, cookies, tokens, bodies, full URLs, raw exceptions and arbitrary metadata. Test with sentinel secrets and inspect serialized output.
+
+## FE-09 Central monitoring
+
+Coordinate with [observability phase 7](../../observability/implementation-plan.md) and [tracing guidance](../../observability/tracing.md). Agree on a versioned same-origin API contract and server limits before enabling export. Validate the allowlist again on the server. Keep collector credentials server-side.
+
+- Batch asynchronously with a bounded in-memory queue. Define and test queue capacity, payload size, rate limits and retry budget at their boundaries. Drop excess reports and exclude the reporting endpoint from instrumentation.
+- Correlate a failed command using a server-provided trace ID when available. Keep unique IDs out of metric labels. Forward sanitized events through the backend logging and telemetry pipeline.
+- Compare synthetic counts with dashboard totals for failed saves, reconnect outcomes and session renewal failures. Inspect latency percentiles by operation and release. Verify a trace lookup and repeat with ingestion unavailable, rate limited and disabled.
+
+## FE-10 Language selection
+
+After MVP, add English and evaluate Serbian Cyrillic with local font coverage tests. Resolve the explicit choice first, then a stored preference, a supported browser language and finally `sr-Latn`. Persist locally until a profile preference contract exists. Fall back safely when storage is unavailable.
+
+The server owns game language, letters, validation, examples and category rules. Switching the interface language must never change those values or restart a round. Test two players with different locales in one room, switching during an unsaved edit, refresh, fallback, keyboard navigation and long labels on narrow screens.
+
+For each phase, write failing behavior tests first, run the relevant Web suite and production build, and record any unverified integration or visual checks. Add API contract tests for ingestion in FE-09.

@@ -149,11 +149,19 @@ namespace BrainTab.Categories.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("round_number");
 
+                    b.Property<DateTimeOffset?>("ReviewCompletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("review_completed_at");
+
                     b.Property<long>("ReviewDurationTicks")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("bigint")
                         .HasDefaultValue(200000000L)
                         .HasColumnName("review_duration_ticks");
+
+                    b.Property<DateTimeOffset?>("ReviewEndsAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("review_ends_at");
 
                     b.Property<Guid>("RoomId")
                         .HasColumnType("uuid")
@@ -172,6 +180,10 @@ namespace BrainTab.Categories.Infrastructure.Persistence.Migrations
                     b.HasIndex("EndsAt", "Id")
                         .HasDatabaseName("ix_rounds_pending_expiration")
                         .HasFilter("review IS NULL");
+
+                    b.HasIndex("ReviewEndsAt", "Id")
+                        .HasDatabaseName("ix_rounds_pending_review")
+                        .HasFilter("review_ends_at IS NOT NULL");
 
                     b.HasIndex("RoomId", "Number")
                         .IsUnique();

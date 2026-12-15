@@ -97,6 +97,18 @@ Branch `feature/frontend-round-entry`. Enable start for an eligible host. Displa
 
 **Check** — With a controlled clock, exercise fast typing, out-of-order responses, disconnection, and expiry. A saved label always refers to the current edit. Two players can read only their own drafts.
 
+### FE-05A — Prepare localization
+
+Branch `feature/frontend-i18n` (P0). After integrating FE-05, migrate existing screens to the [Serbian catalog and error mapping](frontend-localization-and-monitoring.md#fe-05a-localization). Apply the same rules to review and results. Keep the MVP in Serbian Latin.
+
+**Check** — All screens and accessible labels resolve their keys. Session expiry and validation messages retain their meaning.
+
+### FE-05B — Capture client failures
+
+Branch `feature/frontend-observability` (P0). Add [local error handling and measurements](frontend-localization-and-monitoring.md#fe-05b-client-diagnostics) before FE-06. Remote collection is optional for gameplay.
+
+**Check** — A failed save produces one sanitized event and a localized retry action. A broken reporter cannot interrupt play.
+
 ### FE-06 — Review and voting
 
 Branch `feature/frontend-review`. Load the active category and render the server deadline. Respect `canVote` for each answer. Keep abstention distinct from acceptance. Submit the decision for the active column and answer, and reconcile rejected or late requests. Remove the demo host action that advances voting. Follow server phase transitions.
@@ -114,6 +126,18 @@ Branch `feature/frontend-results`. Display server-provided points, reasons, exam
 Branch `feature/frontend-recovery`. Exercise two tabs, interrupted saves, lost responses, server restarts, host departure, and expired sessions. Reuse a command ID for retries only where the server guarantees deduplication. Otherwise, reconcile state before repeating an operation. Add frontend checks to CI and record accessibility, mobile, and desktop verification separately.
 
 **Check** — Follow the [reconnection](../05-sequences/15-disconnect-and-reconnect.md) and [command retry](../05-sequences/16-command-retry.md) scenarios. Confirm that recovery preserves acknowledged answers and prevents duplicate actions. Record any outstanding visual checks before the [staging smoke test](25-smoke-test.md).
+
+### FE-09 — Centralize monitoring
+
+Branch `feature/frontend-monitoring` (P1). Connect FE-05B to [validated telemetry ingestion](frontend-localization-and-monitoring.md#fe-09-central-monitoring) once the API and monitoring stack are available.
+
+**Check** — Trace a synthetic failure from the client to the dashboard and verify bounded reporting during an outage.
+
+### FE-10 — Offer additional interface languages
+
+Branch `feature/frontend-localization` (post-MVP). Build the [language selector and persistence](frontend-localization-and-monitoring.md#fe-10-language-selection) on FE-05A independently of FE-09.
+
+**Check** — Switching language during a round preserves drafts, deadlines and game rules. Reload restores the preference.
 
 ## Verification workflow
 

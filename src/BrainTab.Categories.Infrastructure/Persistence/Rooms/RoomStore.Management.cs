@@ -2,7 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using BrainTab.Categories.Application.Exceptions;
 using BrainTab.Categories.Application.Games.Commands.StartGame;
-using BrainTab.Categories.Application.Rounds.Reviews;
+using BrainTab.Categories.Application.Rounds.Queries.GetCurrentReview;
 using BrainTab.Categories.Application.Rooms;
 using BrainTab.Categories.Domain.Rooms;
 using BrainTab.Categories.Domain.Rooms.Events;
@@ -193,7 +193,8 @@ public sealed partial class RoomStore
         }
 
         return new RoomRoundView(round.Id, saved.Number, round.Letter, round.StartedAt, round.EndsAt,
-            review is null ? submission?.Answers.ToArray() ?? [] : null, review, submission?.SubmittedAt,
-            round.Submissions.Where(s => s.SubmittedAt.HasValue).Select(s => s.MemberId).ToArray());
+            round.ReviewCompletedAt is null && review is null ? submission?.Answers.ToArray() ?? [] : null, review, submission?.SubmittedAt,
+            round.Submissions.Where(s => s.SubmittedAt.HasValue).Select(s => s.MemberId).ToArray(),
+            round.ReviewCompletedAt.HasValue);
     }
 }

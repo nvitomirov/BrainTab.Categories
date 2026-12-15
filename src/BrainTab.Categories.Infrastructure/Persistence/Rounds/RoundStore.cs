@@ -90,10 +90,12 @@ public sealed class RoundStore(DbContextOptions<CategoriesDbContext> options) : 
         var round = await database.Rounds.AsTracking().AsSplitQuery()
             .SingleAsync(round => round.Id == roundId, cancellationToken);
         var pending = round.Submissions.Where(s => !s.SubmittedAt.HasValue).ToArray();
+        var wasCompleted = round.ReviewCompletedAt.HasValue;
         var review = update(round);
+        var completed = !wasCompleted && round.ReviewCompletedAt.HasValue;
         var submitted = pending.SingleOrDefault(s => s.SubmittedAt.HasValue);
         // A last submission and the resulting review are a single public state change.
-        if (review is not null || submitted is not null)
+        if (review is not null || submitted is not null || completed)
         {
             var changed = await database.Rooms
                 .Where(r => r.Id == round.RoomId && EF.Property<int>(r, RoomMapping.Version) < int.MaxValue)
@@ -110,6 +112,11 @@ public sealed class RoundStore(DbContextOptions<CategoriesDbContext> options) : 
             {
                 var answers = new AnswersSubmitted(round.RoomId, round.Id, submitted.MemberId, version);
                 Enqueue(nameof(AnswersSubmitted), answers, submitted.SubmittedAt!.Value);
+            }
+            if (completed)
+            {
+                var message = new RoundReviewCompleted(round.RoomId, round.Id, version);
+                Enqueue(nameof(RoundReviewCompleted), message, round.ReviewCompletedAt!.Value);
             }
             if (review is not null)
             {
