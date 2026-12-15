@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { HomeButton } from './HomeButton';
 import { MaterialIcon } from './BrandAndAvatars';
 
 interface JoinRoomScreenProps {
@@ -36,14 +37,7 @@ export const JoinRoomScreen: React.FC<JoinRoomScreenProps> = ({
   return (
     <div className="lined-paper min-h-screen w-full max-w-md md:max-w-4xl mx-auto rounded-lg border-2 border-outline-variant flex flex-col justify-between px-4 md:px-8 py-6 gap-6">
       <header className="flex items-center gap-4">
-        <button
-          type="button"
-          onClick={onBack}
-          aria-label="Nazad na početnu stranicu"
-          className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-pastel-lemon border border-outline-variant text-on-pastel-lemon transition-opacity duration-100 ease-out hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary shrink-0 cursor-pointer"
-        >
-          <MaterialIcon name="arrow_back" className="text-title-lg" />
-        </button>
+        <HomeButton onBack={onBack} />
         <div className="flex flex-col">
           <h1 className="font-headline text-headline-lg-mobile md:text-headline-lg text-on-surface">
             Pridruživanje sobi
@@ -65,7 +59,7 @@ export const JoinRoomScreen: React.FC<JoinRoomScreenProps> = ({
               />
               <input
                 type="text"
-                maxLength={8}
+                maxLength={6}
                 value={code}
                 onChange={(e) => {
                   setCode(e.target.value);
@@ -78,13 +72,13 @@ export const JoinRoomScreen: React.FC<JoinRoomScreenProps> = ({
                     submitCode(code);
                   }
                 }}
-                placeholder="npr. BEO74"
+                placeholder="npr. BEO742"
                 aria-invalid={errorMessage ? 'true' : undefined}
                 className="w-full rounded-md bg-surface-container-lowest border border-outline-variant pl-11 pr-4 py-3.5 font-mono text-mono-lg uppercase text-on-surface placeholder:normal-case placeholder:font-body placeholder:text-on-surface-variant focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
               />
             </div>
             <span className="font-body text-body-md text-on-surface-variant">
-              Kod prihvata i velika i mala slova (npr. beo74 ili BEO74).
+              Kod prihvata i velika i mala slova (npr. beo742 ili BEO742).
             </span>
           </label>
 

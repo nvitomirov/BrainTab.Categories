@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
+import { HomeButton } from './HomeButton';
 import { MaterialIcon } from './BrandAndAvatars';
-
-const DEFAULT_CATS = ['Grad', 'Država', 'Planina', 'Životinja', 'Biljka', 'Predmet', 'Ime'];
+import { defaultCategories as DEFAULT_CATS } from '../api/rooms';
 
 interface CreateRoomScreenProps {
   onBack: () => void;
@@ -62,14 +62,7 @@ export const CreateRoomScreen: React.FC<CreateRoomScreenProps> = ({
   return (
     <div className="lined-paper min-h-screen w-full max-w-md md:max-w-4xl mx-auto rounded-lg border-2 border-outline-variant flex flex-col justify-between px-4 md:px-8 py-6 gap-6">
       <header className="flex items-center gap-4">
-        <button
-          type="button"
-          onClick={onBack}
-          aria-label="Nazad na početnu stranicu"
-          className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-pastel-lemon border border-outline-variant text-on-pastel-lemon transition-opacity duration-100 ease-out hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary shrink-0 cursor-pointer"
-        >
-          <MaterialIcon name="arrow_back" className="text-title-lg" />
-        </button>
+        <HomeButton onBack={onBack} />
         <div className="flex flex-col">
           <h1 className="font-headline text-headline-lg-mobile md:text-headline-lg text-on-surface">
             Pravljenje sobe
