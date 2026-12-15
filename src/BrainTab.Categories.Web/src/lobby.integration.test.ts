@@ -92,6 +92,8 @@ it.skipIf(!origin)('submits saved answers, receives both live events and reloads
   const reviewing = vi.fn();
   hub.on('AnswersSubmitted', submitted);
   hub.on('RoundReviewStarted', reviewing);
+  const ready = vi.fn();
+  hub.on('ResultsReady', ready);
   try {
     await hub.start();
     await hub.invoke('Subscribe', room.roomCode);
@@ -125,7 +127,11 @@ it.skipIf(!origin)('submits saved answers, receives both live events and reloads
     expect((await read()).round!.review!.answers[0].myVote).toBe(true);
     guest.use();
     expect((await read()).round!.review!.answers[0].myVote).toBeNull();
+    await vi.waitFor(() => expect(ready).toHaveBeenCalled(), { timeout: 30000, interval: 250 });
+    const final = await read();
+    expect(final.phase).toBe('results');
+    expect(final.round!.results!.players[0]).toMatchObject({ playerId: member.currentPlayerId, rank: 1, total: 10 });
   } finally {
     await hub.stop();
   }
-}, 30000);
+}, 60000);

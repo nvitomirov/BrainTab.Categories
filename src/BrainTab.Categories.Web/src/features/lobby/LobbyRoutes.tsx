@@ -1,3 +1,4 @@
+import { LiveResults } from '../../screens/LiveResults';
 import { t } from '../../i18n';
 import { useEffect, useRef, useState } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router';
@@ -85,6 +86,7 @@ function Lobby({ expire }: SessionProps) {
     staleTime: 1000,
     refetchInterval: query => {
       const data = query.state.data as Room | undefined;
+      if (data?.phase === 'results' && !data.round?.results) return 2000;
       const deadline = data?.phase === 'reviewing' ? data.round?.review?.endsAt
         : data?.phase === 'answering' ? data.round?.endsAt : null;
       if (!deadline) return false;
@@ -102,6 +104,8 @@ function Lobby({ expire }: SessionProps) {
   const status = useLiveRoom(room);
   const home = () => navigate('/');
   if (query.isPending) return <p role="status">{t('lobby:loading')}</p>;
+  if (room?.phase === 'results' && room.round?.results)
+    return <LiveResults room={room} round={room.round} results={room.round.results} home={home} />;
   if (room?.phase === 'results') return <main className="lined-paper max-w-md mx-auto rounded-lg p-6">
     <h1 className="font-headline text-headline-lg">{t('review:complete')}</h1>
     <button className="underline mt-4" onClick={home}>{t('review:home')}</button>

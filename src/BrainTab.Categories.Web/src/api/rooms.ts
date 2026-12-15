@@ -8,11 +8,22 @@ const review = z.object({
   answers: z.array(z.object({ answerId: id, authorId: id, canVote: z.boolean(), myVote: z.boolean().nullable(),
     authorNickname: z.string().nullable(), text: z.string() })),
 });
+const results = z.object({
+  mock: z.literal(false),
+  players: z.array(z.object({
+    playerId: id, nickname: z.string(), total: z.int().nonnegative(), rank: z.int().positive(),
+    cells: z.array(z.object({
+      columnId: id, answer: z.string(), points: z.union([z.literal(0), z.literal(5), z.literal(10)]),
+      reason: z.enum(['empty', 'rejected', 'duplicate', 'unique']),
+      rejectionVotes: z.int().nonnegative(), eligibleVoters: z.int().nonnegative(),
+    })),
+  })).min(1),
+});
 const round = z.object({
   roundId: id, number: z.int().positive(), letter: id, endsAt: z.iso.datetime({ offset: true }),
   submittedAt: z.iso.datetime({ offset: true }).nullable(),
   myAnswers: z.array(z.object({ columnId: id, answer: z.string() })).nullable(),
-  review: review.nullable(),
+  review: review.nullable(), results: results.nullish(),
 });
 export type ActiveRound = z.infer<typeof round>;
 const snapshot = z.object({
