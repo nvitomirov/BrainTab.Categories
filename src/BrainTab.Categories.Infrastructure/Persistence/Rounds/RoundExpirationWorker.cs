@@ -53,7 +53,8 @@ internal sealed class RoundExpirationWorker(
                 SELECT round.id AS "Id", COALESCE(round.review_ends_at, round.ends_at) AS "EndsAt"
                 FROM rounds AS round
                 WHERE ((round.review IS NULL AND round.ends_at <= {cutoff})
-                    OR round.review_ends_at <= {cutoff})
+                    OR round.review_ends_at <= {cutoff}
+                    OR (round.review_completed_at IS NOT NULL AND round.scored_at IS NULL))
                   AND ({after?.EndsAt}::timestamptz IS NULL
                        OR (COALESCE(round.review_ends_at, round.ends_at), round.id) > ({after?.EndsAt}, {after?.Id}))
                   AND EXISTS (SELECT 1 FROM round_categories WHERE round_id = round.id)
@@ -74,7 +75,7 @@ internal sealed class RoundExpirationWorker(
                 await RoundStore.ApplyLockedUpdateAsync(
                     database, candidate.Id, round => round.GetCurrentReview() is null
                         ? round.Expire(clock.GetUtcNow())
-                        : round.AdvanceReview(clock.GetUtcNow()), cancellationToken);
+                        : round.AdvanceReview(clock.GetUtcNow()), cancellationToken, clock.GetUtcNow());
                 await transaction.CommitAsync(cancellationToken);
             }
             catch (Exception exception) when (!cancellationToken.IsCancellationRequested)

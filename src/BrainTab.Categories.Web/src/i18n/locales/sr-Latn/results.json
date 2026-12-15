@@ -1,5 +1,9 @@
 {
   "round": "Runda {{roundNumber}} · Slovo {{letter}}",
+  "duplicate": "Isti odgovor",
+  "votes": "{{rejected}}/{{total}} odbilo",
+  "roundRanking": "Poredak u rundi",
+  "winner": "Pobednik runde",
   "title": "Rezultati runde",
   "tie": "Izjednačeno prvo mesto",
   "leader": "Vodi u ukupnom poretku",
@@ -13,6 +17,7 @@
   "points_one": "{{count}} bod",
   "points_few": "{{count}} boda",
   "points_other": "{{count}} bodova",
+  "retry": "Potvrda nije uspela. Pokušaj ponovo.",
   "ready": "Spremni za sledeću rundu",
   "readyCount": "{{readyCount}} / {{length}}",
   "confirmed": "{{nickname}} ✓",

@@ -1,3 +1,4 @@
+using BrainTab.Categories.Application.Rounds.Commands.ContinueRound;
 using BrainTab.Categories.Application.Abstractions;
 using BrainTab.Categories.Application.Exceptions;
 using BrainTab.Categories.Application.Games.Commands.StartGame;
@@ -72,7 +73,10 @@ public sealed class RoomHandlerTests
             Func<Room, StartGameResult> start, CancellationToken cancellationToken)
             => throw new AssertionException("Unexpected game start.");
 
-        public Task<RoomView> GetAsync(Guid participantId, string code, CancellationToken cancellationToken)
+        public Task<ContinueRoundResult> ContinueAsync(Guid participantId, string code, Guid roundId, Guid commandId, CancellationToken token)
+            => throw new AssertionException("Unexpected continuation.");
+
+        public Task<RoomView> GetAsync(Guid participantId, string code, CancellationToken cancellationToken, Guid? roundId = null)
             => throw new AssertionException("Unexpected room lookup.");
     }
 }

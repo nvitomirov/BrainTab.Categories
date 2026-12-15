@@ -26,39 +26,9 @@ export const ResultsScreen: React.FC<ResultsScreenProps> = ({
   const allReady = connectedPlayers.length > 0 && readyCount === connectedPlayers.length;
 
   const myBreakdown = results.breakdownByPlayer[playerId] ?? {};
-  const isTie = results.topWinners.length > 1;
-  const winnerNames = results.topWinners.map((w) => w.nickname).join(t('results:and'));
-  const topScore = results.topWinners[0]?.totalScore ?? 0;
-
   return (
     <div className="lined-paper min-h-screen w-full max-w-md md:max-w-4xl mx-auto rounded-lg border-2 border-outline-variant flex flex-col justify-between px-4 md:px-8 py-6 gap-4">
-      <header className="flex items-center justify-between gap-2">
-        <div className="flex flex-col">
-          <span className="font-label text-label-sm text-on-surface-variant">
-            {t('results:round', { roundNumber: results.roundNumber, letter: results.letter })}
-          </span>
-          <h1 className="font-headline text-headline-lg-mobile md:text-headline-lg text-on-surface">
-            {t('results:title')}
-          </h1>
-        </div>
-        <span className="font-mono text-mono-md text-primary bg-surface-container-low border border-outline-variant px-2.5 py-1 rounded-full">
-          {room.code}
-        </span>
-      </header>
-
-      <div className="rounded-lg bg-secondary-container text-on-secondary-container p-4 flex items-center gap-2">
-        <MaterialIcon name="emoji_events" className="text-title-lg shrink-0" />
-        <div className="flex flex-col">
-          <span className="font-label text-label-lg">
-            {isTie ? t('results:tie') : t('results:leader')}
-          </span>
-          <span className="font-body text-body-md">
-            {isTie
-              ? t('results:tiedScore', { winnerNames, count: topScore })
-              : t('results:leaderScore', { winnerNames, count: topScore })}
-          </span>
-        </div>
-      </div>
+      <ResultsHeader results={results} code={room.code} />
 
       <main className="grid grid-cols-1 md:grid-cols-12 gap-4 md:gap-6 flex-1 items-start">
         <div className="md:col-span-5 flex flex-col gap-4">
@@ -308,3 +278,43 @@ export const ResultsScreen: React.FC<ResultsScreenProps> = ({
     </div>
   );
 };
+
+export function ResultsHeader({ results, code }: {
+  results: Pick<NonNullable<RoomStateView['results']>, 'roundNumber' | 'letter' | 'topWinners'>;
+  code: string;
+}) {
+  const isTie = results.topWinners.length > 1;
+  const winnerNames = results.topWinners.map((w) => w.nickname).join(t('results:and'));
+  const topScore = results.topWinners[0]?.totalScore ?? 0;
+
+  return <>
+      <header className="flex items-center justify-between gap-2">
+        <div className="flex flex-col">
+          <span className="font-label text-label-sm text-on-surface-variant">
+            {t('results:round', { roundNumber: results.roundNumber, letter: results.letter })}
+          </span>
+          <h1 className="font-headline text-headline-lg-mobile md:text-headline-lg text-on-surface">
+            {t('results:title')}
+          </h1>
+        </div>
+        <span className="font-mono text-mono-md text-primary bg-surface-container-low border border-outline-variant px-2.5 py-1 rounded-full">
+          {code}
+        </span>
+      </header>
+
+      <div className="rounded-lg bg-secondary-container text-on-secondary-container p-4 flex items-center gap-2">
+        <MaterialIcon name="emoji_events" className="text-title-lg shrink-0" />
+        <div className="flex flex-col">
+          <span className="font-label text-label-lg">
+            {isTie ? t('results:tie') : t('results:winner')}
+          </span>
+          <span className="font-body text-body-md">
+            {isTie
+              ? t('results:tiedScore', { winnerNames, count: topScore })
+              : t('results:leaderScore', { winnerNames, count: topScore })}
+          </span>
+        </div>
+      </div>
+
+  </>;
+}

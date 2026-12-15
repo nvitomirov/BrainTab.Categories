@@ -33,6 +33,24 @@ public sealed class Round
     public IReadOnlyList<RoundCategory> Categories => _categories.AsReadOnly();
     public IReadOnlyList<RoundSubmission> Submissions => _submissions.AsReadOnly();
     public IReadOnlyList<RoundVote> Votes => _votes.AsReadOnly();
+    public DateTimeOffset? ScoredAt { get; private set; }
+
+    public bool ConfirmContinuation(Guid memberId)
+    {
+        if (!ScoredAt.HasValue) throw new InvalidOperationException("Results are not available.");
+        var submission = GetSubmission(memberId);
+        if (submission.ReadyForNext) return false;
+        submission.ConfirmReadiness();
+        return true;
+    }
+
+    public void MarkScored(DateTimeOffset now)
+    {
+        if (ReviewCompletedAt is null || ScoredAt.HasValue)
+            throw new InvalidOperationException("Round cannot be scored.");
+        ScoredAt = now;
+    }
+
     public DateTimeOffset? ReviewEndsAt { get; private set; }
     public DateTimeOffset? ReviewCompletedAt { get; private set; }
     public RoundPhase Phase => ReviewCompletedAt.HasValue ? RoundPhase.ReviewCompleted

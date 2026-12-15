@@ -1,3 +1,4 @@
+using BrainTab.Categories.Infrastructure.Persistence.Rounds;
 using System.Security.Cryptography;
 using System.Text.Json;
 using BrainTab.Categories.Application.Exceptions;
@@ -43,7 +44,7 @@ public sealed partial class RoomStore
         => commands.ExecuteAsync(participantId, commandId, new { join = code },
             () => JoinRoomAsync(participantId, code, cancellationToken), cancellationToken);
 
-    public async Task<RoomView> GetAsync(Guid participantId, string code, CancellationToken cancellationToken)
+    public async Task<RoomView> GetAsync(Guid participantId, string code, CancellationToken cancellationToken, Guid? roundId = null)
     {
         // A submission can change both the room version and the round between these reads.
         await using var transaction = await database.Database.BeginTransactionAsync(
@@ -51,7 +52,7 @@ public sealed partial class RoomStore
         var roomId = await database.Rooms.Where(room => room.Code.ToUpper() == code)
             .Select(room => (Guid?)room.Id).SingleOrDefaultAsync(cancellationToken);
         var (room, version) = await LoadRequiredAsync(roomId, cancellationToken);
-        var view = await ReadViewAsync(room, version, participantId, cancellationToken);
+        var view = await ReadViewAsync(room, version, participantId, cancellationToken, roundId);
         await transaction.CommitAsync(cancellationToken);
         return view;
     }
@@ -151,7 +152,7 @@ public sealed partial class RoomStore
         throw new ApplicationRequestException(ApplicationRequestFailure.NotFound, "Room not found.");
     }
 
-    private async Task<RoomView> ReadViewAsync(Room room, int version, Guid participantId, CancellationToken cancellationToken)
+    private async Task<RoomView> ReadViewAsync(Room room, int version, Guid participantId, CancellationToken cancellationToken, Guid? roundId = null)
     {
         var current = room.Members.SingleOrDefault(member => member.ParticipantId == participantId)
             ?? throw new ApplicationRequestException(ApplicationRequestFailure.Forbidden, "Room membership required.");
@@ -164,17 +165,17 @@ public sealed partial class RoomStore
             return new RoomMemberView(member.Id, profile?.Nickname ?? string.Empty, profile?.AvatarKey);
         }).ToArray();
         var round = room.Status == RoomStatus.InGame
-            ? await ReadRoundAsync(room, current.Id, cancellationToken)
+            ? await ReadRoundAsync(room, current.Id, cancellationToken, roundId)
             : null;
         return new RoomView(room.Id, room.Code, version, room.Status, current.Id, room.HostMemberId,
             room.PlayerCapacity, (int)room.Configuration.RoundDuration.TotalSeconds,
             (int)room.Configuration.ReviewDurationPerCategory.TotalSeconds, room.Columns.ToArray(), members, round);
     }
 
-    private async Task<RoomRoundView?> ReadRoundAsync(Room room, Guid memberId, CancellationToken cancellationToken)
+    private async Task<RoomRoundView?> ReadRoundAsync(Room room, Guid memberId, CancellationToken cancellationToken, Guid? roundId)
     {
         var saved = await database.Rounds.AsNoTracking().AsSingleQuery()
-            .Where(round => round.RoomId == room.Id)
+            .Where(round => round.RoomId == room.Id && (roundId == null || round.Id == roundId))
             .OrderByDescending(round => EF.Property<int>(round, RoundMapping.Number))
             .Select(round => new { Round = round, Number = EF.Property<int>(round, RoundMapping.Number) })
             .FirstOrDefaultAsync(cancellationToken);
@@ -195,6 +196,8 @@ public sealed partial class RoomStore
         return new RoomRoundView(round.Id, saved.Number, round.Letter, round.StartedAt, round.EndsAt,
             round.ReviewCompletedAt is null && review is null ? submission?.Answers.ToArray() ?? [] : null, review, submission?.SubmittedAt,
             round.Submissions.Where(s => s.SubmittedAt.HasValue).Select(s => s.MemberId).ToArray(),
-            round.ReviewCompletedAt.HasValue);
+            round.ReviewCompletedAt.HasValue,
+            round.ScoredAt.HasValue ? await ScoreStore.ReadAsync(database, round, cancellationToken) : null,
+            round.Submissions.Where(s => s.ReadyForNext).Select(s => s.MemberId).ToArray());
     }
 }

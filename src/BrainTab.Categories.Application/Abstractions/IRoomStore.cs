@@ -1,3 +1,4 @@
+using BrainTab.Categories.Application.Rounds.Commands.ContinueRound;
 using BrainTab.Categories.Application.Games.Commands.StartGame;
 using BrainTab.Categories.Application.Rooms;
 using BrainTab.Categories.Domain.Rooms;
@@ -10,5 +11,6 @@ public interface IRoomStore
     Task<RoomView> JoinAsync(Guid participantId, string code, Guid commandId, CancellationToken cancellationToken);
     Task<RoomView> StartAsync(Guid participantId, string code, Guid commandId,
         Func<Room, StartGameResult> start, CancellationToken cancellationToken);
-    Task<RoomView> GetAsync(Guid participantId, string code, CancellationToken cancellationToken);
+    Task<RoomView> GetAsync(Guid participantId, string code, CancellationToken cancellationToken, Guid? roundId = null);
+    Task<ContinueRoundResult> ContinueAsync(Guid participantId, string code, Guid roundId, Guid commandId, CancellationToken token);
 }

@@ -60,6 +60,54 @@ internal sealed class RoundReviewCompletedOutboxHandler(IHubContext<GameHub> hub
     }
 }
 
+internal sealed class ResultsReadyOutboxHandler(IHubContext<GameHub> hub) : IOutboxMessageHandler
+{
+    public string EventType => nameof(ResultsReady);
+
+    public Task HandleAsync(Guid eventId, string payload, CancellationToken cancellationToken)
+    {
+        var message = RoundPayload.Read<ResultsReady>(payload);
+        if (message.RoomId == Guid.Empty || message.RoundId == Guid.Empty || message.RoomVersion < 1)
+            throw new InvalidOutboxMessageException("Invalid ResultsReady identifiers or version.");
+
+        return hub.Clients.Group(message.RoomId.ToString()).SendAsync(EventType,
+            new { eventId, message.RoomId, message.RoundId, message.RoomVersion }, cancellationToken);
+    }
+}
+
+internal sealed class PlayerReadyOutboxHandler(IHubContext<GameHub> hub) : IOutboxMessageHandler
+{
+    public string EventType => nameof(PlayerReady);
+
+    public Task HandleAsync(Guid eventId, string payload, CancellationToken cancellationToken)
+    {
+        var message = RoundPayload.Read<PlayerReady>(payload);
+        if (message.RoomId == Guid.Empty || message.RoundId == Guid.Empty ||
+            message.MemberId == Guid.Empty || message.RoomVersion < 1)
+        {
+            throw new InvalidOutboxMessageException("Invalid PlayerReady identifiers or version.");
+        }
+
+        return hub.Clients.Group(message.RoomId.ToString()).SendAsync(EventType,
+            new { eventId, message.RoomId, message.RoundId, message.MemberId, message.RoomVersion }, cancellationToken);
+    }
+}
+
+internal sealed class RoundStartedOutboxHandler(IHubContext<GameHub> hub) : IOutboxMessageHandler
+{
+    public string EventType => nameof(RoundStarted);
+
+    public Task HandleAsync(Guid eventId, string payload, CancellationToken cancellationToken)
+    {
+        var message = RoundPayload.Read<RoundStarted>(payload);
+        if (message.RoomId == Guid.Empty || message.RoundId == Guid.Empty || message.RoomVersion < 1)
+            throw new InvalidOutboxMessageException("Invalid RoundStarted identifiers or version.");
+
+        return hub.Clients.Group(message.RoomId.ToString()).SendAsync(EventType,
+            new { eventId, message.RoomId, message.RoundId, message.RoomVersion }, cancellationToken);
+    }
+}
+
 internal static class RoundPayload
 {
     internal static T Read<T>(string payload) where T : class

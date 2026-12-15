@@ -89,7 +89,7 @@ export function watchRoom(code: string, id: string, refresh: (version?: number) 
     else if (Number.isInteger(event.roomVersion)) refresh(event.roomVersion);
   }
 
-  const events = ['PlayerJoined', 'GameStarted', 'AnswersSubmitted', 'RoundReviewStarted', 'RoundReviewCompleted'];
+  const events = ['PlayerJoined', 'GameStarted', 'AnswersSubmitted', 'RoundReviewStarted', 'RoundReviewCompleted', 'ResultsReady', 'PlayerReady', 'RoundStarted'];
   for (const event of events) hub.on(event, changed);
   hub.onreconnecting(disconnect);
   hub.onreconnected(connect);
