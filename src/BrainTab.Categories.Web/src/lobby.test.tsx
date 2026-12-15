@@ -166,3 +166,26 @@ it('reuses the submit UUID after an ambiguous network failure', async () => {
   await waitFor(() => expect(request).toHaveBeenCalledTimes(5));
   expect(request.mock.calls[3][1].body).toEqual(request.mock.calls[4][1].body);
 });
+
+it('restores a private vote, allows changing it and closes review on refresh', async () => {
+  const review = { column: { id: 'city', name: 'Grad' }, endsAt: new Date(Date.now() + 20000).toISOString(),
+    answers: [
+      { answerId: 'm1', authorId: 'm1', authorNickname: 'Ana', text: 'Atina', canVote: false, myVote: null },
+      { answerId: 'm2', authorId: 'm2', authorNickname: 'Iva', text: 'Apatin', canVote: true, myVote: false },
+    ] };
+  const request = visit('/room/ABC123', Response.json({ ...active, phase: 'reviewing', round: { ...round, review } }));
+  const reject = await screen.findByRole('button', { name: 'Odbij' });
+  expect(reject.getAttribute('aria-pressed')).toBe('true');
+  request.mockImplementationOnce(async (url, init) => Response.json({ ...JSON.parse(init.body),
+    roundId: round.roundId, roomCode: room.roomCode, answerId: 'm2', voterId: 'm1', mock: false }));
+  const accept = screen.getByRole('button', { name: 'Prihvati' });
+  fireEvent.click(accept);
+  await waitFor(() => expect(accept.getAttribute('aria-pressed')).toBe('true'));
+  const [url, init] = request.mock.calls[3];
+  expect(url).toContain('/rooms/ABC123/rounds/round-1/reviews/m2/votes');
+  expect(JSON.parse(init.body)).toEqual({ columnId: 'city', accepted: true, commandId: expect.any(String) });
+  request.mockResolvedValueOnce(Response.json({ ...active, stateVersion: 4, phase: 'results' }));
+  await act(async () => { vi.mocked(watchRoom).mock.calls.at(-1)![2](4); });
+  await screen.findByText('Provera je završena');
+  expect(screen.queryByText('Prihvati')).toBeNull();
+});
