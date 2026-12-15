@@ -5,7 +5,8 @@ const id = z.string().min(1);
 const codePattern = /^[A-Z0-9]{6}$/;
 const review = z.object({
   column: z.object({ id, name: id }), endsAt: z.iso.datetime({ offset: true }),
-  answers: z.array(z.object({ authorId: id, authorNickname: z.string().nullable(), text: z.string() })),
+  answers: z.array(z.object({ answerId: id, authorId: id, canVote: z.boolean(), myVote: z.boolean().nullable(),
+    authorNickname: z.string().nullable(), text: z.string() })),
 });
 const round = z.object({
   roundId: id, number: z.int().positive(), letter: id, endsAt: z.iso.datetime({ offset: true }),
@@ -94,4 +95,14 @@ export function submitAnswers(code: string, roundId: string, commandId: string) 
     roundId: z.literal(roundId), submitted: z.literal(true),
     stateVersion: z.int().positive(), phase: z.enum(['answering', 'reviewing']),
   }), post({ commandId }));
+}
+
+export function castVote(room: Room, roundId: string, columnId: string, answerId: string, accepted: boolean) {
+  const commandId = crypto.randomUUID();
+  return request('/rooms/' + room.roomCode + '/rounds/' + roundId + '/reviews/' + answerId + '/votes',
+    z.object({
+      mock: z.literal(false), commandId: z.literal(commandId), roomCode: z.literal(room.roomCode),
+      roundId: z.literal(roundId), voterId: z.literal(room.currentPlayerId),
+      answerId: z.literal(answerId), accepted: z.literal(accepted),
+    }), post({ commandId, columnId, accepted }));
 }
