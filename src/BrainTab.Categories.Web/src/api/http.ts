@@ -1,3 +1,5 @@
+import { recordRequest } from '../observability/requests';
+import type { Operation } from '../observability/events';
 import type { ZodType } from 'zod';
 
 export type ErrorCode = 'SESSION_EXPIRED' | 'NETWORK_ERROR' | 'INVALID_RESPONSE' | 'INVALID_CODE'
@@ -21,15 +23,27 @@ export class ApiError extends Error {
   }
 }
 
-export async function request<T>(path: string, schema: ZodType<T>, options: RequestInit = {}): Promise<T> {
-  const response = await fetch('/api' + path, {
-    credentials: 'include', cache: 'no-store', ...options,
-  }).catch(() => { throw new ApiError(0); });
-  const data = await response.json().catch(() => null);
-  if (!response.ok) throw new ApiError(response.status, classify(response.status, data));
-  const result = schema.safeParse(data);
-  if (!result.success) throw new ApiError(response.status, 'INVALID_RESPONSE');
-  return result.data;
+export async function request<T>(operation: Operation, path: string, schema: ZodType<T>,
+  options: RequestInit = {}): Promise<T> {
+  const start = performance.now();
+  let status = 0;
+  let failure: ErrorCode | undefined;
+  try {
+    const response = await fetch('/api' + path, {
+      credentials: 'include', cache: 'no-store', ...options,
+    }).catch(() => { throw new ApiError(0); });
+    status = response.status;
+    const data = await response.json().catch(() => null);
+    if (!response.ok) throw new ApiError(status, classify(status, data));
+    const result = schema.safeParse(data);
+    if (!result.success) throw new ApiError(status, 'INVALID_RESPONSE');
+    return result.data;
+  } catch (error) {
+    failure = error instanceof ApiError ? error.code : 'UNKNOWN';
+    throw error;
+  } finally {
+    recordRequest(operation, start, status, failure, options.signal?.aborted);
+  }
 }
 
 export function post(body: unknown): RequestInit {

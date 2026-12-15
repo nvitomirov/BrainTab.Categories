@@ -9,7 +9,7 @@ export type PlayerProfile = Pick<ParticipantProfile, 'nickname' | 'avatar'>;
 
 export async function getProfile(): Promise<ParticipantProfile | null> {
   try {
-    return await request('/profile', participant);
+    return await request('profile', '/profile', participant);
   } catch (error) {
     if (error instanceof ApiError && error.status === 401) return null;
     throw error;
@@ -19,11 +19,11 @@ export async function getProfile(): Promise<ParticipantProfile | null> {
 export async function createProfile(profile: PlayerProfile): Promise<ParticipantProfile> {
   const nickname = profile.nickname.trim();
   if (!nickname) throw new ApiError(0, 'NICKNAME_REQUIRED');
-  return request('/profile', participant, post({ nickname, avatar: profile.avatar }));
+  return request('createProfile', '/profile', participant, post({ nickname, avatar: profile.avatar }));
 }
 
 export function renewSession() {
-  return request('/session/renew', z.object({
+  return request('renew', '/session/renew', z.object({
     participant, expiresAt: z.iso.datetime({ offset: true }), mock: z.literal(false),
   }), { method: 'POST' });
 }

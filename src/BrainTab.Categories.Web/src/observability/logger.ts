@@ -8,7 +8,7 @@ const revision = typeof build === 'string' && /^[a-f0-9]{7,40}$/i.test(build) ? 
 const environment = import.meta.env.MODE === 'test' ? 'test' : import.meta.env.DEV ? 'development' : 'production';
 
 export function selectReporter(dev: boolean): Reporter {
-  return dev ? consoleReporter : noopReporter;
+  return import.meta.env.DEV && dev ? consoleReporter : noopReporter;
 }
 
 export function createLogger(report: Reporter) {
