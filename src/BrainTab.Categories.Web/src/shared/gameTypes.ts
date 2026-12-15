@@ -1,6 +1,6 @@
 export type AvatarId = 'fox' | 'frog' | 'koala' | 'panda' | 'bear';
 
-export type RoomPhase = 'waiting' | 'round' | 'voting' | 'results';
+export type GamePhase = 'lobby' | 'answering' | 'reviewing' | 'results' | 'finished';
 
 export type VoteChoice = 'accept' | 'reject';
 
@@ -78,7 +78,7 @@ export interface RoomStateView {
   maxSeats: number;
   roundDurationSec: number;
   categories: string[];
-  phase: RoomPhase;
+  phase: GamePhase;
   roundNumber: number;
   letter: string;
   phaseEndsAt: number | null;
@@ -89,86 +89,3 @@ export interface RoomStateView {
   voting: VotingStateView | null;
   results: RoundResults | null;
 }
-
-export type ClientMessage =
-  | {
-      type: 'room:create';
-      playerId: string;
-      nickname: string;
-      avatar: AvatarId;
-      maxSeats: number;
-      roundDurationSec: number;
-      categories: string[];
-    }
-  | {
-      type: 'room:join';
-      code: string;
-      playerId: string;
-      nickname: string;
-      avatar: AvatarId;
-    }
-  | {
-      type: 'room:reconnect';
-      code: string;
-      playerId: string;
-    }
-  | {
-      type: 'room:leave';
-      code: string;
-      playerId: string;
-    }
-  | {
-      type: 'round:start';
-      code: string;
-      playerId: string;
-    }
-  | {
-      type: 'answer:update';
-      code: string;
-      playerId: string;
-      category: string;
-      value: string;
-    }
-  | {
-      type: 'round:finish_early';
-      code: string;
-      playerId: string;
-    }
-  | {
-      type: 'vote:cast';
-      code: string;
-      playerId: string;
-      category: string;
-      targetPlayerId: string;
-      vote: VoteChoice;
-    }
-  | {
-      type: 'voting:advance';
-      code: string;
-      playerId: string;
-    }
-  | {
-      type: 'round:ready';
-      code: string;
-      playerId: string;
-      ready: boolean;
-    };
-
-export type ServerMessage =
-  | {
-      type: 'room:state';
-      room: RoomStateView;
-    }
-  | {
-      type: 'room:error';
-      code: 'NOT_FOUND' | 'FULL' | 'IN_PROGRESS' | 'INVALID_INPUT' | 'UNAUTHORIZED';
-      message: string;
-    }
-  | {
-      type: 'room:left';
-    }
-  | {
-      type: 'answer:ack';
-      category: string;
-      savedAt: number;
-    };

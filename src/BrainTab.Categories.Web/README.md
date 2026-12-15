@@ -2,8 +2,15 @@
 
 React and TypeScript client using the imported screen layouts from the supplied
 `braintab.categories-fe-project.zip`. Profile creation and restoration use the
-ASP.NET Core anonymous session. Room forms are available for presentation, with
-a visible message when an action reaches the next integration phase.
+ASP.NET Core anonymous session. Players can create a room, join via a six-character
+code or invitation, and reload their personalized lobby at `/room/:code`.
+Returning home preserves membership. Hosts can start once two players have joined.
+During answering, the client queues cell edits by column ID and waits for every
+save acknowledgement before submitting. An unsuccessful save keeps the draft
+editable. An ambiguous submit failure keeps the inputs locked and retries with
+the same UUID. Refreshing restores the server snapshot, including submission
+status. Review displays the first active category and its deadline. Casting
+votes and leaving the room are separate features.
 
 ## Development
 
@@ -29,7 +36,7 @@ bundle and forwards `/api` and `/hubs/game` to the `api` Compose service. The
 API remains available directly at `http://localhost:5188` for Swagger and
 diagnostics. Stop the stack with `docker compose down`.
 
-Vite binds to `127.0.0.1` and proxies `/api` to `http://localhost:5188` by default.
+Vite binds to `127.0.0.1` and proxies `/api` and `/hubs/game` to `http://localhost:5188` by default.
 Start the API and PostgreSQL using the repository's Docker Compose instructions.
 The API requires a configured database for profile operations.
 
@@ -47,12 +54,20 @@ $env:BRAINTAB_API_URL = 'https://localhost:6301'
 npm run dev
 ```
 
-The initial GET `/api/profile` restores the server identity. HTTP 401 opens the
+The initial GET `/api/profile` restores the server identity. The client renews
+an existing session via POST `/api/session/renew` and schedules further renewals
+in the background. A protected request returning 401 reopens identification
+without changing the current URL. HTTP 401 opens the
 new-profile form. Other failures display a retry action. Creating a profile sends
 only the trimmed nickname and avatar to POST `/api/profile`. The returned profile
 is authoritative. Existing profiles are displayed read-only because this API
 currently supports creation and retrieval. Identity and session tokens are never
 written to browser storage by this client.
+
+The client stays subscribed to SignalR during play. PlayerJoined, GameStarted,
+AnswersSubmitted and RoundReviewStarted trigger personalized HTTP reads when
+their version is newer or unavailable. Reconnecting repeats the subscription
+and read to cover missed events. An older state version cannot replace a newer one.
 
 ## Design previews
 
@@ -80,5 +95,12 @@ npm run build
 
 Vitest covers cookie-based API requests, absent sessions, failures, restoration,
 profile submission and all seven screen fixtures. The production build includes
-strict TypeScript checking. Backend session integration tests reside in
+strict TypeScript checking. To check two independent sessions against a disposable local stack, set
+`BRAINTAB_LOBBY_TEST_URL` to the local API or web origin and run
+`npm test -- src/lobby.integration.test.ts`. This creates test profiles and rooms.
+Use the API with the submit endpoint and UUID migration applied. Two independent
+sessions verify draft privacy, retries and both round notifications.
+Without this variable the integration suite is skipped.
+
+Backend session integration tests reside in
 `tests/BrainTab.Categories.IntegrationTests/Sessions` and require Docker.

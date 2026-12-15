@@ -15,7 +15,7 @@ namespace BrainTab.Categories.Infrastructure.Persistence.Rooms;
 
 public sealed partial class RoomStore
 {
-    public Task<RoomView> StartAsync(Guid participantId, string code, string? commandId,
+    public Task<RoomView> StartAsync(Guid participantId, string code, Guid commandId,
         Func<Room, StartGameResult> start, CancellationToken cancellationToken)
         => commands.ExecuteAsync(participantId, commandId, new { start = code }, async () =>
         {
@@ -33,22 +33,27 @@ public sealed partial class RoomStore
             return await ReadViewAsync(room, version + 1, participantId, cancellationToken);
         }, cancellationToken);
 
-    public Task<RoomView> CreateAsync(Guid participantId, RoomConfiguration configuration, string? commandId,
+    public Task<RoomView> CreateAsync(Guid participantId, RoomConfiguration configuration, Guid commandId,
         CancellationToken cancellationToken)
         => commands.ExecuteAsync(participantId, commandId, new { create = configuration },
             () => CreateRoomAsync(participantId, configuration, cancellationToken), cancellationToken);
 
-    public Task<RoomView> JoinAsync(Guid participantId, string code, string? commandId,
+    public Task<RoomView> JoinAsync(Guid participantId, string code, Guid commandId,
         CancellationToken cancellationToken)
         => commands.ExecuteAsync(participantId, commandId, new { join = code },
             () => JoinRoomAsync(participantId, code, cancellationToken), cancellationToken);
 
     public async Task<RoomView> GetAsync(Guid participantId, string code, CancellationToken cancellationToken)
     {
+        // A submission can change both the room version and the round between these reads.
+        await using var transaction = await database.Database.BeginTransactionAsync(
+            System.Data.IsolationLevel.RepeatableRead, cancellationToken);
         var roomId = await database.Rooms.Where(room => room.Code.ToUpper() == code)
             .Select(room => (Guid?)room.Id).SingleOrDefaultAsync(cancellationToken);
         var (room, version) = await LoadRequiredAsync(roomId, cancellationToken);
-        return await ReadViewAsync(room, version, participantId, cancellationToken);
+        var view = await ReadViewAsync(room, version, participantId, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return view;
     }
 
     private async Task<RoomView> CreateRoomAsync(Guid participantId, RoomConfiguration configuration,
@@ -188,6 +193,7 @@ public sealed partial class RoomStore
         }
 
         return new RoomRoundView(round.Id, saved.Number, round.Letter, round.StartedAt, round.EndsAt,
-            review is null ? submission?.Answers.ToArray() ?? [] : null, review);
+            review is null ? submission?.Answers.ToArray() ?? [] : null, review, submission?.SubmittedAt,
+            round.Submissions.Where(s => s.SubmittedAt.HasValue).Select(s => s.MemberId).ToArray());
     }
 }

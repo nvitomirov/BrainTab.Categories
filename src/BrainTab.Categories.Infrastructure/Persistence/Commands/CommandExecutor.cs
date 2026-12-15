@@ -8,16 +8,10 @@ namespace BrainTab.Categories.Infrastructure.Persistence.Commands;
 
 public sealed class CommandExecutor(CategoriesDbContext database)
 {
-    internal async Task<T> ExecuteAsync<T>(Guid participantId, string? commandId, object request,
+    internal async Task<T> ExecuteAsync<T>(Guid participantId, Guid commandId, object request,
         Func<Task<T>> execute, CancellationToken cancellationToken)
     {
         await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
-        if (commandId is null)
-        {
-            var result = await execute();
-            await transaction.CommitAsync(cancellationToken);
-            return result;
-        }
 
         // Serialize retries before looking up the receipt, including two simultaneous first requests.
         await database.Database.ExecuteSqlAsync(

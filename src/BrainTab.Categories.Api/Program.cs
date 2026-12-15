@@ -10,6 +10,7 @@ using BrainTab.Categories.Application.Games.Commands.StartGame;
 using BrainTab.Categories.Application.Participants;
 using BrainTab.Categories.Application.Rooms;
 using BrainTab.Categories.Application.Rounds.Commands.SaveAnswer;
+using BrainTab.Categories.Application.Rounds.Commands.SubmitRoundAnswers;
 using BrainTab.Categories.Infrastructure.Persistence;
 using BrainTab.Categories.Infrastructure.Persistence.Commands;
 using BrainTab.Categories.Infrastructure.Persistence.Games;
@@ -77,6 +78,8 @@ static WebApplication BuildApi(WebApplicationBuilder builder, string? postgres)
         builder.Services.AddRoundExpiration();
         builder.Services.AddRoundReviews();
         builder.Services.AddOutboxProcessing<PlayerJoinedOutboxHandler>();
+        builder.Services.AddOutboxProcessing<AnswersSubmittedOutboxHandler>();
+        builder.Services.AddOutboxProcessing<RoundReviewStartedOutboxHandler>();
         builder.Services.AddOutboxProcessing();
         builder.Services.AddScoped<IGameStartedPublisher, SignalRGameStartedPublisher>();
         builder.Services.AddScoped<CommandExecutor>();
@@ -84,6 +87,8 @@ static WebApplication BuildApi(WebApplicationBuilder builder, string? postgres)
         builder.Services.AddScoped<StartGameHandler>();
         builder.Services.AddScoped<ISaveAnswerStore, SaveAnswerStore>();
         builder.Services.AddScoped<SaveAnswerHandler>();
+        builder.Services.AddScoped<ISubmitAnswersStore, SubmitAnswersStore>();
+        builder.Services.AddScoped<SubmitSavedAnswersHandler>();
         builder.Services.AddScoped<IRoomStore, RoomStore>();
         builder.Services.AddScoped<CreateRoomHandler>();
         builder.Services.AddScoped<JoinRoomHandler>();
@@ -117,6 +122,15 @@ static WebApplication BuildApi(WebApplicationBuilder builder, string? postgres)
     app.UseSwaggerUI();
 
     var api = app.MapGroup("/api").WithTags("Game API");
+    api.AddEndpointFilter(async (context, next) =>
+    {
+        if (context.Arguments.OfType<ICommandRequest>().Any(command => command.CommandId == Guid.Empty))
+        {
+            return Results.BadRequest(new { error = "A non-empty command UUID is required." });
+        }
+
+        return await next(context);
+    });
     api.MapGet("/health", () => Results.Ok(new { status = "ok", mock = true }))
         .WithSummary("Check API health")
         .WithDescription("Returns the service health status.");
@@ -154,6 +168,10 @@ static WebApplication BuildApi(WebApplicationBuilder builder, string? postgres)
         .Produces<RoomCommandResponse>().Produces(400).Produces(401).Produces(403).Produces(404).Produces(409).Produces(503)
         .WithSummary("Start the game")
         .WithDescription("The host starts a lobby with at least two players. Returns the first round, letter and answer deadline. Retry with the same commandId to replay the response.");
+    rooms.MapPost("/{code}/rounds/{roundId}/submit", RoundEndpoints.SubmitAsync)
+        .Produces<SubmitAnswersResponse>().Produces(400).Produces(401).Produces(403).Produces(404).Produces(409).Produces(503)
+        .WithSummary("Submit saved answers")
+        .WithDescription("Finalizes the current player's saved answers. The last submission starts review. Retry with the same commandId to replay the acknowledgement.");
     rooms.MapPut("/{code}/rounds/{roundId}/answers/{columnId}", RoomEndpoints.SaveAnswerAsync)
         .Produces<SaveAnswerResponse>().Produces(400).Produces(401).Produces(403).Produces(404).Produces(409).Produces(503)
         .WithSummary("Save an answer")
@@ -171,12 +189,12 @@ static WebApplication BuildApi(WebApplicationBuilder builder, string? postgres)
         .WithSummary("Get round results")
         .WithDescription("Returns answer scores and reasons, participant totals, and the round ranking.");
     api.MapPost("/rooms/{code}/rounds/{roundId}/continue",
-        (string code, string roundId, CommandRequest? request, HttpContext context) =>
+        (string code, string roundId, CommandRequest request, HttpContext context) =>
         {
             var playerId = MockResponses.PlayerId(MockResponses.Player(context));
             return Results.Ok(new
             {
-                commandId = request?.CommandId,
+                commandId = request.CommandId,
                 roomCode = code.ToUpperInvariant(),
                 roundId,
                 playerId,
@@ -188,10 +206,10 @@ static WebApplication BuildApi(WebApplicationBuilder builder, string? postgres)
         })
         .WithSummary("Confirm continuation")
         .WithDescription("Records the participant's readiness for the next round and returns the continuation status.");
-    api.MapPost("/rooms/{code}/leave", (string code, CommandRequest? request, HttpContext context) =>
+    api.MapPost("/rooms/{code}/leave", (string code, CommandRequest request, HttpContext context) =>
         Results.Ok(new
         {
-            commandId = request?.CommandId,
+            commandId = request.CommandId,
             roomCode = code.ToUpperInvariant(),
             playerId = MockResponses.PlayerId(MockResponses.Player(context)),
             left = true,

@@ -18,10 +18,10 @@ public sealed partial class AnonymousSessionTests
 
     private static async Task<Game> StartForAnswersAsync(HttpClient host, HttpClient guest)
     {
-        var created = await CreateRoomAsync(host, new { });
+        var created = await CreateRoomAsync(host, new { commandId = Guid.NewGuid() });
         var code = created.GetProperty("roomCode").GetString()!;
-        var joined = await JoinRoomAsync(guest, code, "join");
-        using var start = await host.PostAsync($"/api/rooms/{code}/start", null);
+        var joined = await JoinRoomAsync(guest, code, JoinId);
+        using var start = await host.PostAsJsonAsync($"/api/rooms/{code}/start", new { commandId = Guid.NewGuid() });
         start.EnsureSuccessStatusCode();
         var result = await start.Content.ReadFromJsonAsync<JsonElement>();
         return new Game(code, result.GetProperty("snapshot").GetProperty("round").GetProperty("roundId").GetGuid(),
@@ -62,13 +62,13 @@ public sealed partial class AnonymousSessionTests
         var code = scenario switch
         {
             "invalid-code" => "!",
-            "other-room" => (await CreateRoomAsync(guest, new { })).GetProperty("roomCode").GetString(),
+            "other-room" => (await CreateRoomAsync(guest, new { commandId = Guid.NewGuid() })).GetProperty("roomCode").GetString(),
             _ => game.Code
         };
         var round = scenario switch { "invalid-id" => Guid.Empty, "unknown-round" => Guid.NewGuid(), _ => game.RoundId };
         var column = scenario == "unknown-column" ? "missing" : "city";
         var answer = scenario switch { "null" => null, "nul-char" => "a\0b", _ => "Atina" };
-        var commandId = scenario switch { "invalid-command" => " ", "reused-command" => "join", _ => "save" };
+        var commandId = scenario switch { "invalid-command" => Guid.Empty, "reused-command" => JoinId, _ => EditId };
         using var result = await client.PutAsJsonAsync($"/api/rooms/{code}/rounds/{round}/answers/{column}",
             new { commandId, answer });
         result.StatusCode.Should().Be((HttpStatusCode)status);
@@ -86,7 +86,7 @@ public sealed partial class AnonymousSessionTests
         using var guest = CreateClient(app, token);
         var game = await StartForAnswersAsync(host, guest);
         var path = game.Answers + "/city";
-        var body = new { commandId = "edit", answer = "  Čačak " };
+        var body = new { commandId = EditId, answer = "  Čačak " };
         using var first = await guest.PutAsJsonAsync(path.ToLowerInvariant(), body);
         first.EnsureSuccessStatusCode();
         var result = await first.Content.ReadFromJsonAsync<JsonElement>();
@@ -97,11 +97,11 @@ public sealed partial class AnonymousSessionTests
         result.GetProperty("stateVersion").GetInt32().Should().Be(3);
         result.GetProperty("answer").GetString().Should().Be(body.answer);
         clock.Now = StartedAt.AddSeconds(1);
-        using var newer = await guest.PutAsJsonAsync(path, new { answer = "Niš" });
+        using var newer = await guest.PutAsJsonAsync(path, new { commandId = Guid.NewGuid(), answer = "Niš" });
         newer.EnsureSuccessStatusCode();
-        using var conflict = await guest.PutAsJsonAsync(path, new { commandId = "edit", answer = "Oslo" });
+        using var conflict = await guest.PutAsJsonAsync(path, new { commandId = EditId, answer = "Oslo" });
         conflict.StatusCode.Should().Be(HttpStatusCode.Conflict);
-        using var separate = await host.PutAsJsonAsync(path, new { commandId = "edit", answer = "Rim" });
+        using var separate = await host.PutAsJsonAsync(path, new { commandId = EditId, answer = "Rim" });
         separate.EnsureSuccessStatusCode();
         using var restarted = CreateApp(clock);
         using var returning = CreateClient(restarted, token);
@@ -126,14 +126,14 @@ public sealed partial class AnonymousSessionTests
         using var guest = CreateClient(app, (await CreateProfileAsync(anonymous, "Guest")).Token);
         var game = await StartForAnswersAsync(host, guest);
         var responses = await Task.WhenAll(
-            guest.PutAsJsonAsync(game.Answers + "/city", new { answer = "Niš" }),
-            guest.PutAsJsonAsync(game.Answers + "/country", new { answer = "Nemačka" }));
+            guest.PutAsJsonAsync(game.Answers + "/city", new { commandId = Guid.NewGuid(), answer = "Niš" }),
+            guest.PutAsJsonAsync(game.Answers + "/country", new { commandId = Guid.NewGuid(), answer = "Nemačka" }));
         using var city = responses[0].EnsureSuccessStatusCode();
         using var country = responses[1].EnsureSuccessStatusCode();
         var store = new RoundStore(_options);
         var saved = (await store.LoadAsync(game.RoundId))!.GetSubmission(game.GuestId);
         saved.Answers.Select(a => a.Text).Should().BeEquivalentTo(new[] { "Niš", "Nemačka" });
-        using var cleared = await guest.PutAsJsonAsync(game.Answers + "/city", new { answer = "" });
+        using var cleared = await guest.PutAsJsonAsync(game.Answers + "/city", new { commandId = Guid.NewGuid(), answer = "" });
         cleared.EnsureSuccessStatusCode();
         var remaining = (await store.LoadAsync(game.RoundId))!.GetSubmission(game.GuestId);
         remaining.Answers.Should().ContainSingle().Which.Text.Should().Be("Nemačka");

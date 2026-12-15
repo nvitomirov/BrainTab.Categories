@@ -24,7 +24,7 @@ internal static class ReviewEndpoints
         {
             roomCode = code.ToUpperInvariant(),
             roundId,
-            phase = "review",
+            phase = GamePhase.Reviewing,
             current.Column,
             current.EndsAt,
             answers = current.Answers.Select(answer => new ReviewAnswer(

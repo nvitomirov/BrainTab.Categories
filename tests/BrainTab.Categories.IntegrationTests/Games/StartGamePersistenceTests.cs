@@ -408,7 +408,7 @@ public class StartGamePersistenceTests
         var review = await new ExpireRoundHandler(store, new FixedClock(round.EndsAt)).HandleAsync(round.Id);
         var voter = room.Members.Single(member => member.Id != room.HostMemberId);
         var route = $"/api/rooms/{room.Code}/rounds/{round.Id}/reviews/{room.HostMemberId}/votes";
-        var body = new { accepted = false, columnId = "country" };
+        var body = new { commandId = Guid.NewGuid(), accepted = false, columnId = "country" };
 
         using var development = CreateVotingApp(Environments.Development, review!.ReviewStartedAt);
         using var client = development.CreateClient();
@@ -418,9 +418,9 @@ public class StartGamePersistenceTests
         client.DefaultRequestHeaders.Add(TestParticipantAuthentication.Header, voter.ParticipantId.ToString());
         (await client.PostAsJsonAsync(route.Replace(room.Code, "wrong-room"), body))
             .StatusCode.Should().Be(HttpStatusCode.NotFound);
-        (await client.PostAsJsonAsync(route, new { columnId = "country" }))
+        (await client.PostAsJsonAsync(route, new { commandId = Guid.NewGuid(), columnId = "country" }))
             .StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        (await client.PostAsJsonAsync(route, new { accepted = true, columnId = "city" }))
+        (await client.PostAsJsonAsync(route, new { commandId = Guid.NewGuid(), accepted = true, columnId = "city" }))
             .StatusCode.Should().Be(HttpStatusCode.Conflict);
 
         using var production = CreateVotingApp(Environments.Production, review.ReviewStartedAt);
@@ -484,7 +484,7 @@ public class StartGamePersistenceTests
         var answerId = answers[guest.Id].GetProperty("answerId").GetGuid();
         using var vote = await client.PostAsJsonAsync(
             $"/api/rooms/{room.Code}/rounds/{round.Id}/reviews/{answerId}/votes",
-            new { columnId = "country", accepted = true });
+            new { commandId = Guid.NewGuid(), columnId = "country", accepted = true });
         vote.StatusCode.Should().Be(HttpStatusCode.OK);
         (await ReloadRoundAsync(round.Id)).Votes.Should().ContainSingle()
             .Which.AuthorId.Should().Be(guest.Id);
