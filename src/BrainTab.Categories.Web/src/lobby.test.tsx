@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import App from './App';
+import { logger } from './observability/logger';
 import { watchRoom } from './realtime/watchRoom';
 
 vi.mock('./realtime/watchRoom', () => ({ watchRoom: vi.fn() }));
@@ -27,12 +28,15 @@ function visit(path: string, ...responses: Response[]) {
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   window.history.replaceState(null, '', '/');
 });
 
 it('creates a room with ordered categories and uses the membership ID for host controls', async () => {
   const request = visit('/create', Response.json({ snapshot: room, mock: false }));
+  // Flush the initial session and mutation subscriptions before the immediate mock response.
+  await act(async () => {});
   fireEvent.click(await screen.findByText('Napravi sobu'));
   await screen.findByText('Domaćin sobe');
   expect(window.location.pathname).toBe('/room/ABC123');
@@ -49,6 +53,8 @@ it('creates a room with ordered categories and uses the membership ID for host c
 it('joins with a normalized invitation code and shows the personalized lobby', async () => {
   const snapshot = { ...room, currentPlayerId: 'm2', members: [host, guest] };
   const request = visit('/join/abc123', Response.json({ snapshot, mock: false }));
+  // Flush the initial session and mutation subscriptions before the immediate mock response.
+  await act(async () => {});
   fireEvent.click(await screen.findByText('Uđi u sobu'));
   await screen.findByText('Igrač u sobi');
   expect(screen.getByText('Ti').parentElement?.textContent).toContain('Iva');
@@ -146,6 +152,7 @@ it('starts a real round and waits for the final save before submitting once', as
 });
 
 it('keeps the guest draft and blocks submission when saving fails', async () => {
+  const failures = vi.spyOn(logger, 'warn');
   const request = visit('/room/ABC123', Response.json({ ...active, currentPlayerId: guest.playerId }),
     new Response(null, { status: 500 }));
   const input = await screen.findByRole('textbox') as HTMLInputElement;
@@ -153,11 +160,14 @@ it('keeps the guest draft and blocks submission when saving fails', async () => 
   fireEvent.click(screen.getByText('Završi moj unos'));
   await screen.findByRole('alert');
   expect(input.value).toBe('Atina');
+  expect(failures.mock.calls.map(([event]) => event)).toEqual(['round.answer_save_failed']);
+  expect(JSON.stringify(failures.mock.calls)).not.toContain('Atina');
   expect(input.disabled).toBe(false);
   expect(request.mock.calls.some(([url]) => url.endsWith('/submit'))).toBe(false);
 });
 
 it('reuses the submit UUID after an ambiguous network failure', async () => {
+  const events = vi.spyOn(logger, 'info');
   const request = visit('/room/ABC123', Response.json(active));
   request.mockRejectedValueOnce(new Error('offline')).mockRejectedValueOnce(new Error('offline'));
   fireEvent.click(await screen.findByText('Završi moj unos'));
@@ -165,9 +175,11 @@ it('reuses the submit UUID after an ambiguous network failure', async () => {
   fireEvent.click(screen.getByRole('button', { name: /Ponovi predaju/ }));
   await waitFor(() => expect(request).toHaveBeenCalledTimes(5));
   expect(request.mock.calls[3][1].body).toEqual(request.mock.calls[4][1].body);
+  expect(events.mock.calls.filter(([event]) => event === 'round.submit_retry')).toHaveLength(1);
 });
 
 it('restores a private vote, allows changing it and closes review on refresh', async () => {
+  const events = vi.spyOn(logger, 'info');
   const review = { column: { id: 'city', name: 'Grad' }, endsAt: new Date(Date.now() + 20000).toISOString(),
     answers: [
       { answerId: 'm1', authorId: 'm1', authorNickname: 'Ana', text: 'Atina', canVote: false, myVote: null },
@@ -184,6 +196,9 @@ it('restores a private vote, allows changing it and closes review on refresh', a
   const [url, init] = request.mock.calls[3];
   expect(url).toContain('/rooms/ABC123/rounds/round-1/reviews/m2/votes');
   expect(JSON.parse(init.body)).toEqual({ columnId: 'city', accepted: true, commandId: expect.any(String) });
+  const votes = events.mock.calls.filter(([event]) => event === 'review.voted');
+  expect(votes).toHaveLength(1);
+  expect(JSON.stringify(votes)).not.toMatch(/ABC123|Apatin|accepted|commandId|answerId/);
   request.mockResolvedValueOnce(Response.json({ ...active, stateVersion: 4, phase: 'results' }));
   await act(async () => { vi.mocked(watchRoom).mock.calls.at(-1)![2](4); });
   await screen.findByText('Provera je završena');

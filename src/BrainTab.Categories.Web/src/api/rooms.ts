@@ -56,7 +56,7 @@ function checkCode(code: string) {
 
 export async function createRoom(playerCapacity: number, roundDurationSeconds: number, categories: string[]) {
   const columns = categories.map(name => ({ id: categoryIds.get(name) ?? 'custom-' + crypto.randomUUID(), name }));
-  const result = await request('/rooms', command, post({
+  const result = await request('createRoom', '/rooms', command, post({
     commandId: crypto.randomUUID(), configuration: { playerCapacity, roundDurationSeconds, columns },
   }));
   return result.snapshot;
@@ -64,32 +64,32 @@ export async function createRoom(playerCapacity: number, roundDurationSeconds: n
 
 export async function joinRoom(code: string) {
   checkCode(code);
-  const result = await request('/rooms/' + code + '/join', command, post({ commandId: crypto.randomUUID() }));
-  if (result.snapshot.roomCode !== code) throw new ApiError(200, 'INVALID_RESPONSE');
+  const result = await request('joinRoom', '/rooms/' + code + '/join',
+    command.refine(data => data.snapshot.roomCode === code), post({ commandId: crypto.randomUUID() }));
   return result.snapshot;
 }
 
 export async function getRoom(code: string, signal: AbortSignal) {
   checkCode(code);
-  return request('/rooms/' + code, snapshot.refine(room => room.roomCode === code), { signal });
+  return request('loadRoom', '/rooms/' + code, snapshot.refine(room => room.roomCode === code), { signal });
 }
 
 
 export async function startRound(code: string, commandId: string) {
-  const result = await request('/rooms/' + code + '/start', command, post({ commandId }));
-  if (result.snapshot.roomCode !== code || !result.snapshot.round) throw new ApiError(200, 'INVALID_RESPONSE');
+  const result = await request('startRound', '/rooms/' + code + '/start',
+    command.refine(data => data.snapshot.roomCode === code && !!data.snapshot.round), post({ commandId }));
   return result.snapshot;
 }
 
 export function saveAnswer(code: string, roundId: string, columnId: string, answer: string, commandId: string) {
-  return request('/rooms/' + code + '/rounds/' + roundId + '/answers/' + encodeURIComponent(columnId),
+  return request('saveAnswer', '/rooms/' + code + '/rounds/' + roundId + '/answers/' + encodeURIComponent(columnId),
     z.object({ mock: z.literal(false), commandId: z.literal(commandId), roomCode: z.literal(code),
       roundId: z.literal(roundId), columnId: z.literal(columnId) }),
     { ...post({ commandId, answer }), method: 'PUT' });
 }
 
 export function submitAnswers(code: string, roundId: string, commandId: string) {
-  return request('/rooms/' + code + '/rounds/' + roundId + '/submit', z.object({
+  return request('submitAnswers', '/rooms/' + code + '/rounds/' + roundId + '/submit', z.object({
     mock: z.literal(false), commandId: z.literal(commandId), roomCode: z.literal(code),
     roundId: z.literal(roundId), submitted: z.literal(true),
     stateVersion: z.int().positive(), phase: z.enum(['answering', 'reviewing']),
@@ -98,7 +98,7 @@ export function submitAnswers(code: string, roundId: string, commandId: string) 
 
 export function castVote(room: Room, roundId: string, columnId: string, answerId: string, accepted: boolean) {
   const commandId = crypto.randomUUID();
-  return request('/rooms/' + room.roomCode + '/rounds/' + roundId + '/reviews/' + answerId + '/votes',
+  return request('vote', '/rooms/' + room.roomCode + '/rounds/' + roundId + '/reviews/' + answerId + '/votes',
     z.object({
       mock: z.literal(false), commandId: z.literal(commandId), roomCode: z.literal(room.roomCode),
       roundId: z.literal(roundId), voterId: z.literal(room.currentPlayerId),

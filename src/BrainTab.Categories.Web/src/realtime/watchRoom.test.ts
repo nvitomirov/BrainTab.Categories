@@ -1,3 +1,4 @@
+import { logger } from '../observability/logger';
 import { afterEach, expect, it, vi } from 'vitest';
 import { watchRoom } from './watchRoom';
 import { HubConnectionBuilder, HubConnectionState } from '@microsoft/signalr';
@@ -10,13 +11,14 @@ function setup() {
   const invoke = vi.spyOn(connection, 'invoke').mockResolvedValue({ subscribed: true });
   const stop = vi.spyOn(connection, 'stop').mockResolvedValue();
   const on = vi.spyOn(connection, 'on');
+  const reconnecting = vi.spyOn(connection, 'onreconnecting');
   const reconnected = vi.spyOn(connection, 'onreconnected');
   vi.spyOn(connection, 'state', 'get').mockReturnValue(HubConnectionState.Connected);
   vi.spyOn(HubConnectionBuilder.prototype, 'build').mockReturnValue(connection);
   const refresh = vi.fn();
   const status = vi.fn();
   const dispose = watchRoom('ABC123', 'r1', refresh, status);
-  return { start, stop, invoke, on, reconnected, refresh, status, dispose };
+  return { start, stop, invoke, on, reconnecting, reconnected, refresh, status, dispose };
 }
 
 it('subscribes before the first refresh, filters events and resubscribes after disconnection', async () => {
@@ -48,5 +50,19 @@ it.each(['GameStarted', 'AnswersSubmitted', 'RoundReviewStarted', 'RoundReviewCo
   listener!({ roomId: 'r1', roomVersion: 5 });
   expect(refresh).toHaveBeenCalledTimes(2);
   expect(refresh).toHaveBeenLastCalledWith(5);
+  dispose();
+});
+
+it('distinguishes transport recovery from failed state refresh', async () => {
+  const info = vi.spyOn(logger, 'info');
+  const warn = vi.spyOn(logger, 'warn');
+  const { reconnecting, reconnected, refresh, dispose } = setup();
+  await vi.waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+  reconnecting.mock.calls[0][0]();
+  refresh.mockReturnValueOnce(false);
+  await reconnected.mock.calls[0][0]();
+  await vi.waitFor(() => expect(warn).toHaveBeenCalledWith('signalr.resync_failed', expect.anything()));
+  expect(info.mock.calls.filter(([name]) => name === 'signalr.reconnected')).toHaveLength(1);
+  expect(warn.mock.calls.filter(([name]) => name === 'signalr.disconnected')).toHaveLength(1);
   dispose();
 });

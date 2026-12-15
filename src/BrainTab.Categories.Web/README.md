@@ -91,6 +91,25 @@ fonts, and Material Symbols still use external resources.
 The imported game view types are presentation models. API contracts live under
 `src/api`. The generated Node game server and WebSocket client are excluded.
 
+## Client diagnostics
+
+Development builds write structured events to the console and load Web Vitals
+after page load. Use the console debug level to inspect HTTP timings. A missing
+visitor profile is expected. A successful SignalR subscription and the subsequent
+room refresh have separate outcomes. A reconnect alone does not confirm recovery.
+
+Use the typed logger in `src/observability/logger.ts`. Add event names to
+`events.ts` and explicitly allow safe fields in `sanitization.ts`. HTTP operations
+own their outcomes in `requests.ts`. Avoid reporting a second failure in a screen.
+Never include URLs, room codes, player data, votes, answers, credentials, request
+bodies or exception text. Set `VITE_BUILD_REVISION` to a 7–40 digit hexadecimal
+Git SHA at build time if available. The default revision is `unknown`.
+
+Production uses a silent reporter. No client diagnostics are stored or exported.
+The localized React recovery screen remains active. Remote collection belongs to
+[FE-09](../../docs/01-interesting-geography-quiz/08-plan/frontend-localization-and-monitoring.md#fe-09-central-monitoring).
+Retry remounts the application and can only recover data already saved by the server.
+
 ## Verification
 
 ```powershell

@@ -14,7 +14,8 @@ export function useLiveRoom(room: Room | undefined) {
     return watchRoom(code, id, version => {
       const current = client.getQueryData<Room>(queryKey);
       if (version !== undefined && current && current.stateVersion >= version) return;
-      void client.invalidateQueries({ queryKey, exact: true });
+      return client.invalidateQueries({ queryKey, exact: true }, { throwOnError: true })
+        .then(() => client.getQueryState(queryKey)?.status === 'success', () => false);
     }, setStatus);
   }, [client, code, id]);
   return status;
