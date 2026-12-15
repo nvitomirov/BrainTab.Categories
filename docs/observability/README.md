@@ -8,6 +8,7 @@ Start with one question when a player reports a frozen round. Did the server fin
 |---|---|
 | [Architecture decision](architecture.md) | Choose signal storage, configure the host and define health checks |
 | [Logging guidelines](logging-guidelines.md) | Select events, fields, severity and privacy controls |
+| [HTTP request logging plan](http-request-logging-plan.md) | Define safe request completion events and phase 2 acceptance tests |
 | [Serilog implementation plan](serilog-implementation-plan.md) | Deliver structured logging in eight tested steps, from startup to Seq and OTLP |
 | [Tracing](tracing.md) | Follow a command through PostgreSQL, the outbox and SignalR |
 | [Metrics catalog](metrics-catalog.md) | Define instruments, dimensions and dashboard queries |
