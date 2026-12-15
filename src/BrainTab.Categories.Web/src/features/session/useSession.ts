@@ -1,3 +1,4 @@
+import { logger } from '../../observability/logger';
 import { t } from '../../i18n';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createProfile, getProfile, renewSession, type ParticipantProfile, type PlayerProfile } from '../../api/profile';
@@ -14,6 +15,7 @@ export function useSession() {
 
   const [expiresAt, setExpiresAt] = useState<number | null>(null);
   const expire = useCallback(() => {
+    logger.info('session.expired');
     requestVersion.current++;
     setProfile(null);
     setStatus('anonymous');
@@ -31,6 +33,7 @@ export function useSession() {
       const renewed = restored ? await renewSession() : null;
       if (version !== requestVersion.current) return;
       setExpiresAt(renewed ? Date.parse(renewed.expiresAt) : null);
+      if (renewed) logger.info('session.restored');
       setProfile(renewed?.participant ?? null);
       setStatus(restored ? 'ready' : 'anonymous');
     } catch (cause) {

@@ -1,3 +1,4 @@
+import { logger } from '../../observability/logger';
 import { t } from '../../i18n';
 import { useEffect, useRef, useState } from 'react';
 import { ReviewAnswer } from './ReviewAnswer';
@@ -32,6 +33,14 @@ export function ActiveGame({ room, round, offline, refresh, expire }: Props) {
   const busy = useRef(false);
   const submitted = confirmed || !!round.submittedAt ||
     room.members.some(m => m.playerId === room.currentPlayerId && m.submittedRound);
+  const expiredColumn = useRef<string | null>(null);
+  useEffect(() => {
+    if (review && secondsLeft === 0 && expiredColumn.current !== review.column.id) {
+      expiredColumn.current = review.column.id;
+      logger.info('review.expired');
+    }
+  }, [review, secondsLeft]);
+
   const locked = submitted || !!review || secondsLeft === 0;
 
   useEffect(() => () => clearTimeout(timer.current), []);
@@ -89,6 +98,7 @@ export function ActiveGame({ room, round, offline, refresh, expire }: Props) {
     setError('');
     try {
       await flush();
+      if (submission.current) logger.info('round.submit_retry');
       submission.current ??= crypto.randomUUID();
       await submitAnswers(room.roomCode, round.roundId, submission.current);
       setConfirmed(true);
