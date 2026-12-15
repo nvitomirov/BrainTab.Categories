@@ -11,6 +11,6 @@ public sealed record RoomView(
 
 public sealed record RoomRoundView(Guid Id, int Number, string Letter, DateTimeOffset StartedAt,
     DateTimeOffset EndsAt, RoundAnswer[]? MyAnswers, CurrentReview? Review,
-    DateTimeOffset? SubmittedAt = null, Guid[]? SubmittedMembers = null);
+    DateTimeOffset? SubmittedAt = null, Guid[]? SubmittedMembers = null, bool ReviewCompleted = false);
 
 public sealed record RoomMemberView(Guid MemberId, string Nickname, string? Avatar);

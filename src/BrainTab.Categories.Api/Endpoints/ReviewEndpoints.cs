@@ -28,7 +28,7 @@ internal static class ReviewEndpoints
             current.Column,
             current.EndsAt,
             answers = current.Answers.Select(answer => new ReviewAnswer(
-                answer.AuthorId.ToString(), answer.AuthorId.ToString(), null, answer.Text, answer.CanVote)).ToArray(),
+                answer.AuthorId.ToString(), answer.AuthorId.ToString(), null, answer.Text, answer.CanVote, answer.MyVote)).ToArray(),
             mock = false
         });
     }

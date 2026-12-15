@@ -88,13 +88,14 @@ internal static class RoomEndpoints
         if (room.Round is { } round)
         {
             var roundId = round.Id.ToString();
-            phase = round.Review is null ? GamePhase.Answering : GamePhase.Reviewing;
+            phase = round.ReviewCompleted ? GamePhase.Results
+                : round.Review is null ? GamePhase.Answering : GamePhase.Reviewing;
             var review = round.Review is { } active
                 ? new ReviewSnapshot(room.Code, roundId, room.Version, phase,
                     new ColumnRequest(active.Column.Id, active.Column.Name), active.EndsAt,
                     active.Answers.Select(answer => new ReviewAnswer(answer.AuthorId.ToString(),
                         answer.AuthorId.ToString(), room.Members.Single(m => m.MemberId == answer.AuthorId).Nickname,
-                        answer.Text, answer.CanVote)).ToArray(), Mock: false)
+                        answer.Text, answer.CanVote, answer.MyVote)).ToArray(), Mock: false)
                 : null;
             snapshot = new RoundSnapshot(roundId, round.Number, round.Letter, round.StartedAt, round.EndsAt,
                 review?.Column.Id, review?.EndsAt,

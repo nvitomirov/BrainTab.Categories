@@ -193,7 +193,8 @@ public sealed partial class RoomStore
         }
 
         return new RoomRoundView(round.Id, saved.Number, round.Letter, round.StartedAt, round.EndsAt,
-            review is null ? submission?.Answers.ToArray() ?? [] : null, review, submission?.SubmittedAt,
-            round.Submissions.Where(s => s.SubmittedAt.HasValue).Select(s => s.MemberId).ToArray());
+            round.ReviewCompletedAt is null && review is null ? submission?.Answers.ToArray() ?? [] : null, review, submission?.SubmittedAt,
+            round.Submissions.Where(s => s.SubmittedAt.HasValue).Select(s => s.MemberId).ToArray(),
+            round.ReviewCompletedAt.HasValue);
     }
 }
