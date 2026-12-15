@@ -4,6 +4,10 @@ This ASP.NET Core API serves a multiplayer geography quiz. Profiles, anonymous s
 
 Run it with `dotnet run --project src/BrainTab.Categories.Api`. The API disables caching. The example room code is `GEOG42`, the sample round ID is `round-001`, and the sample players are Ana, Marko, and Iva.
 
+## HTTP request logs
+
+The API writes structured `HttpRequestCompleted` events to stdout through Serilog. Use the [HTTP logging guide](../../docs/observability/logging-guidelines.md#http-request-completion) for fields, filters and configuration. Set `Logging__HttpRequests__Enabled=false` to disable request events while retaining host and migration logs.
+
 ## Round expiration
 
 Docker Compose configures PostgreSQL and applies migrations before starting the API. When running the API directly, set `BRAINTAB_POSTGRESQL` to a PostgreSQL database with the infrastructure migrations applied. Each configured API replica runs a round expiration worker. Replicas can process different expired rounds concurrently. See [persisted reviews](#persisted-reviews) for the PostgreSQL-backed routes.
