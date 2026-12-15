@@ -193,9 +193,17 @@ it('restores a private vote, allows changing it and closes review on refresh', a
 it('restores scored answers and joint winners from a results snapshot', async () => {
   const players = [host, guest].map(p => ({ playerId: p.playerId, nickname: p.nickname, total: 5, rank: 1,
     cells: [{ columnId: 'city', answer: 'Atina', points: 5, reason: 'duplicate', rejectionVotes: 0, eligibleVoters: 1 }] }));
-  visit('/room/ABC123', Response.json({ ...active, phase: 'results', round: { ...round, results: { players, mock: false } } }));
+  const scored = { ...active, phase: 'results', round: { ...round, results: { players, mock: false } } };
+  const request = visit('/room/ABC123', Response.json(scored));
   await screen.findByText('Izjednačeno prvo mesto');
   expect(screen.getAllByText('Atina').length).toBeGreaterThan(0);
   expect(screen.getByText(/0\/1 odbilo/)).toBeTruthy();
-  expect(screen.queryByText('Spreman za sledeću rundu')).toBeNull();
+  request.mockImplementationOnce(async (_url, init) => Response.json({ ...JSON.parse(init.body), ready: true,
+    roomCode: room.roomCode, roundId: round.roundId, playerId: host.playerId, mock: false }))
+    .mockResolvedValueOnce(Response.json({ ...scored, stateVersion: 4, members: [{ ...host, readyForNext: true }, guest] }));
+  fireEvent.click(screen.getByRole('button', { name: 'Spreman za sledeću rundu' }));
+  await screen.findByText('Iva (čeka)');
+  await screen.findByText('Ana ✓');
+  expect(request.mock.calls[3][0]).toContain('/rounds/round-1/continue');
+  expect(screen.queryByRole('button', { name: 'Spreman za sledeću rundu' })).toBeNull();
 });

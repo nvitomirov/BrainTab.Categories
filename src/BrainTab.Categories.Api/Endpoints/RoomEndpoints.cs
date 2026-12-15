@@ -1,3 +1,4 @@
+using BrainTab.Categories.Application.Rounds.Commands.ContinueRound;
 using BrainTab.Categories.Application.Rounds.Queries.GetRoundResults;
 using BrainTab.Categories.Api.Contracts;
 using BrainTab.Categories.Application.Abstractions;
@@ -77,6 +78,13 @@ internal static class RoomEndpoints
         return Results.Ok(Snapshot(await handler.HandleAsync(code, cancellationToken)));
     }
 
+    public static async Task<IResult> ContinueAsync(string code, Guid roundId, CommandRequest request,
+        [FromServices] ContinueRoundHandler? handler, CancellationToken token)
+    {
+        if (handler is null) return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+        return Results.Ok(await handler.HandleAsync(code, roundId, request.CommandId, token));
+    }
+
     public static async Task<IResult> ResultsAsync(string code, Guid roundId, [FromServices] GetRoundResultsHandler? handler,
         CancellationToken cancellationToken)
     {
@@ -102,7 +110,8 @@ internal static class RoomEndpoints
             room.Columns.Select(column => new ColumnRequest(column.Key, column.Label)).ToArray());
         var members = room.Members.Select(member => new MemberSnapshot(member.MemberId.ToString(),
             member.Nickname, member.Avatar, member.MemberId == room.HostMemberId, true,
-            room.Round?.SubmittedMembers?.Contains(member.MemberId) == true)).ToArray();
+            room.Round?.SubmittedMembers?.Contains(member.MemberId) == true,
+            room.Round?.ReadyMembers?.Contains(member.MemberId) == true)).ToArray();
         var phase = room.Status == RoomStatus.Lobby ? GamePhase.Lobby : GamePhase.Answering;
         RoundSnapshot? snapshot = null;
         if (room.Round is { } round)

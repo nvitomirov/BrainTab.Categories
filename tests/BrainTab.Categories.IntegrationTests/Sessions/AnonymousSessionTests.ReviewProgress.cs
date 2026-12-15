@@ -32,6 +32,8 @@ public sealed partial class AnonymousSessionTests
         using var start = await host.PostAsJsonAsync(room + "/start", new { commandId = Guid.NewGuid() });
         var round = (await start.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("snapshot").GetProperty("round");
         var path = $"{room}/rounds/{round.GetProperty("roundId").GetGuid()}";
+        using var premature = await host.PostAsJsonAsync(path + "/continue", new { commandId = Guid.NewGuid() });
+        ((int)premature.StatusCode).Should().Be(409);
         using var early = await host.GetAsync(path + "/results");
         ((int)early.StatusCode).Should().Be(409);
         using var save = await guest.PutAsJsonAsync(path + "/answers/river", new { commandId = Guid.NewGuid(), answer = "Dunav" });
@@ -86,5 +88,34 @@ public sealed partial class AnonymousSessionTests
         (await ready.Reader.ReadAsync(timeout.Token)).GetProperty("roomVersion").GetInt32().Should().Be(7);
         using var closed = await host.GetAsync(path + "/reviews/current");
         ((int)closed.StatusCode).Should().Be(409);
+
+        var started = Channel.CreateUnbounded<JsonElement>();
+        live.On<JsonElement>("RoundStarted", e => started.Writer.TryWrite(e));
+        var command = new { commandId = Guid.NewGuid() };
+        using var waiting = await guest.PostAsJsonAsync(path + "/continue", command);
+        waiting.EnsureSuccessStatusCode();
+        var receipt = await waiting.Content.ReadAsStringAsync();
+        var snapshotAfter = await host.GetFromJsonAsync<JsonElement>(room);
+        snapshotAfter.GetProperty("members").EnumerateArray().Single(m => m.GetProperty("playerId").GetGuid() == author)
+            .GetProperty("readyForNext").GetBoolean().Should().BeTrue();
+        using var duplicate = await guest.PostAsJsonAsync(path + "/continue", new { commandId = Guid.NewGuid() });
+        duplicate.EnsureSuccessStatusCode();
+        var lastCommand = new { commandId = Guid.NewGuid() };
+        var responses = await Task.WhenAll(host.PostAsJsonAsync(path + "/continue", lastCommand),
+            host.PostAsJsonAsync(path + "/continue", lastCommand));
+        foreach (var response in responses) response.EnsureSuccessStatusCode();
+        var notification = await started.Reader.ReadAsync(timeout.Token);
+        notification.GetProperty("roomVersion").GetInt32().Should().Be(9);
+        var fresh = await host.GetFromJsonAsync<JsonElement>(room);
+        fresh.GetProperty("phase").GetString().Should().Be("answering");
+        fresh.GetProperty("round").GetProperty("number").GetInt32().Should().Be(2);
+        fresh.GetProperty("round").GetProperty("roundId").GetGuid().Should().Be(notification.GetProperty("roundId").GetGuid());
+        fresh.GetProperty("members").EnumerateArray().Any(m => m.GetProperty("readyForNext").GetBoolean()).Should().BeFalse();
+        using var replayed = await guest.PostAsJsonAsync(path + "/continue", command);
+        (await replayed.Content.ReadAsStringAsync()).Should().Be(receipt);
+        using var stale = await guest.PostAsJsonAsync(path + "/continue", new { commandId = Guid.NewGuid() });
+        ((int)stale.StatusCode).Should().Be(409);
+        var previous = await guest.GetFromJsonAsync<JsonElement>(path + "/results");
+        previous.GetProperty("players").GetRawText().Should().Be(results.GetProperty("players").GetRawText());
     }
 }

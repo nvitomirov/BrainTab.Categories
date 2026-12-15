@@ -62,6 +62,7 @@ internal sealed class RoundMapping : IEntityTypeConfiguration<Round>
         entity.OwnsMany(round => round.Submissions, submission =>
         {
             submission.ToTable("round_submissions");
+            submission.Property(item => item.ReadyForNext).HasColumnName("ready_for_next").HasDefaultValue(false);
             submission.WithOwner().HasForeignKey("RoundId");
             submission.Property<Guid>("RoundId").HasColumnName("round_id");
             submission.Property(item => item.MemberId).HasColumnName("member_id").ValueGeneratedNever();

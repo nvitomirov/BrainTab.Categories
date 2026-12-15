@@ -23,7 +23,7 @@ public sealed class ApiRoutesTests
     [TestCase("/api/rooms")]
     [TestCase("/api/rooms/GEOG42/join")]
     [TestCase("/api/rooms/GEOG42/start")]
-    [TestCase("/api/rooms/GEOG42/rounds/round-001/continue")]
+    [TestCase("/api/rooms/GEOG42/rounds/11111111-1111-1111-1111-111111111111/continue")]
     [TestCase("/api/rooms/GEOG42/leave")]
     [TestCase("/api/rooms/GEOG42/rounds/11111111-1111-1111-1111-111111111111/reviews/22222222-2222-2222-2222-222222222222/votes")]
     [TestCase("/api/rooms/GEOG42/rounds/11111111-1111-1111-1111-111111111111/answers/city")]
@@ -65,21 +65,14 @@ public sealed class ApiRoutesTests
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable));
     }
 
-    [TestCase("host", "player-ana")]
-    [TestCase("marko", "player-marko")]
-    [TestCase("iva", "player-iva")]
-    public async Task ContinueExcludesTheReadyPlayer(string player, string playerId)
+    [Test]
+    public async Task ContinueRequiresPersistence()
     {
         using var app = new WebApplicationFactory<Program>();
         using var client = app.CreateClient();
-        client.DefaultRequestHeaders.Add("X-Mock-Player", player);
-        using var response = await client.PostAsJsonAsync("/api/rooms/GEOG42/rounds/round-001/continue", new { commandId = Guid.NewGuid() });
-        var result = await response.Content.ReadFromJsonAsync<JsonElement>();
-
-        Assert.That(result.GetProperty("playerId").GetString(), Is.EqualTo(playerId));
-        Assert.That(result.GetProperty("ready").GetBoolean(), Is.True);
-        Assert.That(result.GetProperty("waitingFor").EnumerateArray().Select(id => id.GetString()),
-            Is.EqualTo(player == "iva" ? Array.Empty<string>() : ["player-iva"]));
+        using var response = await client.PostAsJsonAsync($"/api/rooms/GEOG42/rounds/{Guid.NewGuid()}/continue",
+            new { commandId = Guid.NewGuid() });
+        Assert.That((int)response.StatusCode, Is.EqualTo(503));
     }
 
     [Test]
@@ -130,7 +123,6 @@ public sealed class ApiRoutesTests
         {
             (HttpMethod.Get, "/api/health", null),
             (HttpMethod.Get, "/api/rooms/GEOG42/resync?phase=answering", null),
-            (HttpMethod.Post, "/api/rooms/GEOG42/rounds/round-001/continue", new { commandId = Guid.NewGuid() }),
             (HttpMethod.Post, "/api/rooms/GEOG42/leave", new { commandId = Guid.NewGuid() })
         };
 

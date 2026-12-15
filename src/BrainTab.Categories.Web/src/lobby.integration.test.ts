@@ -2,7 +2,7 @@
 import { HubConnectionBuilder } from '@microsoft/signalr';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createProfile, getProfile, renewSession } from './api/profile';
-import { createRoom, getRoom, joinRoom, startRound, saveAnswer, submitAnswers, castVote } from './api/rooms';
+import { createRoom, getRoom, joinRoom, startRound, saveAnswer, submitAnswers, castVote, confirmNextRound } from './api/rooms';
 
 const origin = process.env.BRAINTAB_LOBBY_TEST_URL;
 const http = globalThis.fetch;
@@ -93,6 +93,10 @@ it.skipIf(!origin)('submits saved answers, receives both live events and reloads
   hub.on('AnswersSubmitted', submitted);
   hub.on('RoundReviewStarted', reviewing);
   const ready = vi.fn();
+  const next = vi.fn();
+  const waiting = vi.fn();
+  hub.on('RoundStarted', next);
+  hub.on('PlayerReady', waiting);
   hub.on('ResultsReady', ready);
   try {
     await hub.start();
@@ -131,6 +135,18 @@ it.skipIf(!origin)('submits saved answers, receives both live events and reloads
     const final = await read();
     expect(final.phase).toBe('results');
     expect(final.round!.results!.players[0]).toMatchObject({ playerId: member.currentPlayerId, rank: 1, total: 10 });
+    await confirmNextRound(final, roundId, crypto.randomUUID());
+    await vi.waitFor(() => expect(waiting).toHaveBeenCalled(), { timeout: 5000 });
+    host.use();
+    const hostView = await read();
+    expect(hostView.members.find(m => m.playerId === member.currentPlayerId)?.readyForNext).toBe(true);
+    await confirmNextRound(hostView, roundId, crypto.randomUUID());
+    await vi.waitFor(() => expect(next).toHaveBeenCalled(), { timeout: 5000 });
+    const second = await read();
+    expect(second.phase).toBe('answering');
+    expect(second.round!.number).toBe(2);
+    expect(second.round!.myAnswers).toEqual([]);
+    expect(second.members.every(m => !m.readyForNext)).toBe(true);
   } finally {
     await hub.stop();
   }

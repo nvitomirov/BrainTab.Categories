@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import type { ActiveRound, Room } from '../api/rooms';
+import { ApiError } from '../api/http';
+import { confirmNextRound, type ActiveRound, type Room } from '../api/rooms';
 import { t } from '../i18n';
 import { ResultsHeader } from './ResultsScreen';
 
@@ -8,9 +9,29 @@ type Props = {
   round: ActiveRound;
   results: NonNullable<ActiveRound['results']>;
   home: () => void;
+  expire: () => void;
+  refresh: () => void;
 };
 
-export function LiveResults({ room, round, results, home }: Props) {
+export function LiveResults({ room, round, results, home, expire, refresh }: Props) {
+  const [commandId] = useState(() => crypto.randomUUID());
+  const [pending, setPending] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const members = room.members.filter(m => m.isActive);
+  const ready = members.some(m => m.playerId === room.currentPlayerId && m.readyForNext);
+  async function confirm() {
+    setPending(true);
+    setFailed(false);
+    try {
+      await confirmNextRound(room, round.roundId, commandId);
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) return expire();
+      setFailed(true);
+    } finally {
+      setPending(false);
+      refresh();
+    }
+  }
   const [selected, select] = useState(room.currentPlayerId);
   const player = results.players.find(p => p.playerId === selected) ?? results.players[0];
   const topWinners = results.players.filter(p => p.rank === 1)
@@ -44,6 +65,18 @@ export function LiveResults({ room, round, results, home }: Props) {
         </article>)}
       </section>
     </div>
+    <section className="border-t border-outline-variant pt-4" aria-live="polite">
+      <h2 className="font-title">{t('results:ready')} · {t('results:readyCount', {
+        readyCount: members.filter(m => m.readyForNext).length, length: members.length })}</h2>
+      <ul className="flex flex-wrap gap-3 py-3">{members.map(m => <li key={m.playerId}>
+        {t(m.readyForNext ? 'results:confirmed' : 'results:waiting', { nickname: m.nickname })}
+      </li>)}</ul>
+      {ready ? <p>{t('results:waitingOthers')}</p> : <>
+        {failed && <p role="alert">{t('results:retry')}</p>}
+        <button className="rounded-lg bg-primary text-on-primary px-5 py-3 disabled:opacity-60"
+          disabled={pending} onClick={() => void confirm()}>{t('results:next')}</button>
+      </>}
+    </section>
     <button onClick={home} className="underline self-start">{t('common:home')}</button>
   </main>;
 }

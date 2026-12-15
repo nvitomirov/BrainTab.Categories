@@ -470,6 +470,12 @@ namespace BrainTab.Categories.Infrastructure.Persistence.Migrations
                                 .HasColumnName("answers")
                                 .HasDefaultValueSql("'[]'::jsonb");
 
+                            b1.Property<bool>("ReadyForNext")
+                                .ValueGeneratedOnAdd()
+                                .HasColumnType("boolean")
+                                .HasDefaultValue(false)
+                                .HasColumnName("ready_for_next");
+
                             b1.Property<DateTimeOffset?>("SubmittedAt")
                                 .HasColumnType("timestamp with time zone")
                                 .HasColumnName("submitted_at");

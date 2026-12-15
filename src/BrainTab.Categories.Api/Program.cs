@@ -1,3 +1,4 @@
+using BrainTab.Categories.Application.Rounds.Commands.ContinueRound;
 using BrainTab.Categories.Application.Rounds.Queries.GetRoundResults;
 using BrainTab.Categories.Api.Authentication;
 using BrainTab.Categories.Api.Contracts;
@@ -79,6 +80,9 @@ static WebApplication BuildApi(WebApplicationBuilder builder, string? postgres)
         builder.Services.AddRoundExpiration();
         builder.Services.AddRoundReviews();
         builder.Services.AddScoped<GetRoundResultsHandler>();
+        builder.Services.AddScoped<ContinueRoundHandler>();
+        builder.Services.AddOutboxProcessing<PlayerReadyOutboxHandler>();
+        builder.Services.AddOutboxProcessing<RoundStartedOutboxHandler>();
         builder.Services.AddOutboxProcessing<ResultsReadyOutboxHandler>();
         builder.Services.AddOutboxProcessing<PlayerJoinedOutboxHandler>();
         builder.Services.AddOutboxProcessing<AnswersSubmittedOutboxHandler>();
@@ -197,22 +201,8 @@ static WebApplication BuildApi(WebApplicationBuilder builder, string? postgres)
         .Produces<RoundResults>().Produces(400).Produces(401).Produces(403).Produces(404).Produces(409).Produces(503)
         .WithSummary("Get round results")
         .WithDescription("Returns answer scores and reasons, participant totals, and the round ranking.");
-    api.MapPost("/rooms/{code}/rounds/{roundId}/continue",
-        (string code, string roundId, CommandRequest request, HttpContext context) =>
-        {
-            var playerId = MockResponses.PlayerId(MockResponses.Player(context));
-            return Results.Ok(new
-            {
-                commandId = request.CommandId,
-                roomCode = code.ToUpperInvariant(),
-                roundId,
-                playerId,
-                ready = true,
-                waitingFor = playerId == "player-iva" ? Array.Empty<string>() : ["player-iva"],
-                stateVersion = 5,
-                mock = true
-            });
-        })
+    rooms.MapPost("/{code}/rounds/{roundId}/continue", RoomEndpoints.ContinueAsync)
+        .Produces<ContinueRoundResult>().Produces(400).Produces(401).Produces(403).Produces(404).Produces(409).Produces(503)
         .WithSummary("Confirm continuation")
         .WithDescription("Records the participant's readiness for the next round and returns the continuation status.");
     api.MapPost("/rooms/{code}/leave", (string code, CommandRequest request, HttpContext context) =>

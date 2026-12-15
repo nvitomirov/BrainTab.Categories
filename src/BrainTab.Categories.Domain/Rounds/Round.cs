@@ -35,6 +35,15 @@ public sealed class Round
     public IReadOnlyList<RoundVote> Votes => _votes.AsReadOnly();
     public DateTimeOffset? ScoredAt { get; private set; }
 
+    public bool ConfirmContinuation(Guid memberId)
+    {
+        if (!ScoredAt.HasValue) throw new InvalidOperationException("Results are not available.");
+        var submission = GetSubmission(memberId);
+        if (submission.ReadyForNext) return false;
+        submission.ConfirmReadiness();
+        return true;
+    }
+
     public void MarkScored(DateTimeOffset now)
     {
         if (ReviewCompletedAt is null || ScoredAt.HasValue)

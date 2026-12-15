@@ -60,5 +60,21 @@ public sealed partial class AnonymousSessionTests
             SELECT count(*)::int AS "Value" FROM outbox_messages
             WHERE event_type = 'ResultsReady' AND payload->>'roundId' = {game.RoundId.ToString()}
             """).SingleAsync()).Should().Be(1);
+
+        var continuation = $"{game.Room}/rounds/{game.RoundId}/continue";
+        using var denied = await outsider.PostAsJsonAsync(continuation, new { commandId = Guid.NewGuid() });
+        ((int)denied.StatusCode).Should().Be(403);
+        var confirmations = await Task.WhenAll(new[] { host, guest }.Select(async player =>
+        {
+            using var response = await player.PostAsJsonAsync(continuation, new { commandId = Guid.NewGuid() });
+            response.EnsureSuccessStatusCode();
+            return await response.Content.ReadFromJsonAsync<JsonElement>();
+        }));
+        confirmations.Select(c => c.GetProperty("waitingFor").GetArrayLength()).Order().Should().Equal(0, 1);
+        var started = confirmations.Single(c => c.GetProperty("nextRoundId").ValueKind == JsonValueKind.String);
+        var next = await guest.GetFromJsonAsync<JsonElement>(game.Room);
+        next.GetProperty("stateVersion").GetInt32().Should().Be(8);
+        next.GetProperty("round").GetProperty("roundId").GetGuid().Should().Be(started.GetProperty("nextRoundId").GetGuid());
+        next.GetProperty("round").GetProperty("number").GetInt32().Should().Be(2);
     }
 }

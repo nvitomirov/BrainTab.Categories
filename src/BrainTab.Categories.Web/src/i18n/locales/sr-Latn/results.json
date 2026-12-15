@@ -17,6 +17,7 @@
   "points_one": "{{count}} bod",
   "points_few": "{{count}} boda",
   "points_other": "{{count}} bodova",
+  "retry": "Potvrda nije uspela. Pokušaj ponovo.",
   "ready": "Spremni za sledeću rundu",
   "readyCount": "{{readyCount}} / {{length}}",
   "confirmed": "{{nickname}} ✓",

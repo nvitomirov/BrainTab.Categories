@@ -36,6 +36,7 @@ const snapshot = z.object({
   }),
   members: z.array(z.object({
     playerId: id, nickname: id, avatar: z.string().nullable(), isHost: z.boolean(), isActive: z.boolean(), submittedRound: z.boolean().default(false),
+    readyForNext: z.boolean().default(false),
   })),
 }).refine(room => room.invitationPath === '/join/' + room.roomCode &&
   room.members.some(m => m.playerId === room.currentPlayerId) &&
@@ -103,4 +104,11 @@ export function castVote(room: Room, roundId: string, columnId: string, answerId
       roundId: z.literal(roundId), voterId: z.literal(room.currentPlayerId),
       answerId: z.literal(answerId), accepted: z.literal(accepted),
     }), post({ commandId, columnId, accepted }));
+}
+
+export function confirmNextRound(room: Room, roundId: string, commandId: string) {
+  return request('/rooms/' + room.roomCode + '/rounds/' + roundId + '/continue', z.object({
+    commandId: z.literal(commandId), roomCode: z.literal(room.roomCode), roundId: z.literal(roundId),
+    playerId: z.literal(room.currentPlayerId), ready: z.literal(true), mock: z.literal(false),
+  }), post({ commandId }));
 }
