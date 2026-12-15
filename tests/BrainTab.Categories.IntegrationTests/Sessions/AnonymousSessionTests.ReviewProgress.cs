@@ -1,0 +1,81 @@
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Threading.Channels;
+using FluentAssertions;
+using Microsoft.AspNetCore.SignalR.Client;
+using NUnit.Framework;
+
+namespace BrainTab.Categories.IntegrationTests.Sessions;
+
+public sealed partial class AnonymousSessionTests
+{
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task ReviewProgress_RestoresPrivateVoteOrAdvancesThroughEmptyLastColumn(bool verifyVote)
+    {
+        var clock = new TestClock(DateTimeOffset.UtcNow);
+        using var app = CreateApp(clock);
+        using var anonymous = CreateClient(app);
+        var (_, token) = await CreateProfileAsync(anonymous, "Host");
+        using var host = CreateClient(app, token);
+        using var guest = CreateClient(app, (await CreateProfileAsync(anonymous, "Guest")).Token);
+        var created = await CreateRoomAsync(host, new
+        {
+            commandId = Guid.NewGuid(),
+            configuration = new { playerCapacity = 2, roundDurationSeconds = 45,
+                columns = new[] { new { id = "river", name = "Reka" }, new { id = "city", name = "Grad" } } }
+        });
+        var code = created.GetProperty("roomCode").GetString()!;
+        var room = $"/api/rooms/{code}";
+        var joined = await JoinRoomAsync(guest, code, Guid.NewGuid());
+        var author = joined.GetProperty("currentPlayerId").GetGuid();
+        using var start = await host.PostAsJsonAsync(room + "/start", new { commandId = Guid.NewGuid() });
+        var round = (await start.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("snapshot").GetProperty("round");
+        var path = $"{room}/rounds/{round.GetProperty("roundId").GetGuid()}";
+        using var save = await guest.PutAsJsonAsync(path + "/answers/river", new { commandId = Guid.NewGuid(), answer = "Dunav" });
+        save.EnsureSuccessStatusCode();
+        await using var live = GameConnection(app, token);
+        var events = Channel.CreateUnbounded<JsonElement>();
+        live.On<JsonElement>("RoundReviewStarted", e => events.Writer.TryWrite(e));
+        live.On<JsonElement>("RoundReviewCompleted", e => events.Writer.TryWrite(e));
+        await live.StartAsync();
+        await live.InvokeAsync("Subscribe", code);
+        foreach (var player in new[] { guest, host })
+        {
+            using var submit = await player.PostAsJsonAsync(path + "/submit", new { commandId = Guid.NewGuid() });
+            submit.EnsureSuccessStatusCode();
+        }
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var first = await events.Reader.ReadAsync(timeout.Token);
+        first.GetProperty("columnId").GetString().Should().Be("river");
+        var votes = $"{path}/reviews/{author}/votes";
+        using var vote = await host.PostAsJsonAsync(votes, new { commandId = Guid.NewGuid(), columnId = "river", accepted = false });
+        vote.EnsureSuccessStatusCode();
+        if (verifyVote)
+        {
+            using var returning = CreateClient(app, token);
+            var snapshot = await returning.GetFromJsonAsync<JsonElement>(room);
+            snapshot.GetProperty("round").GetProperty("review").GetProperty("answers")[0].GetProperty("myVote").GetBoolean().Should().BeFalse();
+            var other = await guest.GetFromJsonAsync<JsonElement>(path + "/reviews/current");
+            other.GetProperty("answers")[0].GetProperty("myVote").ValueKind.Should().Be(JsonValueKind.Null);
+            return;
+        }
+
+        clock.Now = first.GetProperty("reviewEndsAt").GetDateTimeOffset();
+        var next = await events.Reader.ReadAsync(timeout.Token);
+        next.GetProperty("columnId").GetString().Should().Be("city");
+        next.GetProperty("roomVersion").GetInt32().Should().Be(6);
+        next.GetProperty("reviewEndsAt").GetDateTimeOffset().Should().BeCloseTo(clock.Now.AddSeconds(20), TimeSpan.FromMilliseconds(1));
+        using var late = await host.PostAsJsonAsync(votes, new { commandId = Guid.NewGuid(), columnId = "river", accepted = true });
+        ((int)late.StatusCode).Should().Be(409);
+        clock.Now = next.GetProperty("reviewEndsAt").GetDateTimeOffset();
+        var last = await events.Reader.ReadAsync(timeout.Token);
+        last.GetProperty("roomVersion").GetInt32().Should().Be(7);
+        last.GetProperty("eventId").GetGuid().Should().NotBeEmpty();
+        var done = await guest.GetFromJsonAsync<JsonElement>(room);
+        done.GetProperty("phase").GetString().Should().Be("results");
+        done.GetProperty("round").GetProperty("review").ValueKind.Should().Be(JsonValueKind.Null);
+        using var closed = await host.GetAsync(path + "/reviews/current");
+        ((int)closed.StatusCode).Should().Be(409);
+    }
+}

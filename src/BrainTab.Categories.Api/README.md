@@ -42,7 +42,7 @@ The transaction advances the room version once and saves the first round, its pl
 
 ## Live room updates
 
-Connect to `/hubs/game` with the anonymous session cookie and register listeners for `PlayerJoined`, `GameStarted`, `AnswersSubmitted` and `RoundReviewStarted`. Invoke `Subscribe(roomCode)` after connecting and after each reconnect. The hub verifies membership and acknowledges the subscription with `roomCode`, `subscribed: true` and `mock: false`. Invoke `Unsubscribe(roomCode)` to stop receiving updates for that room.
+Connect to `/hubs/game` with the anonymous session cookie and register listeners for `PlayerJoined`, `GameStarted`, `AnswersSubmitted`, `RoundReviewStarted` and `RoundReviewCompleted`. Invoke `Subscribe(roomCode)` after connecting and after each reconnect. The hub verifies membership and acknowledges the subscription with `roomCode`, `subscribed: true` and `mock: false`. Invoke `Unsubscribe(roomCode)` to stop receiving updates for that room.
 
 After each successful subscription, refresh the room with `GET /api/rooms/{code}` to catch changes made while disconnected. A committed join produces a `PlayerJoined` notification with `eventId`, `roomId`, `memberId` and `roomVersion`. A committed start produces `GameStarted` with `eventId`, `roomId`, `roundId` and `roomVersion`. Refresh for legacy events without a version or when the version exceeds the displayed `stateVersion`. Ignore duplicate notifications and older snapshots.
 
@@ -66,9 +66,15 @@ Refresh the room over HTTP to see each member's `submittedRound` flag and the ca
 
 ## Persisted reviews
 
-With PostgreSQL configured, `GET /api/rooms/{code}/rounds/{roundId}/reviews/current` returns the active category, its deadline, and its filled answers to members of the round. Before review starts, it returns HTTP 409. Each answer includes the ID to use when voting and a `canVote` flag. The flag is false for the player's own answer and for all answers after the deadline. Author nicknames and state versions remain to be connected to the review response.
+With PostgreSQL configured, `GET /api/rooms/{code}/rounds/{roundId}/reviews/current` returns the active category, its deadline, and its filled answers to members of the round. Before review starts and after it ends, it returns HTTP 409. Each answer includes the ID to use when voting and a `canVote` flag. The flag is false for the player's own answer and for all answers after the deadline. Author nicknames and state versions remain to be connected to the review response.
+
+Apply `TrackReviewDeadlines` before deploying the worker. The migration copies existing category deadlines from stored review JSON. The worker opens the next category in configured order, including empty categories. Each gets its full configured interval (20 seconds by default) starting when the worker opens it. A delayed worker advances one category at a time.
+
+Every transition increments the room version once. Each new category publishes `RoundReviewStarted`. After the final deadline, `RoundReviewCompleted` carries `eventId`, `roomId`, `roundId` and `roomVersion`. Refreshing the room returns `phase: "results"` with no active review or scores.
 
 ### Persisted review votes
+
+The room snapshot and current review expose only the caller's `myVote` on each answer. Values are `true` for acceptance, `false` for rejection and `null` for no vote. A player can revise a vote until the category deadline. Votes do not change the public room version.
 
 The vote route accepts the stored round UUID, an `answerId` returned by the review GET route, and the active column key in the request body. For example, send `{"commandId":"19d2769b-3669-4dca-82a5-a4b63131bf8d","accepted":false,"columnId":"city"}` to reject an answer. Both routes resolve the player from the authenticated principal's name identifier claim, which must be the participant UUID. They use the round's saved membership to check access.
 
@@ -102,7 +108,7 @@ The sample round uses one timeline per API process. Its entry period starts on t
 | GET | `/api/rooms/{code}/rounds/{roundId}/results` | Returns fixed per-cell scores, reasons, totals, and ranking with 0, 5, and 10 point examples. |
 | POST | `/api/rooms/{code}/rounds/{roundId}/continue` | Acknowledges readiness and returns a sample waiting-for list; no next round starts. |
 | POST | `/api/rooms/{code}/leave` | Acknowledges departure; the sample membership remains unchanged. |
-| SignalR | `/hubs/game` | Authenticated room members can subscribe to and unsubscribe from `PlayerJoined`, `GameStarted`, `AnswersSubmitted` and `RoundReviewStarted` notifications. |
+| SignalR | `/hubs/game` | Authenticated room members can subscribe to and unsubscribe from `PlayerJoined`, `GameStarted`, `AnswersSubmitted`, `RoundReviewStarted` and `RoundReviewCompleted` notifications. |
 
 Request bodies are JSON. `POST /api/profile` accepts `{ "nickname": "Ana", "avatar": "fox" }`. The optional `avatar` string is an image key for the frontend. Room creation accepts `{ "commandId": "80fe90ca-7aa5-4732-90a2-01e38fa53775", "configuration": { "playerCapacity": 4, "roundDurationSeconds": 90, "columns": [{ "id": "city", "name": "Grad" }] } }`. Configuration is optional. Create, join and start wrap the room snapshot in `snapshot`.
 
