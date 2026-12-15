@@ -11,7 +11,7 @@ Deliver the foundation in phases 0–5. Attach game and client measurements to r
 | 4 | P0 | `feature/local-monitoring-stack` | Provision Collector, storage, exporter and Grafana. Query all three signals from a synthetic request | 1–2 |
 | 5 | P0 | `feature/worker-observability` | Measure lag, retries and freshness. Link outbox attempts across restart and test legacy records | 1–2 |
 | 6 | P1 | `feature/game-telemetry` | Instrument real commands and SignalR. Verify rejection handling, idempotency and phase counts | 1–2 |
-| 7 | P1 | `feature/frontend-observability` | Add sanitized React errors, timings and recovery evidence. Verify bounded reporting | 1–2 |
+| 7 | P1 | `feature/frontend-monitoring` | Connect [FE-05B client diagnostics and FE-09 ingestion](../01-interesting-geography-quiz/08-plan/frontend-localization-and-monitoring.md) to the monitoring stack. Verify bounded reporting and correlation. The P0 local foundation ships separately before review. | 1–2 |
 | 8 | P1 | `feature/monitoring-dashboards` | Provision six dashboards and pilot indicators. Compare queries with known synthetic counts | 1–2 |
 | 9 | P1 | `feature/alerting-and-recovery` | Exercise alerts, failure isolation, recovery and runbooks under load | 1–2 |
 
