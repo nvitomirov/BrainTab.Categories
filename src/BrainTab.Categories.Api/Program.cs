@@ -112,7 +112,12 @@ static WebApplication BuildApi(WebApplicationBuilder builder, string? postgres)
         Description = "HTTP API for the multiplayer geography quiz."
     }));
 
+    builder.Services.AddHttpRequestLogging();
     var app = builder.Build();
+    app.UseRouting();
+    app.UseMiddleware<HttpRequestLoggingMiddleware>();
+    app.UseAuthentication();
+    app.UseAuthorization();
     app.Use(async (context, next) =>
     {
         context.Response.Headers.CacheControl = "private, no-store";

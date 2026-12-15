@@ -36,8 +36,17 @@ internal static class HostLogging
         {
             var safe = new LogEvent(logEvent.Timestamp, logEvent.Level, null, Template, [],
                 logEvent.TraceId ?? default, logEvent.SpanId ?? default);
+            var isRequest = logEvent.Properties.GetValueOrDefault("SourceContext") is ScalarValue { Value: string source }
+                && source == typeof(HttpRequestLoggingMiddleware).FullName
+                && logEvent.Properties.GetValueOrDefault("eventName") is ScalarValue { Value: "HttpRequestCompleted" };
             foreach (var (key, value) in logEvent.Properties)
             {
+                if (isRequest && (key, value) is
+                    ("requestMethod" or "routeTemplate" or "outcome", ScalarValue { Value: string }) or
+                    ("statusCode", ScalarValue { Value: int }) or
+                    ("durationMs", ScalarValue { Value: double }) or
+                    ("isSlow", ScalarValue { Value: bool }))
+                    safe.AddPropertyIfAbsent(new LogEventProperty(key, value));
                 if (key is "eventName" or "SourceContext" && value is ScalarValue { Value: string })
                     safe.AddPropertyIfAbsent(new LogEventProperty(key, value));
                 if (key == "RoundId" && value is ScalarValue { Value: Guid })

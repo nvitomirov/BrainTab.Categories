@@ -15,6 +15,31 @@ Use stable event names and structured message templates. Record one completion e
 
 Use Information as the initial application threshold outside development. Filter noisy framework categories. Aggregate frequent successful requests, idle polls and connection churn into metrics. Rate-limit repeated identical errors while preserving counts.
 
+## HTTP request completion
+
+The API records one `HttpRequestCompleted` event (ID 2001) for each eligible request at or above the application log level. Measurement starts after routing and includes authentication, authorization and endpoint execution. The middleware records the registered route template, never the actual path. For example, use `/api/rooms/{code}/start` to find operations across rooms.
+
+| Field | Meaning |
+|---|---|
+| `requestMethod`, `routeTemplate` | Known method or `OTHER`, registered template or `unmatched`. Successful Swagger requests use `swagger` when enabled |
+| `statusCode` | Final response status. Omitted when an exception escapes before the response starts |
+| `durationMs`, `isSlow` | Monotonic elapsed milliseconds and whether the configured threshold was exceeded |
+| `outcome` | Success, Redirected, Unauthorized, Forbidden, NotFound, Conflict, RateLimited, Rejected, Failed or Cancelled |
+| `@tr`, `@sp` | Compact JSON trace and span IDs when available |
+
+Ordinary responses use Information. Rate limits and slow responses use Warning. Server failures and unhandled exceptions use Error even when slow. An operation cancelled with the request cancellation token signalled uses Debug, which the default Information threshold suppresses. An internal timeout without request cancellation counts as Failed. After a streaming response starts, check the outcome even when the recorded status is 200.
+
+Configure [appsettings.json](../../src/BrainTab.Categories.Api/appsettings.json) under `Logging.HttpRequests` or override these settings before startup.
+
+| Environment variable | Default | Effect |
+|---|---|---|
+| `Logging__HttpRequests__Enabled` | true | Controls only HTTP completion events |
+| `Logging__HttpRequests__SlowRequestThresholdMs` | 500 | Positive integer. Exactly 500 ms at the default threshold is within budget |
+| `Logging__HttpRequests__LogSuccessfulHealthChecks` | false | Include successful health probes and redirects |
+| `Logging__HttpRequests__LogSuccessfulSwaggerRequests` | false | Include successful Swagger UI and schema requests and redirects |
+
+Failed health and Swagger requests remain visible. SignalR negotiation is included. The `/hubs/game` transport endpoint is excluded to keep connection lifetimes out of request timings. No option enables raw URLs, query strings, credentials, bodies or exception text.
+
 ## Example event
 
 This is a logical event after normalization. Compact JSON, Seq and OTLP may encode built-in fields differently. Keep custom field names in lower camel case. Use a stable `eventName` separate from the numeric logging event ID. Reserve `outboxMessageId` for the durable message identifier.
