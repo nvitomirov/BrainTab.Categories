@@ -189,3 +189,13 @@ it('restores a private vote, allows changing it and closes review on refresh', a
   await screen.findByText('Provera je završena');
   expect(screen.queryByText('Prihvati')).toBeNull();
 });
+
+it('restores scored answers and joint winners from a results snapshot', async () => {
+  const players = [host, guest].map(p => ({ playerId: p.playerId, nickname: p.nickname, total: 5, rank: 1,
+    cells: [{ columnId: 'city', answer: 'Atina', points: 5, reason: 'duplicate', rejectionVotes: 0, eligibleVoters: 1 }] }));
+  visit('/room/ABC123', Response.json({ ...active, phase: 'results', round: { ...round, results: { players, mock: false } } }));
+  await screen.findByText('Izjednačeno prvo mesto');
+  expect(screen.getAllByText('Atina').length).toBeGreaterThan(0);
+  expect(screen.getByText(/0\/1 odbilo/)).toBeTruthy();
+  expect(screen.queryByText('Spreman za sledeću rundu')).toBeNull();
+});

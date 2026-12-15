@@ -12,7 +12,8 @@ the same UUID. Refreshing restores the server snapshot, including submission
 status. The active category shows a countdown and each participant's filled answer.
 Players can accept or reject other players' answers and change their vote until
 the server deadline. The room snapshot restores their own choices on reconnect.
-The final screen confirms completion without displaying scores.
+The results screen restores the ranking and tied winners from the room snapshot.
+Select a player to inspect their answers, rejection counts and points per category.
 
 ## Development
 
@@ -67,7 +68,7 @@ currently supports creation and retrieval. Identity and session tokens are never
 written to browser storage by this client.
 
 The client stays subscribed to SignalR during play. PlayerJoined, GameStarted,
-AnswersSubmitted, RoundReviewStarted and RoundReviewCompleted trigger personalized HTTP reads when
+AnswersSubmitted, RoundReviewStarted, RoundReviewCompleted and ResultsReady trigger personalized HTTP reads when
 their version is newer or unavailable. Reconnecting repeats the subscription
 and read to cover missed events. An older state version cannot replace a newer one.
 
@@ -100,8 +101,8 @@ profile submission and all seven screen fixtures. The production build includes
 strict TypeScript checking. To check two independent sessions against a disposable local stack, set
 `BRAINTAB_LOBBY_TEST_URL` to the local API or web origin and run
 `npm test -- src/lobby.integration.test.ts`. This creates test profiles and rooms.
-Use the API with the TrackReviewDeadlines migration applied. Two independent
-sessions verify draft and vote privacy, retries and round notifications.
+Use the API with the PersistRoundScores migration applied. Two independent
+sessions verify draft and vote privacy, retries, round notifications and final scores.
 Without this variable the integration suite is skipped.
 
 Backend session integration tests reside in

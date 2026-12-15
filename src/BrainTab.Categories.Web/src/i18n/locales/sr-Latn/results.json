@@ -1,5 +1,9 @@
 {
   "round": "Runda {{roundNumber}} · Slovo {{letter}}",
+  "duplicate": "Isti odgovor",
+  "votes": "{{rejected}}/{{total}} odbilo",
+  "roundRanking": "Poredak u rundi",
+  "winner": "Pobednik runde",
   "title": "Rezultati runde",
   "tie": "Izjednačeno prvo mesto",
   "leader": "Vodi u ukupnom poretku",
