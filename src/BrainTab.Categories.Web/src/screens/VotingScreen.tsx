@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import React from 'react';
 import { useCountdown } from '../hooks/useCountdown';
 import type { RoomStateView, VoteChoice } from '../shared/gameTypes';
@@ -41,7 +42,7 @@ export const VotingScreen: React.FC<VotingScreenProps> = ({
             </div>
             <div className="flex flex-col">
               <span className="font-label text-label-sm text-on-surface-variant tabular-nums">
-                Kategorija {voting.categoryIndex + 1} / {voting.totalCategories}
+                {t('review:category', { index: voting.categoryIndex + 1, totalCategories: voting.totalCategories })}
               </span>
               <h1 className="font-headline text-headline-lg-mobile md:text-headline-lg text-on-surface">
                 {voting.category}
@@ -50,7 +51,7 @@ export const VotingScreen: React.FC<VotingScreenProps> = ({
           </div>
 
           <div className="flex flex-col items-end">
-            <span className="font-label text-label-sm text-on-surface-variant">Glasanje (15s)</span>
+            <span className="font-label text-label-sm text-on-surface-variant">{t('review:title')}</span>
             <span className="font-mono text-mono-lg text-secondary tabular-nums">{formatted}</span>
           </div>
         </div>
@@ -66,7 +67,7 @@ export const VotingScreen: React.FC<VotingScreenProps> = ({
       <div className="bg-transparent px-4 py-2 flex items-center gap-2">
         <MaterialIcon name="how_to_vote" className="text-title-md text-primary shrink-0" />
         <p className="font-body text-body-md text-on-surface-variant">
-          Odgovor se odbija samo ako ga odbije više od polovine igrača koji imaju pravo glasa.
+          {t('review:rule')}
         </p>
       </div>
 
@@ -75,31 +76,31 @@ export const VotingScreen: React.FC<VotingScreenProps> = ({
           <article className="bg-transparent p-4 flex flex-col gap-1">
             <header className="flex items-center justify-between gap-2">
               <h2 className="font-headline text-headline-md text-on-surface">
-                {ownEntry.answer || 'Prazno polje'}
+                {ownEntry.answer || t('review:empty')}
               </h2>
               <span className="rounded-full bg-surface-container-lowest border border-outline-variant px-2.5 py-1 font-label text-label-sm text-on-surface-variant whitespace-nowrap">
-                {ownEntry.nickname} (Tvoj odgovor)
+                {t('review:own', { nickname: ownEntry.nickname })}
               </span>
             </header>
             {ownEntry.answer ? (
               <>
                 {!ownEntry.validLetter && (
                   <span className="font-label text-label-sm text-warning">
-                    Ne počinje na zadato slovo {room.letter}
+                    {t('review:wrongLetter', { letter: room.letter })}
                   </span>
                 )}
                 {ownEntry.isRejected && (
                   <span className="font-label text-label-sm text-error">
-                    {ownEntry.rejectCount} od {ownEntry.eligibleVoters} glasača odbilo (&gt; 50%)
+                    {t('review:rejected', { rejected: ownEntry.rejectCount, total: ownEntry.eligibleVoters })}
                   </span>
                 )}
                 <p className="font-body text-body-md text-on-surface-variant">
-                  Ostali igrači glasaju o tvom odgovoru.
+                  {t('review:voting')}
                 </p>
               </>
             ) : (
               <p className="font-body text-body-md text-on-surface-variant">
-                Nisi uneo odgovor za ovu kategoriju (0 bodova).
+                {t('review:missing')}
               </p>
             )}
           </article>
@@ -119,16 +120,16 @@ export const VotingScreen: React.FC<VotingScreenProps> = ({
                       entry.isRejected ? 'line-through opacity-75' : ''
                     }`}
                   >
-                    {entry.answer || 'Prazno polje'}
+                    {entry.answer || t('review:empty')}
                   </h2>
                   {entry.isRejected && (
                     <span className="font-label text-label-sm text-error">
-                      {entry.rejectCount} od {entry.eligibleVoters} glasača odbilo (&gt; 50%)
+                      {t('review:rejected', { rejected: entry.rejectCount, total: entry.eligibleVoters })}
                     </span>
                   )}
                   {hasAnswer && !entry.validLetter && !entry.isRejected && (
                     <span className="font-label text-label-sm text-warning">
-                      Ne počinje na slovo {room.letter}
+                      {t('review:invalid', { letter: room.letter })}
                     </span>
                   )}
                 </div>
@@ -150,7 +151,7 @@ export const VotingScreen: React.FC<VotingScreenProps> = ({
                     }
                   >
                     <MaterialIcon name="check" className="text-title-md" />
-                    <span>Prihvati</span>
+                    <span>{t('review:accept')}</span>
                   </button>
                   <button
                     type="button"
@@ -163,12 +164,12 @@ export const VotingScreen: React.FC<VotingScreenProps> = ({
                     }
                   >
                     <MaterialIcon name="close" className="text-title-md" />
-                    <span>Odbij</span>
+                    <span>{t('review:reject')}</span>
                   </button>
                 </footer>
               ) : (
                 <p className="font-body text-body-md text-on-surface-variant">
-                  Bez odgovora · 0 bodova
+                  {t('review:noAnswer')}
                 </p>
               )}
             </article>
@@ -178,7 +179,7 @@ export const VotingScreen: React.FC<VotingScreenProps> = ({
 
       <footer className="pt-2 border-t border-outline-variant flex items-center justify-between gap-2">
         <span className="font-body text-body-md text-on-surface-variant">
-          Po isteku 15s prelazi dalje
+          {t('review:advance')}
         </span>
 
         {(isHost || room.players.length <= 1) && (
@@ -187,7 +188,7 @@ export const VotingScreen: React.FC<VotingScreenProps> = ({
             onClick={onAdvanceVoting}
             className="inline-flex items-center gap-1 rounded-full bg-pastel-sky text-on-pastel-sky border border-outline-variant px-4 py-2.5 font-label text-label-lg hover:opacity-90 cursor-pointer whitespace-nowrap"
           >
-            <span>{isLastCategory ? 'Rezultati' : 'Sledeća kategorija'}</span>
+            <span>{isLastCategory ? t('review:results') : t('review:next')}</span>
             <MaterialIcon name="arrow_forward" className="text-title-md" />
           </button>
         )}

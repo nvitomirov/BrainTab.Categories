@@ -18,7 +18,7 @@ export async function getProfile(): Promise<ParticipantProfile | null> {
 
 export async function createProfile(profile: PlayerProfile): Promise<ParticipantProfile> {
   const nickname = profile.nickname.trim();
-  if (!nickname) throw new Error('Unesi nadimak.');
+  if (!nickname) throw new ApiError(0, 'NICKNAME_REQUIRED');
   return request('/profile', participant, post({ nickname, avatar: profile.avatar }));
 }
 

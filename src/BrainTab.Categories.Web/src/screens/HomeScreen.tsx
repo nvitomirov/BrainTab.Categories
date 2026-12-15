@@ -1,3 +1,5 @@
+import { Trans } from 'react-i18next';
+import { t } from '../i18n';
 import React, { useRef, useState } from 'react';
 import { AVATAR_OPTIONS } from '../constants/assets';
 import type { PlayerProfile } from '../api/profile';
@@ -58,7 +60,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         </div>
         <span className="inline-flex items-center gap-1 rounded-full bg-surface-container-low border border-outline-variant px-2.5 py-1 font-label text-label-sm text-on-surface-variant shrink-0 whitespace-nowrap">
           <MaterialIcon name="group" className="text-body-md" />
-          <span>2–8 igrača</span>
+          <span>{t('profile:playerRange')}</span>
         </span>
       </header>
 
@@ -66,10 +68,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         <div className="md:col-span-6 flex flex-col gap-6">
           <section className="flex flex-col gap-2">
             <h1 className="font-display text-display-lg-mobile md:text-display-lg text-on-surface text-balance">
-              Zanimljiva geografija sa prijateljima u privatnoj sobi
+              {t('profile:headline')}
             </h1>
             <p className="font-body text-body-lg text-on-surface-variant text-pretty">
-              Na početku runde dobijate jedno slovo srpske latinice. Svi istovremeno upisujete pojmove, a kad vreme istekne, zajedno glasate i brojite bodove.
+              {t('profile:rules')}
             </p>
           </section>
 
@@ -78,10 +80,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               <MaterialIcon name="mail" className="text-title-lg shrink-0 mt-0.5" />
               <div className="flex flex-col gap-1">
                 <span className="font-label text-label-lg">
-                  Pozvan si u sobu <span className="font-mono text-mono-md">{effectiveInviteCode}</span>
+                  <Trans ns="profile" i18nKey="invited" values={{ code: effectiveInviteCode }} components={{ code: <span className="font-mono text-mono-md" /> }} />
                 </span>
                 <p className="font-body text-body-md">
-                  Unesi nadimak ispod i nastavljaš direktno u čekaonicu.
+                  {t('profile:inviteHint')}
                 </p>
               </div>
             </div>
@@ -105,7 +107,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               }`}
             >
               <MaterialIcon name={effectiveInviteCode ? 'login' : 'add_circle'} className="text-title-lg" />
-              <span>{effectiveInviteCode ? `Nastavi u sobu ${effectiveInviteCode}` : 'Napravi sobu'}</span>
+              <span>{effectiveInviteCode ? t('profile:continueInvite', { effectiveInviteCode }) : t('common:create')}</span>
             </button>
 
             <button
@@ -117,23 +119,23 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               }`}
             >
               <MaterialIcon name="login" className="text-title-lg" />
-              <span>Pridruži se sobi</span>
+              <span>{t('profile:join')}</span>
             </button>
           </div>
         </div>
 
         <article className="md:col-span-6 bg-transparent p-4 md:p-6 flex flex-col gap-4">
           <header className="flex items-center justify-between gap-2">
-            <h2 className="font-title text-title-md text-on-surface">Tvoj profil za igru</h2>
+            <h2 className="font-title text-title-md text-on-surface">{t('profile:title')}</h2>
             <span className="font-label text-label-sm text-primary">
-              {profile.nickname.trim() ? 'Spremno za igru' : 'Prva poseta'}
+              {profile.nickname.trim() ? t('profile:ready') : t('profile:firstVisit')}
             </span>
           </header>
 
           <label className="w-full flex flex-col gap-1">
             <div className="flex items-center justify-between gap-2">
-              <span className="font-label text-label-lg text-on-surface">Nadimak</span>
-              <span className="font-label text-label-sm text-on-surface-variant">Obavezno</span>
+              <span className="font-label text-label-lg text-on-surface">{t('profile:nickname')}</span>
+              <span className="font-label text-label-sm text-on-surface-variant">{t('profile:required')}</span>
             </div>
             <input
               ref={inputRef}
@@ -143,7 +145,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               disabled={profileReadOnly}
               value={profile.nickname}
               onChange={(e) => handleNicknameChange(e.target.value)}
-              placeholder="npr. Milica, Stefan..."
+              placeholder={t('profile:nicknameExample')}
               aria-invalid={nicknameError ? 'true' : undefined}
               className={`w-full rounded-md bg-surface-container-lowest border px-4 py-3 font-body text-body-lg text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none ${
                 nicknameError ? 'border-error' : 'border-outline-variant'
@@ -151,17 +153,17 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             />
             {nicknameError && (
               <span role="alert" className="font-label text-label-sm text-error">
-                Unesi nadimak da bi napravio sobu ili ušao u sobu.
+                {t('profile:missingNickname')}
               </span>
             )}
           </label>
 
           <div className="flex flex-col gap-2">
             <div className="flex items-center justify-between gap-2">
-              <span className="font-label text-label-lg text-on-surface">Avatar (opciono)</span>
-              <span className="font-body text-body-md text-on-surface-variant">Izaberi znak</span>
+              <span className="font-label text-label-lg text-on-surface">{t('profile:optionalAvatar')}</span>
+              <span className="font-body text-body-md text-on-surface-variant">{t('profile:chooseAvatar')}</span>
             </div>
-            <div className="grid grid-cols-5 gap-2" role="radiogroup" aria-label="Izbor avatara">
+            <div className="grid grid-cols-5 gap-2" role="radiogroup" aria-label={t('profile:avatarGroup')}>
               {AVATAR_OPTIONS.map((opt) => {
                 const selected = profile.avatar === opt.id;
                 return (
@@ -179,7 +181,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                         : 'w-14 h-14 mx-auto rounded-full overflow-hidden border border-outline-variant bg-surface-container-low transition-transform duration-100 ease-out hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-pointer'
                     }
                   >
-                    <AvatarImage avatar={opt.id} alt={`${opt.label} avatar`} />
+                    <AvatarImage avatar={opt.id} alt={t('common:avatar', { name: opt.label })} />
                   </button>
                 );
               })}
@@ -190,7 +192,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
       <footer className="flex items-center justify-between gap-2 pt-2 border-t border-outline-variant">
         <span className="font-body text-body-md text-on-surface-variant">
-          Podržana slova: A–Ž, Lj, Nj, Dž
+          {t('profile:letters')}
         </span>
 
       </footer>

@@ -1,0 +1,20 @@
+{
+  "closed": "Unos je zatvoren. Osvežavamo stanje runde.",
+  "saveFailed": "Čuvanje nije uspelo. Pokušaj ponovo pre predaje.",
+  "unconfirmed": "Nema potvrde servera. Ponovi predaju istim zahtevom.",
+  "submitFailed": "Čuvanje nije uspelo. Odgovori nisu predati. Pokušaj ponovo.",
+  "SESSION_EXPIRED": "Sesija je istekla. Ponovo unesi profil.",
+  "NETWORK_ERROR": "Server nije dostupan. Pokušaj ponovo.",
+  "INVALID_RESPONSE": "Server je vratio neispravne podatke.",
+  "INVALID_CODE": "Kod sobe mora imati šest slova ili cifara.",
+  "NICKNAME_REQUIRED": "Unesi nadimak.",
+  "ROOM_INVALID": "Proveri kod i podešavanja sobe.",
+  "NOT_MEMBER": "Nisi član ove sobe. Pridruži se pomoću koda.",
+  "ROOM_NOT_FOUND": "Soba nije pronađena.",
+  "ROOM_FULL": "Soba je puna.",
+  "GAME_STARTED": "Igra je već počela.",
+  "CONFLICT": "Zahtev nije prihvaćen. Proveri stanje sobe.",
+  "UNKNOWN": "Server nije dostupan. Pokušaj ponovo.",
+  "RENEW_FAILED": "Obnova sesije nije uspela. Pokušaćemo ponovo za minut.",
+  "PROFILE_FAILED": "Profil nije sačuvan."
+}

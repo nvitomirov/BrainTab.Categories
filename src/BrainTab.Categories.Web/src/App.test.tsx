@@ -41,10 +41,10 @@ it('restores a profile and opens the join form without creating another identity
 
 it('keeps creation failures visible without navigating', async () => {
   vi.mocked(getProfile).mockResolvedValue(null);
-  vi.mocked(createProfile).mockRejectedValue(new Error('Server nedostupan'));
+    vi.mocked(createProfile).mockRejectedValue(new Error('Private implementation detail'));
   render(<App />);
   fireEvent.change(await screen.findByPlaceholderText('npr. Milica, Stefan...'), { target: { value: 'Ana' } });
   fireEvent.click(screen.getByRole('button', { name: 'Napravi sobu' }));
-  expect((await screen.findByRole('alert')).textContent).toContain('Server nedostupan');
+    expect((await screen.findByRole('alert')).textContent).toBe('Profil nije sačuvan.');
   expect(screen.queryByText('Podesi mesta, trajanje runde i kategorije')).toBeNull();
 });

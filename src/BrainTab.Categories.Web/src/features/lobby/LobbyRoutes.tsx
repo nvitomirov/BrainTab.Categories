@@ -1,9 +1,10 @@
+import { t } from '../../i18n';
 import { useEffect, useRef, useState } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router';
 import { QueryClient, QueryClientProvider, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '../../api/http';
 import { ActiveGame } from './ActiveGame';
-import { startRound, createRoom, getRoom, joinRoom, roomError, type Room } from '../../api/rooms';
+import { startRound, createRoom, getRoom, joinRoom, type Room } from '../../api/rooms';
 import { CreateRoomScreen } from '../../screens/CreateRoomScreen';
 import { JoinRoomScreen } from '../../screens/JoinRoomScreen';
 import { WaitingRoomScreen } from '../../screens/WaitingRoomScreen';
@@ -11,6 +12,17 @@ import { useLiveRoom } from '../../realtime/useLiveRoom';
 import { AVATAR_OPTIONS } from '../../constants/assets';
 
 type SessionProps = { expire: () => void };
+
+function roomError(error: Error | null) {
+  if (!error) return null;
+  if (!(error instanceof ApiError)) return t('errors:UNKNOWN');
+  switch (error.status) {
+    case 400: return t('errors:ROOM_INVALID');
+    case 403: return t('errors:NOT_MEMBER');
+    case 404: return t('errors:ROOM_NOT_FOUND');
+    default: return t(`errors:${error.code}`);
+  }
+}
 
 function useExpiry(error: Error | null, expire: () => void) {
   useEffect(() => {
@@ -48,7 +60,7 @@ function RoomForm({ expire, create }: SessionProps & { create?: boolean }) {
   };
   const common = { onBack: () => navigate('/'), serverError: roomError(command.error) };
   return <fieldset disabled={command.isPending} className="min-w-0 border-0 p-0 m-0">
-    {command.isPending && <p role="status">Povezivanje sa sobom…</p>}
+    {command.isPending && <p role="status">{t('lobby:connecting')}</p>}
     {create ? <CreateRoomScreen {...common} onCreateRoom={(...args) => submit(() => createRoom(...args))} />
       : <JoinRoomScreen {...common} initialCode={code} onGoCreate={() => navigate('/create')}
           onJoinRoom={value => submit(() => joinRoom(value))} onClearError={command.reset} />}
@@ -87,21 +99,21 @@ function Lobby({ expire }: SessionProps) {
   const room = query.data;
   const status = useLiveRoom(room);
   const home = () => navigate('/');
-  if (query.isPending) return <p role="status">Učitavanje sobe…</p>;
+  if (query.isPending) return <p role="status">{t('lobby:loading')}</p>;
   if (room?.round && (room.phase === 'answering' || room.phase === 'reviewing')) {
     return <ActiveGame key={room.round.roundId} room={room} round={room.round}
       refresh={() => void query.refetch()} expire={expire} offline={status === 'offline'} />;
   }
   if (!room || query.isError || room.phase !== 'lobby') {
     return <main className="lined-paper max-w-md mx-auto p-6 rounded-lg">
-      <p role="alert">{roomError(query.error) ?? 'Igra je već počela.'}</p>
-      {query.isError && <button onClick={() => void query.refetch()}>Pokušaj ponovo</button>}
-      <button onClick={home}>Nazad na početnu stranicu</button>
+      <p role="alert">{roomError(query.error) ?? t('lobby:started')}</p>
+      {query.isError && <button onClick={() => void query.refetch()}>{t('common:retry')}</button>}
+      <button onClick={home}>{t('common:home')}</button>
     </main>;
   }
   return <>
     {status === 'offline' && <p role="status" className="text-center">
-      Veza je prekinuta. Pokušavamo ponovo…
+      {t('lobby:offline')}
     </p>}
     {start.error && <p role="alert">{roomError(start.error)}</p>}
     <WaitingRoomScreen onStartRound={room.members.length >= 2 && !start.isPending ? () => start.mutate() : undefined}
