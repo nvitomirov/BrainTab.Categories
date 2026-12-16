@@ -34,6 +34,14 @@ public class LoggingTests
         }
 
         var events = Parse(output.ToString());
+        Assert.That(events.Select(e => e.GetProperty("serviceInstanceId").GetString()).Distinct().Count(), Is.EqualTo(1));
+        foreach (var entry in events)
+        {
+            Assert.That(entry.GetProperty("serviceName").GetString(), Is.EqualTo("braintab-categories-api"));
+            Assert.That(entry.GetProperty("environment").GetString(), Is.Not.Empty);
+            Assert.That(entry.GetProperty("serviceVersion").GetString(), Is.Not.Empty);
+            Assert.That(entry.GetProperty("processRole").GetString(), Is.EqualTo("api"));
+        }
         foreach (var name in new[] { "HostStarted", "ProviderProbe", "HostStopped" })
             Assert.That(events.Count(e => e.TryGetProperty("eventName", out var n) && n.GetString() == name), Is.EqualTo(1), name);
         var failure = events.Single(e => e.TryGetProperty("errorType", out var t) && t.GetString() == "InvalidOperationException");
@@ -74,8 +82,65 @@ public class LoggingTests
         Assert.That(process.ExitCode, Is.Not.Zero);
         Assert.That(await stderr, Is.Empty);
         var entry = Parse(await stdout).Single();
+        Assert.That(entry.GetProperty("processRole").GetString(), Is.EqualTo(command.Length == 0 ? "api" : "migration"));
+        Assert.That(entry.GetProperty("serviceInstanceId").GetString(), Is.Not.Empty);
         Assert.That(entry.GetProperty("eventName").GetString(), Is.EqualTo(expected));
         Assert.That(entry.GetProperty("@l").GetString(), Is.EqualTo("Fatal"));
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task CorrelationScopesRestoreContextAfterUnwinding(bool cancel)
+    {
+        var original = Console.Out;
+        using var output = new StringWriter();
+        var id = Guid.NewGuid();
+        var round = Guid.NewGuid();
+        try
+        {
+            Console.SetOut(output);
+            await using var host = new WebApplicationFactory<Program>();
+            var logger = host.Services.GetRequiredService<ILoggerFactory>().CreateLogger("BrainTab.Test");
+            using (logger.BeginScope(new Dictionary<string, object> { ["commandId"] = id, ["participantId"] = Secret }))
+            {
+                try
+                {
+                    using var inner = logger.BeginScope(new Dictionary<string, object>
+                    {
+                        ["roundId"] = round, ["roomId"] = Secret, ["commandName"] = Secret,
+                        ["workerName"] = Secret, ["serviceName"] = Secret, ["outboxEventType"] = Secret
+                    });
+                    await Task.Yield();
+                    logger.LogInformation("Probe {eventName}", "Inside");
+                    if (cancel) throw new OperationCanceledException();
+                    throw new InvalidOperationException();
+                }
+                catch (Exception ex) when (ex is OperationCanceledException or InvalidOperationException)
+                {
+                    logger.LogInformation("Probe {eventName}", "Outside");
+                }
+            }
+            logger.LogInformation("Probe {eventName}", "After");
+            using (logger.BeginScope(new Dictionary<string, object>
+            {
+                ["eventName"] = Secret, ["RoundId"] = Guid.Empty, ["attemptNumber"] = -1,
+                ["commandOutcome"] = Secret, ["requestId"] = Secret
+            }))
+                logger.LogInformation("Unstructured probe");
+        }
+        finally { Console.SetOut(original); }
+
+        var events = Parse(output.ToString());
+        JsonElement Find(string name) => events.Single(e => e.GetProperty("eventName").GetString() == name);
+        Assert.That(Find("Inside").GetProperty("roundId").GetGuid(), Is.EqualTo(round));
+        Assert.That(Find("Inside").GetProperty("commandId").GetGuid(), Is.EqualTo(id));
+        Assert.That(Find("Outside").GetProperty("commandId").GetGuid(), Is.EqualTo(id));
+        Assert.That(Find("Outside").TryGetProperty("roundId", out _), Is.False);
+        Assert.That(Find("After").TryGetProperty("commandId", out _), Is.False);
+        var diagnostic = events.Single(e => e.TryGetProperty("SourceContext", out var source)
+            && source.GetString() == "BrainTab.Test" && e.GetProperty("eventName").GetString() == "Diagnostic");
+        Assert.That(diagnostic.TryGetProperty("roundId", out _), Is.False);
+        Assert.That(diagnostic.TryGetProperty("attemptNumber", out _), Is.False);
     }
 
     private static JsonElement[] Parse(string output)

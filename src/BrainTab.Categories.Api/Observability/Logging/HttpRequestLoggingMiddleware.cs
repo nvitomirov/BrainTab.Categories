@@ -1,3 +1,4 @@
+using BrainTab.Categories.Application.Diagnostics;
 using Microsoft.Extensions.Options;
 
 namespace BrainTab.Categories.Api.Observability.Logging;
@@ -10,6 +11,7 @@ internal sealed partial class HttpRequestLoggingMiddleware(
 
     public async Task InvokeAsync(HttpContext context)
     {
+        using var requestScope = logger.BeginScope(new Dictionary<string, object> { ["requestId"] = Guid.NewGuid() });
         var route = (context.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText;
         if (!_settings.Enabled || route == "/hubs/game")
         {
@@ -39,8 +41,36 @@ internal sealed partial class HttpRequestLoggingMiddleware(
         finally
         {
             int? status = result == Execution.Completed || context.Response.HasStarted ? context.Response.StatusCode : null;
+            using var scope = BeginCompletionScope(context, status, result);
             Record(method, route, swagger, status, result, clock.GetElapsedTime(start).TotalMilliseconds);
         }
+    }
+
+    // The endpoint scope ends before the response is written. Restore its approved fields for completion.
+    private IDisposable? BeginCompletionScope(HttpContext context, int? status, Execution result)
+    {
+        var operation = context.Features.Get<OperationContext>();
+        var command = context.Features.Get<CommandFields>();
+        if (command is null && operation?.RoomId is null)
+            return null;
+
+        var fields = command?.Properties() ?? [];
+        if (operation?.RoomId is Guid room) fields["roomId"] = room;
+        if (operation?.RoundId is Guid round) fields["roundId"] = round;
+        if (command is not null)
+        {
+            var outcome = operation?.Replayed switch
+            {
+                true => "Replayed",
+                false => "Executed",
+                _ when result == Execution.Failed || status >= 500 => "Failed",
+                _ when status >= 400 => "Rejected",
+                _ when result == Execution.Completed && command.Name == GameCommand.SubmitVote => "Executed",
+                _ => null
+            };
+            if (outcome is not null) fields["commandOutcome"] = outcome;
+        }
+        return logger.BeginScope(fields);
     }
 
     private void Record(string method, string? route, bool swagger, int? status,

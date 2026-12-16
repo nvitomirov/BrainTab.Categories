@@ -74,6 +74,46 @@ public class HttpRequestLoggingTests
         Assert.That(swagger.Single().GetProperty("routeTemplate").GetString(), Is.EqualTo("swagger"));
     }
 
+    [TestCase("", "CreateRoom")]
+    [TestCase("/ABC123/join", "JoinRoom")]
+    [TestCase("/ABC123/start", "StartGame")]
+    [TestCase("/ABC123/rounds/{id}/submit", "SubmitAnswers")]
+    [TestCase("/ABC123/rounds/{id}/answers/city", "SaveAnswer")]
+    [TestCase("/ABC123/rounds/{id}/reviews/{id}/votes", "SubmitVote")]
+    [TestCase("/ABC123/rounds/{id}/continue", "ConfirmNextRound")]
+    [TestCase("/ABC123/leave", "LeaveRoom")]
+    public async Task CorrelationUsesValidatedCommandsOnly(string path, string name)
+    {
+        var id = Guid.NewGuid();
+        var events = await Capture(async client =>
+        {
+            client.DefaultRequestHeaders.Add("X-Correlation-ID", Marker);
+            var url = "/api/rooms" + path.Replace("{id}", Guid.NewGuid().ToString());
+            var body = new { commandId = id, answer = Marker, columnId = "city", accepted = true };
+            if (name == "SaveAnswer") await client.PutAsJsonAsync(url, body);
+            else await client.PostAsJsonAsync(url, body);
+            await client.PostAsJsonAsync("/api/rooms", new { commandId = Guid.Empty });
+            await client.GetAsync("/api/profile");
+        });
+        Assert.That(events, Has.Length.EqualTo(3));
+        Assert.That(events.Select(e => e.GetProperty("requestId").GetGuid()).Distinct().Count(), Is.EqualTo(3));
+        Assert.That(events[0].GetProperty("commandId").GetGuid(), Is.EqualTo(id));
+        Assert.That(events[0].GetProperty("commandName").GetString(), Is.EqualTo(name));
+        Assert.That(events[0].TryGetProperty("roundId", out _), Is.False);
+        Assert.That(events.Skip(1).Any(e => e.TryGetProperty("commandId", out _)), Is.False);
+        Assert.That(events.Any(e => e.TryGetProperty("correlationId", out _)), Is.False);
+    }
+
+    [Test]
+    public async Task ParallelCommandsDoNotShareContext()
+    {
+        var ids = Enumerable.Range(0, 8).Select(_ => Guid.NewGuid()).ToArray();
+        var events = await Capture(client => Task.WhenAll(ids.Select(id =>
+            client.PostAsJsonAsync("/api/rooms", new { commandId = id }))));
+        Assert.That(events.Select(e => e.GetProperty("commandId").GetGuid()), Is.EquivalentTo(ids));
+        Assert.That(events.All(e => e.GetProperty("commandOutcome").GetString() == "Failed"), Is.True);
+    }
+
     private static async Task<JsonElement[]> Capture(Func<HttpClient, Task> send, string? option = null, string? value = null)
     {
         var original = Console.Out;
