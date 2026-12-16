@@ -44,29 +44,26 @@ public static class MockResponses
     };
 
     public static IResult Snapshot(string code, string? phase, string player) =>
-        phase?.ToLowerInvariant() switch
-        {
-            null or "lobby" => Microsoft.AspNetCore.Http.Results.Ok(Room(code, "lobby", player)),
-            "entry" => Microsoft.AspNetCore.Http.Results.Ok(Room(code, "entry", player)),
-            "review" => Microsoft.AspNetCore.Http.Results.Ok(Room(code, "review", player)),
-            "results" => Microsoft.AspNetCore.Http.Results.Ok(Room(code, "results", player)),
-            _ => Microsoft.AspNetCore.Http.Results.ValidationProblem(
-                new Dictionary<string, string[]> { ["phase"] = ["Use lobby, entry, review, or results."] })
-        };
+        Enum.TryParse<GamePhase>(phase ?? nameof(GamePhase.Lobby), true, out var parsed)
+            && parsed is GamePhase.Lobby or GamePhase.Answering or GamePhase.Reviewing or GamePhase.Results
+            && string.Equals(parsed.ToString(), phase ?? nameof(GamePhase.Lobby), StringComparison.OrdinalIgnoreCase)
+            ? Microsoft.AspNetCore.Http.Results.Ok(Room(code, parsed, player))
+            : Microsoft.AspNetCore.Http.Results.ValidationProblem(
+                new Dictionary<string, string[]> { ["phase"] = ["Use lobby, answering, reviewing, or results."] });
 
-    public static RoomSnapshot Room(string code, string phase, string player)
+    public static RoomSnapshot Room(string code, GamePhase phase, string player)
     {
         var roomCode = code.ToUpperInvariant();
-        var version = phase switch { "entry" => 2, "review" => 3, "results" => 4, _ => 1 };
+        var version = phase switch { GamePhase.Answering => 2, GamePhase.Reviewing => 3, GamePhase.Results => 4, _ => 1 };
         RoundSnapshot? round = null;
-        if (phase != "lobby")
+        if (phase != GamePhase.Lobby)
         {
             var startedAt = RoundStartedAt.Value;
             var endsAt = startedAt.AddSeconds(DefaultDuration);
-            var review = phase == "review" ? Review(code, RoundId, player, endsAt.AddSeconds(ReviewDuration)) : null;
+            var review = phase == GamePhase.Reviewing ? Review(code, RoundId, player, endsAt.AddSeconds(ReviewDuration)) : null;
             round = new RoundSnapshot(RoundId, 1, "A", startedAt, endsAt, review?.Column.Id, review?.EndsAt,
-                phase == "entry" ? [new SavedAnswer("city", player == "iva" ? "Amsterdam" : "Atina", true)] : null,
-                review, phase == "results" ? Results(code, RoundId) : null);
+                phase == GamePhase.Answering ? [new SavedAnswer("city", player == "iva" ? "Amsterdam" : "Atina", true)] : null,
+                review, phase == GamePhase.Results ? Results(code, RoundId) : null);
         }
 
         return new RoomSnapshot("room-001", roomCode, $"/join/{roomCode}", version, phase,
@@ -75,7 +72,7 @@ public static class MockResponses
     }
 
     private static ReviewSnapshot Review(string code, string roundId, string player, DateTimeOffset endsAt) =>
-        new(code.ToUpperInvariant(), roundId, 3, "review", new("city", "Grad"), endsAt,
+        new(code.ToUpperInvariant(), roundId, 3, GamePhase.Reviewing, new("city", "Grad"), endsAt,
         [
             new("answer-ana-city", "player-ana", "Ana", "Atina", player != "host"),
             new("answer-marko-city", "player-marko", "Marko", "Atina", player != "marko"),
@@ -83,7 +80,7 @@ public static class MockResponses
         ]);
 
     public static RoundResults Results(string code, string roundId) =>
-        new(code.ToUpperInvariant(), roundId, 4, "results", "A",
+        new(code.ToUpperInvariant(), roundId, 4, GamePhase.Results, "A",
         [
             new("player-iva", "Iva", 30, 1,
             [

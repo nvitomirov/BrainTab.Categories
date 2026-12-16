@@ -30,6 +30,14 @@ internal sealed class RoundMapping : IEntityTypeConfiguration<Round>
         entity.HasIndex(round => new { round.EndsAt, round.Id })
             .HasDatabaseName("ix_rounds_pending_expiration")
             .HasFilter("review IS NULL");
+        entity.Property(round => round.ScoredAt).HasColumnName("scored_at");
+        entity.HasIndex(round => round.Id).HasDatabaseName("ix_rounds_pending_scores")
+            .HasFilter("review_completed_at IS NOT NULL AND scored_at IS NULL");
+        entity.Property(round => round.ReviewEndsAt).HasColumnName("review_ends_at");
+        entity.Property(round => round.ReviewCompletedAt).HasColumnName("review_completed_at");
+        entity.HasIndex(round => new { round.ReviewEndsAt, round.Id })
+            .HasDatabaseName("ix_rounds_pending_review")
+            .HasFilter("review_ends_at IS NOT NULL");
         entity.Property<long>("ReviewDurationTicks")
             .HasColumnName("review_duration_ticks")
             .HasDefaultValue(RoomConfiguration.DefaultReviewDurationPerCategory.Ticks);
@@ -54,6 +62,7 @@ internal sealed class RoundMapping : IEntityTypeConfiguration<Round>
         entity.OwnsMany(round => round.Submissions, submission =>
         {
             submission.ToTable("round_submissions");
+            submission.Property(item => item.ReadyForNext).HasColumnName("ready_for_next").HasDefaultValue(false);
             submission.WithOwner().HasForeignKey("RoundId");
             submission.Property<Guid>("RoundId").HasColumnName("round_id");
             submission.Property(item => item.MemberId).HasColumnName("member_id").ValueGeneratedNever();

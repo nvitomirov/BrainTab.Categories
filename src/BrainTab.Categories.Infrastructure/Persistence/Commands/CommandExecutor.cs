@@ -1,23 +1,30 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using BrainTab.Categories.Application.Diagnostics;
 using BrainTab.Categories.Application.Exceptions;
+using BrainTab.Categories.Application.Rooms;
+using BrainTab.Categories.Application.Rounds.Commands.ContinueRound;
+using BrainTab.Categories.Application.Rounds.Commands.SaveAnswer;
+using BrainTab.Categories.Infrastructure.Diagnostics;
 using BrainTab.Categories.Infrastructure.Persistence.Rooms;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace BrainTab.Categories.Infrastructure.Persistence.Commands;
 
-public sealed class CommandExecutor(CategoriesDbContext database)
+public sealed class CommandExecutor(CategoriesDbContext database, OperationContext? operation = null,
+    ILogger<CommandExecutor>? logger = null)
 {
-    internal async Task<T> ExecuteAsync<T>(Guid participantId, string? commandId, object request,
+    internal IDisposable? BeginGameScope(Guid roomId, Guid? roundId = null)
+    {
+        operation?.Identify(roomId, roundId);
+        return logger?.BeginGameScope(roomId, roundId);
+    }
+
+    internal async Task<T> ExecuteAsync<T>(Guid participantId, Guid commandId, object request,
         Func<Task<T>> execute, CancellationToken cancellationToken)
     {
         await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
-        if (commandId is null)
-        {
-            var result = await execute();
-            await transaction.CommitAsync(cancellationToken);
-            return result;
-        }
 
         // Serialize retries before looking up the receipt, including two simultaneous first requests.
         await database.Database.ExecuteSqlAsync(
@@ -33,7 +40,15 @@ public sealed class CommandExecutor(CategoriesDbContext database)
                     "This command ID was already used for a different request.");
             }
 
-            return JsonSerializer.Deserialize<T>(receipt.Result)!;
+            var replay = JsonSerializer.Deserialize<T>(receipt.Result)!;
+            if (replay is RoomView view)
+                operation?.Identify(view.Id, view.Round?.Id);
+            if (replay is SavedAnswerResult edit)
+                operation?.IdentifyRound(edit.RoundId);
+            if (replay is ContinueRoundResult continuation)
+                operation?.IdentifyRound(continuation.RoundId);
+            operation?.RecordReceipt(replayed: true);
+            return replay;
         }
 
         var resultWithReceipt = await execute();
@@ -48,6 +63,7 @@ public sealed class CommandExecutor(CategoriesDbContext database)
         {
             await database.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
+            operation?.RecordReceipt(replayed: false);
             return resultWithReceipt;
         }
         finally

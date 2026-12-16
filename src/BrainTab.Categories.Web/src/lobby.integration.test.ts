@@ -1,0 +1,165 @@
+// @vitest-environment node
+import { HubConnectionBuilder } from '@microsoft/signalr';
+import { afterEach, expect, it, vi } from 'vitest';
+import { createProfile, getProfile, renewSession } from './api/profile';
+import { createRoom, getRoom, joinRoom, startRound, saveAnswer, submitAnswers, castVote, confirmNextRound } from './api/rooms';
+
+const origin = process.env.BRAINTAB_LOBBY_TEST_URL;
+const http = globalThis.fetch;
+
+function participant() {
+  let cookie = '';
+  return {
+    use() {
+      vi.stubGlobal('fetch', async (path: string, options: RequestInit) => {
+        const headers = new Headers(options.headers);
+        if (cookie) headers.set('Cookie', cookie);
+        const response = await http(new URL(path, origin), { ...options, headers });
+        const session = response.headers.getSetCookie().find(value => value.startsWith('__Host-braintab-session='));
+        if (session) cookie = session.split(';')[0];
+        return response;
+      });
+    },
+    get cookie() { return cookie; },
+  };
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+it.skipIf(!origin)('persists two independent memberships across fresh reads', async () => {
+  const host = participant();
+  const guest = participant();
+  host.use();
+  const ana = await createProfile({ nickname: 'Ana', avatar: 'fox' });
+  expect((await renewSession()).participant).toEqual(ana);
+  const room = await createRoom(4, 90, ['Grad', 'Reka']);
+  expect(room.currentPlayerId).toBe(room.hostPlayerId);
+  const read = () => getRoom(room.roomCode, AbortSignal.timeout(5000));
+  guest.use();
+  expect(await getProfile()).toBeNull();
+  await expect(read()).rejects.toMatchObject({ status: 401 });
+  await createProfile({ nickname: 'Iva', avatar: 'frog' });
+  await expect(read()).rejects.toMatchObject({ status: 403 });
+  const joined = await joinRoom(room.roomCode);
+  expect(joined.currentPlayerId).not.toBe(room.currentPlayerId);
+  expect((await read()).currentPlayerId).toBe(joined.currentPlayerId);
+  host.use();
+  const restored = await read();
+  expect(restored.currentPlayerId).toBe(room.currentPlayerId);
+  expect(restored.members).toHaveLength(2);
+  expect(restored.members).toEqual(joined.members);
+  expect(restored.configuration.columns.map(c => c.name)).toEqual(['Grad', 'Reka']);
+}, 20000);
+
+it.skipIf(!origin)('delivers a committed join to the subscribed host', async () => {
+  const host = participant();
+  const guest = participant();
+  host.use();
+  await createProfile({ nickname: 'Ana', avatar: 'fox' });
+  const room = await createRoom(4, 90, ['Grad']);
+  const hub = new HubConnectionBuilder()
+    .withUrl(origin + '/hubs/game', { headers: { Cookie: host.cookie } })
+    .build();
+  const joined = vi.fn();
+  hub.on('PlayerJoined', joined);
+  try {
+    await hub.start();
+    await hub.invoke('Subscribe', room.roomCode);
+    guest.use();
+    await createProfile({ nickname: 'Iva', avatar: 'frog' });
+    const result = await joinRoom(room.roomCode);
+    await vi.waitFor(() => expect(joined).toHaveBeenCalledWith(expect.objectContaining({
+      roomId: room.roomId, memberId: result.currentPlayerId, roomVersion: result.stateVersion,
+    })), { timeout: 10000 });
+    host.use();
+    expect((await getRoom(room.roomCode, AbortSignal.timeout(5000))).members).toEqual(result.members);
+    await hub.invoke('Unsubscribe', room.roomCode);
+  } finally {
+    await hub.stop();
+  }
+}, 30000);
+
+it.skipIf(!origin)('reviews two categories, restores private votes and starts a fresh second round', async () => {
+  const host = participant();
+  const guest = participant();
+  host.use();
+  await createProfile({ nickname: 'Ana', avatar: 'fox' });
+  const room = await createRoom(4, 90, ['Grad', 'Država']);
+  const hub = new HubConnectionBuilder()
+    .withUrl(origin + '/hubs/game', { headers: { Cookie: host.cookie } })
+    .build();
+  const submitted = vi.fn();
+  const reviewing = vi.fn();
+  hub.on('AnswersSubmitted', submitted);
+  hub.on('RoundReviewStarted', reviewing);
+  const ready = vi.fn();
+  const next = vi.fn();
+  const waiting = vi.fn();
+  hub.on('RoundStarted', next);
+  hub.on('PlayerReady', waiting);
+  hub.on('ResultsReady', ready);
+  try {
+    await hub.start();
+    await hub.invoke('Subscribe', room.roomCode);
+    guest.use();
+    await createProfile({ nickname: 'Iva', avatar: 'frog' });
+    const member = await joinRoom(room.roomCode);
+    host.use();
+    const active = await startRound(room.roomCode, crypto.randomUUID());
+    const roundId = active.round!.roundId;
+    guest.use();
+    await saveAnswer(room.roomCode, roundId, 'city', 'Atina', crypto.randomUUID());
+    await saveAnswer(room.roomCode, roundId, 'country', 'Austrija', crypto.randomUUID());
+    const commandId = crypto.randomUUID();
+    const first = await submitAnswers(room.roomCode, roundId, commandId);
+    expect(first.phase).toBe('answering');
+    expect(await submitAnswers(room.roomCode, roundId, commandId)).toEqual(first);
+    await vi.waitFor(() => expect(submitted).toHaveBeenCalledWith(expect.objectContaining({
+      memberId: member.currentPlayerId, roundId, roomVersion: first.stateVersion,
+    })), { timeout: 10000 });
+    host.use();
+    const read = () => getRoom(room.roomCode, AbortSignal.timeout(5000));
+    expect((await read()).round!.myAnswers).toEqual([]);
+    const last = await submitAnswers(room.roomCode, roundId, crypto.randomUUID());
+    expect(last.phase).toBe('reviewing');
+    await vi.waitFor(() => expect(reviewing).toHaveBeenCalledWith(expect.objectContaining({
+      columnId: 'city', roundId, roomVersion: last.stateVersion,
+    })), { timeout: 10000 });
+    const snapshot = await read();
+    const answer = snapshot.round!.review!.answers[0];
+    expect(answer.text).toBe('Atina');
+    await castVote(snapshot, roundId, 'city', answer.answerId, true);
+    expect((await read()).round!.review!.answers[0].myVote).toBe(true);
+    guest.use();
+    expect((await read()).round!.review!.answers[0].myVote).toBeNull();
+    await vi.waitFor(() => expect(reviewing).toHaveBeenCalledWith(expect.objectContaining({
+      columnId: 'country', roundId,
+    })), { timeout: 30000, interval: 250 });
+    host.use();
+    const country = await read();
+    const nextAnswer = country.round!.review!.answers[0];
+    expect(nextAnswer.text).toBe('Austrija');
+    expect(nextAnswer.myVote).toBeNull();
+    await castVote(country, roundId, 'country', nextAnswer.answerId, false);
+    expect((await read()).round!.review!.answers[0].myVote).toBe(false);
+    guest.use();
+    await vi.waitFor(() => expect(ready).toHaveBeenCalled(), { timeout: 30000, interval: 250 });
+    const final = await read();
+    expect(final.phase).toBe('results');
+    expect(final.round!.results!.players[0]).toMatchObject({ playerId: member.currentPlayerId, rank: 1, total: 10 });
+    await confirmNextRound(final, roundId, crypto.randomUUID());
+    await vi.waitFor(() => expect(waiting).toHaveBeenCalled(), { timeout: 5000 });
+    host.use();
+    const hostView = await read();
+    expect(hostView.members.find(m => m.playerId === member.currentPlayerId)?.readyForNext).toBe(true);
+    await confirmNextRound(hostView, roundId, crypto.randomUUID());
+    await vi.waitFor(() => expect(next).toHaveBeenCalled(), { timeout: 5000 });
+    const second = await read();
+    expect(second.phase).toBe('answering');
+    expect(second.round!.number).toBe(2);
+    expect(second.round!.myAnswers).toEqual([]);
+    expect(second.members.every(m => !m.readyForNext)).toBe(true);
+  } finally {
+    await hub.stop();
+  }
+}, 90000);

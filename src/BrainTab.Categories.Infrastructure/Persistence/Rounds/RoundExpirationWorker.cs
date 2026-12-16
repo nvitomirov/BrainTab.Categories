@@ -14,6 +14,7 @@ internal sealed class RoundExpirationWorker(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        using var worker = logger.BeginScope(new Dictionary<string, object> { ["workerName"] = nameof(RoundExpirationWorker) });
         try
         {
             using var timer = new PeriodicTimer(PollInterval, clock);
@@ -50,14 +51,15 @@ internal sealed class RoundExpirationWorker(
 
             // Rounds created before the start snapshot migration have no review categories.
             var claimed = await database.Database.SqlQuery<DueRound>($"""
-                SELECT round.id AS "Id", round.ends_at AS "EndsAt"
+                SELECT round.id AS "Id", COALESCE(round.review_ends_at, round.ends_at) AS "EndsAt"
                 FROM rounds AS round
-                WHERE round.review IS NULL
-                  AND round.ends_at <= {cutoff}
+                WHERE ((round.review IS NULL AND round.ends_at <= {cutoff})
+                    OR round.review_ends_at <= {cutoff}
+                    OR (round.review_completed_at IS NOT NULL AND round.scored_at IS NULL))
                   AND ({after?.EndsAt}::timestamptz IS NULL
-                       OR (round.ends_at, round.id) > ({after?.EndsAt}, {after?.Id}))
+                       OR (COALESCE(round.review_ends_at, round.ends_at), round.id) > ({after?.EndsAt}, {after?.Id}))
                   AND EXISTS (SELECT 1 FROM round_categories WHERE round_id = round.id)
-                ORDER BY round.ends_at, round.id
+                ORDER BY COALESCE(round.review_ends_at, round.ends_at), round.id
                 LIMIT 1
                 FOR UPDATE OF round SKIP LOCKED
                 """).ToListAsync(cancellationToken);
@@ -69,10 +71,13 @@ internal sealed class RoundExpirationWorker(
 
             // Advance past a failed round for this scan so later deadlines can still be processed.
             after = candidate;
+            using var roundScope = logger.BeginScope(new Dictionary<string, object> { ["roundId"] = candidate.Id });
             try
             {
                 await RoundStore.ApplyLockedUpdateAsync(
-                    database, candidate.Id, round => round.Expire(clock.GetUtcNow()), cancellationToken);
+                    database, candidate.Id, round => round.GetCurrentReview() is null
+                        ? round.Expire(clock.GetUtcNow())
+                        : round.AdvanceReview(clock.GetUtcNow()), cancellationToken, clock.GetUtcNow());
                 await transaction.CommitAsync(cancellationToken);
             }
             catch (Exception exception) when (!cancellationToken.IsCancellationRequested)

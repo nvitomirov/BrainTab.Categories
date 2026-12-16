@@ -149,15 +149,27 @@ namespace BrainTab.Categories.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("round_number");
 
+                    b.Property<DateTimeOffset?>("ReviewCompletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("review_completed_at");
+
                     b.Property<long>("ReviewDurationTicks")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("bigint")
                         .HasDefaultValue(200000000L)
                         .HasColumnName("review_duration_ticks");
 
+                    b.Property<DateTimeOffset?>("ReviewEndsAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("review_ends_at");
+
                     b.Property<Guid>("RoomId")
                         .HasColumnType("uuid")
                         .HasColumnName("room_id");
+
+                    b.Property<DateTimeOffset?>("ScoredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("scored_at");
 
                     b.Property<DateTimeOffset>("StartedAt")
                         .HasColumnType("timestamp with time zone")
@@ -169,9 +181,17 @@ namespace BrainTab.Categories.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("Id")
+                        .HasDatabaseName("ix_rounds_pending_scores")
+                        .HasFilter("review_completed_at IS NOT NULL AND scored_at IS NULL");
+
                     b.HasIndex("EndsAt", "Id")
                         .HasDatabaseName("ix_rounds_pending_expiration")
                         .HasFilter("review IS NULL");
+
+                    b.HasIndex("ReviewEndsAt", "Id")
+                        .HasDatabaseName("ix_rounds_pending_review")
+                        .HasFilter("review_ends_at IS NOT NULL");
 
                     b.HasIndex("RoomId", "Number")
                         .IsUnique();
@@ -232,8 +252,8 @@ namespace BrainTab.Categories.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("participant_id");
 
-                    b.Property<string>("CommandId")
-                        .HasColumnType("text")
+                    b.Property<Guid>("CommandId")
+                        .HasColumnType("uuid")
                         .HasColumnName("command_id");
 
                     b.Property<string>("RequestHash")
@@ -249,6 +269,73 @@ namespace BrainTab.Categories.Infrastructure.Persistence.Migrations
                     b.HasKey("ParticipantId", "CommandId");
 
                     b.ToTable("room_command_receipts", (string)null);
+                });
+
+            modelBuilder.Entity("BrainTab.Categories.Infrastructure.Persistence.Rounds.StoredAnswerScore", b =>
+                {
+                    b.Property<Guid>("RoundId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("round_id");
+
+                    b.Property<Guid>("MemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("member_id");
+
+                    b.Property<string>("ColumnId")
+                        .HasColumnType("text")
+                        .HasColumnName("category_key");
+
+                    b.Property<string>("Answer")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("answer");
+
+                    b.Property<short>("EligibleVoters")
+                        .HasColumnType("smallint")
+                        .HasColumnName("eligible_voters");
+
+                    b.Property<short>("Points")
+                        .HasColumnType("smallint")
+                        .HasColumnName("points");
+
+                    b.Property<short>("Reason")
+                        .HasColumnType("smallint")
+                        .HasColumnName("reason");
+
+                    b.Property<short>("RejectionVotes")
+                        .HasColumnType("smallint")
+                        .HasColumnName("rejection_votes");
+
+                    b.HasKey("RoundId", "MemberId", "ColumnId");
+
+                    b.ToTable("round_answer_results");
+                });
+
+            modelBuilder.Entity("BrainTab.Categories.Infrastructure.Persistence.Rounds.StoredPlayerScore", b =>
+                {
+                    b.Property<Guid>("RoundId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("round_id");
+
+                    b.Property<Guid>("MemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("member_id");
+
+                    b.Property<DateTimeOffset>("CalculatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("calculated_at");
+
+                    b.Property<int>("Rank")
+                        .HasColumnType("integer")
+                        .HasColumnName("rank");
+
+                    b.Property<int>("Total")
+                        .HasColumnType("integer")
+                        .HasColumnName("total_score");
+
+                    b.HasKey("RoundId", "MemberId");
+
+                    b.ToTable("round_player_results");
                 });
 
             modelBuilder.Entity("BrainTab.Categories.Domain.Participants.ParticipantSession", b =>
@@ -383,6 +470,12 @@ namespace BrainTab.Categories.Infrastructure.Persistence.Migrations
                                 .HasColumnName("answers")
                                 .HasDefaultValueSql("'[]'::jsonb");
 
+                            b1.Property<bool>("ReadyForNext")
+                                .ValueGeneratedOnAdd()
+                                .HasColumnType("boolean")
+                                .HasDefaultValue(false)
+                                .HasColumnName("ready_for_next");
+
                             b1.Property<DateTimeOffset?>("SubmittedAt")
                                 .HasColumnType("timestamp with time zone")
                                 .HasColumnName("submitted_at");
@@ -437,6 +530,24 @@ namespace BrainTab.Categories.Infrastructure.Persistence.Migrations
                     b.HasOne("BrainTab.Categories.Domain.Participants.Participant", null)
                         .WithMany()
                         .HasForeignKey("ParticipantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("BrainTab.Categories.Infrastructure.Persistence.Rounds.StoredAnswerScore", b =>
+                {
+                    b.HasOne("BrainTab.Categories.Infrastructure.Persistence.Rounds.StoredPlayerScore", null)
+                        .WithMany()
+                        .HasForeignKey("RoundId", "MemberId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("BrainTab.Categories.Infrastructure.Persistence.Rounds.StoredPlayerScore", b =>
+                {
+                    b.HasOne("BrainTab.Categories.Domain.Rounds.Round", null)
+                        .WithMany()
+                        .HasForeignKey("RoundId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

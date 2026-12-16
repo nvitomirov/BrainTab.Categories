@@ -1,14 +1,27 @@
+import { logger } from '../../observability/logger';
+import { t } from '../../i18n';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { createProfile, getProfile, type ParticipantProfile, type PlayerProfile } from '../../api/profile';
+import { createProfile, getProfile, renewSession, type ParticipantProfile, type PlayerProfile } from '../../api/profile';
+import { ApiError, type ErrorCode } from '../../api/http';
 
 type SessionStatus = 'loading' | 'anonymous' | 'saving' | 'ready' | 'error';
 
 export function useSession() {
   const [profile, setProfile] = useState<ParticipantProfile | null>(null);
   const [status, setStatus] = useState<SessionStatus>('loading');
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<ErrorCode | 'RENEW_FAILED' | 'PROFILE_FAILED' | null>(null);
   const requestVersion = useRef(0);
   const saving = useRef(false);
+
+  const [expiresAt, setExpiresAt] = useState<number | null>(null);
+  const expire = useCallback(() => {
+    logger.info('session.expired');
+    requestVersion.current++;
+    setProfile(null);
+    setStatus('anonymous');
+    setError('SESSION_EXPIRED');
+    setExpiresAt(null);
+  }, []);
 
   const reload = useCallback(async () => {
     const version = ++requestVersion.current;
@@ -17,14 +30,47 @@ export function useSession() {
     try {
       const restored = await getProfile();
       if (version !== requestVersion.current) return;
-      setProfile(restored);
+      const renewed = restored ? await renewSession() : null;
+      if (version !== requestVersion.current) return;
+      setExpiresAt(renewed ? Date.parse(renewed.expiresAt) : null);
+      if (renewed) logger.info('session.restored');
+      setProfile(renewed?.participant ?? null);
       setStatus(restored ? 'ready' : 'anonymous');
     } catch (cause) {
       if (version !== requestVersion.current) return;
-      setError(cause instanceof Error ? cause.message : 'Server nije dostupan.');
+      setError(cause instanceof ApiError ? cause.code : 'UNKNOWN');
+      if (cause instanceof ApiError && cause.status === 401) return expire();
       setStatus('error');
     }
-  }, []);
+  }, [expire]);
+
+  useEffect(() => {
+    if (status !== 'ready') return;
+    // New profiles receive a seven-day cookie. Restored sessions include an explicit deadline.
+    const day = 86_400_000;
+    const delay = expiresAt ? Math.max(1000, (expiresAt - Date.now()) / 2) : day;
+    let cancelled = false;
+    async function refresh() {
+      try {
+        const renewed = await renewSession();
+        if (cancelled) return;
+        if (renewed.participant.playerId !== profile?.playerId) return expire();
+        setProfile(renewed.participant);
+        setExpiresAt(Date.parse(renewed.expiresAt));
+        setError(null);
+      } catch (cause) {
+        if (cancelled) return;
+        if (cause instanceof ApiError && cause.status === 401) return expire();
+        setError('RENEW_FAILED');
+        timer = window.setTimeout(refresh, 60_000);
+      }
+    }
+    let timer = window.setTimeout(refresh, Math.min(day, delay));
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [expiresAt, status, profile, expire]);
 
   useEffect(() => {
     void reload();
@@ -46,7 +92,7 @@ export function useSession() {
       return created;
     } catch (cause) {
       if (version !== requestVersion.current) return null;
-      setError(cause instanceof Error ? cause.message : 'Profil nije sačuvan.');
+      setError(cause instanceof ApiError ? cause.code : 'PROFILE_FAILED');
       setStatus('anonymous');
       return null;
     } finally {
@@ -54,5 +100,5 @@ export function useSession() {
     }
   };
 
-  return { profile, status, error, reload, save };
+  return { profile, status, error: error && t(`errors:${error}`), reload, save, expire };
 }

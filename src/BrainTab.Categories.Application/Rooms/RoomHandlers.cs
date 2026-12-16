@@ -6,7 +6,7 @@ namespace BrainTab.Categories.Application.Rooms;
 
 public sealed class CreateRoomHandler(ICurrentParticipant current, IRoomStore rooms)
 {
-    public Task<RoomView> HandleAsync(string? commandId, int? capacity, int? seconds,
+    public Task<RoomView> HandleAsync(Guid commandId, int? capacity, int? seconds,
         IReadOnlyList<RoomColumn>? columns, CancellationToken cancellationToken)
     {
         var participantId = RoomRequest.RequireParticipant(current);
@@ -27,7 +27,7 @@ public sealed class CreateRoomHandler(ICurrentParticipant current, IRoomStore ro
 
 public sealed class JoinRoomHandler(ICurrentParticipant current, IRoomStore rooms)
 {
-    public Task<RoomView> HandleAsync(string code, string? commandId, CancellationToken cancellationToken)
+    public Task<RoomView> HandleAsync(string code, Guid commandId, CancellationToken cancellationToken)
         => rooms.JoinAsync(RoomRequest.RequireParticipant(current), RoomRequest.NormalizeCode(code),
             RoomRequest.ValidateCommandId(commandId), cancellationToken);
 }
@@ -53,12 +53,11 @@ internal static class RoomRequest
         return code.ToUpperInvariant();
     }
 
-    internal static string? ValidateCommandId(string? commandId)
+    internal static Guid ValidateCommandId(Guid commandId)
     {
-        if (commandId is not null &&
-            (string.IsNullOrWhiteSpace(commandId) || commandId.Length > 128 || commandId.Contains('\0')))
+        if (commandId == Guid.Empty)
         {
-            throw new ApplicationRequestException(ApplicationRequestFailure.Invalid, "Use a non-blank command ID up to 128 characters.");
+            throw new ApplicationRequestException(ApplicationRequestFailure.Invalid, "A non-empty command UUID is required.");
         }
 
         return commandId;

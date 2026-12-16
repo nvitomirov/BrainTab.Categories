@@ -1,0 +1,121 @@
+import { z } from 'zod';
+import { ApiError, post, request } from './http';
+
+const id = z.string().min(1);
+const codePattern = /^[A-Z0-9]{6}$/;
+const review = z.object({
+  column: z.object({ id, name: id }), endsAt: z.iso.datetime({ offset: true }),
+  answers: z.array(z.object({ answerId: id, authorId: id, canVote: z.boolean(), myVote: z.boolean().nullable(),
+    authorNickname: z.string().nullable(), text: z.string() })),
+});
+const results = z.object({
+  mock: z.literal(false),
+  players: z.array(z.object({
+    playerId: id, nickname: z.string(), total: z.int().nonnegative(), rank: z.int().positive(),
+    cells: z.array(z.object({
+      columnId: id, answer: z.string(), points: z.union([z.literal(0), z.literal(5), z.literal(10)]),
+      reason: z.enum(['empty', 'rejected', 'duplicate', 'unique']),
+      rejectionVotes: z.int().nonnegative(), eligibleVoters: z.int().nonnegative(),
+    })),
+  })).min(1),
+});
+const round = z.object({
+  roundId: id, number: z.int().positive(), letter: id, endsAt: z.iso.datetime({ offset: true }),
+  submittedAt: z.iso.datetime({ offset: true }).nullable(),
+  myAnswers: z.array(z.object({ columnId: id, answer: z.string() })).nullable(),
+  review: review.nullable(), results: results.nullish(),
+});
+export type ActiveRound = z.infer<typeof round>;
+const snapshot = z.object({
+  roomId: id, roomCode: z.string().regex(codePattern), invitationPath: id,
+  stateVersion: z.int().positive(), phase: z.enum(['lobby', 'answering', 'reviewing', 'results', 'finished']), round: round.nullable(),
+  currentPlayerId: id, hostPlayerId: id, mock: z.literal(false),
+  configuration: z.object({
+    playerCapacity: z.int().min(2).max(8), roundDurationSeconds: z.int().min(30).max(300),
+    reviewDurationSeconds: z.int().positive(), columns: z.array(z.object({ id, name: id })).nonempty(),
+  }),
+  members: z.array(z.object({
+    playerId: id, nickname: id, avatar: z.string().nullable(), isHost: z.boolean(), isActive: z.boolean(), submittedRound: z.boolean().default(false),
+    readyForNext: z.boolean().default(false),
+  })),
+}).refine(room => room.invitationPath === '/join/' + room.roomCode &&
+  room.members.some(m => m.playerId === room.currentPlayerId) &&
+  room.members.some(m => m.playerId === room.hostPlayerId));
+const command = z.object({ snapshot, mock: z.literal(false) });
+export type Room = z.infer<typeof snapshot> & { clockOffsetMs?: number };
+
+const categoryIds = new Map([
+  ['Grad', 'city'], ['Država', 'country'], ['Planina', 'mountain'], ['Životinja', 'animal'],
+  ['Biljka', 'plant'], ['Predmet', 'object'], ['Ime', 'name'],
+]);
+export const defaultCategories = Array.from(categoryIds.keys());
+
+function checkCode(code: string) {
+  if (!codePattern.test(code)) throw new ApiError(0, 'INVALID_CODE');
+}
+
+export async function createRoom(playerCapacity: number, roundDurationSeconds: number, categories: string[]) {
+  const columns = categories.map(name => ({ id: categoryIds.get(name) ?? 'custom-' + crypto.randomUUID(), name }));
+  const result = await request('createRoom', '/rooms', command, post({
+    commandId: crypto.randomUUID(), configuration: { playerCapacity, roundDurationSeconds, columns },
+  }));
+  return result.snapshot;
+}
+
+export async function joinRoom(code: string) {
+  checkCode(code);
+  const result = await request('joinRoom', '/rooms/' + code + '/join',
+    command.refine(data => data.snapshot.roomCode === code), post({ commandId: crypto.randomUUID() }));
+  return result.snapshot;
+}
+
+export async function getRoom(code: string, signal: AbortSignal): Promise<Room> {
+  checkCode(code);
+  let clockOffsetMs = 0;
+  const data = await request('loadRoom', '/rooms/' + code, snapshot.refine(room => room.roomCode === code),
+    { signal }, (date, elapsedMs) => {
+      // HTTP Date has whole-second precision. Ignore small differences and slow samples.
+      const delta = Date.parse(date ?? '') + 500 + elapsedMs / 2 - Date.now();
+      if (Number.isFinite(delta) && Math.abs(delta) > 1000 && elapsedMs < 3000) clockOffsetMs = delta;
+    });
+  return { ...data, clockOffsetMs };
+}
+
+
+export async function startRound(code: string, commandId: string) {
+  const result = await request('startRound', '/rooms/' + code + '/start',
+    command.refine(data => data.snapshot.roomCode === code && !!data.snapshot.round), post({ commandId }));
+  return result.snapshot;
+}
+
+export function saveAnswer(code: string, roundId: string, columnId: string, answer: string, commandId: string) {
+  return request('saveAnswer', '/rooms/' + code + '/rounds/' + roundId + '/answers/' + encodeURIComponent(columnId),
+    z.object({ mock: z.literal(false), commandId: z.literal(commandId), roomCode: z.literal(code),
+      roundId: z.literal(roundId), columnId: z.literal(columnId) }),
+    { ...post({ commandId, answer }), method: 'PUT' });
+}
+
+export function submitAnswers(code: string, roundId: string, commandId: string) {
+  return request('submitAnswers', '/rooms/' + code + '/rounds/' + roundId + '/submit', z.object({
+    mock: z.literal(false), commandId: z.literal(commandId), roomCode: z.literal(code),
+    roundId: z.literal(roundId), submitted: z.literal(true),
+    stateVersion: z.int().positive(), phase: z.enum(['answering', 'reviewing']),
+  }), post({ commandId }));
+}
+
+export function castVote(room: Room, roundId: string, columnId: string, answerId: string, accepted: boolean) {
+  const commandId = crypto.randomUUID();
+  return request('vote', '/rooms/' + room.roomCode + '/rounds/' + roundId + '/reviews/' + answerId + '/votes',
+    z.object({
+      mock: z.literal(false), commandId: z.literal(commandId), roomCode: z.literal(room.roomCode),
+      roundId: z.literal(roundId), voterId: z.literal(room.currentPlayerId),
+      answerId: z.literal(answerId), accepted: z.literal(accepted),
+    }), post({ commandId, columnId, accepted }));
+}
+
+export function confirmNextRound(room: Pick<Room, 'roomCode' | 'currentPlayerId'>, roundId: string, commandId: string) {
+  return request('confirmNextRound', '/rooms/' + room.roomCode + '/rounds/' + roundId + '/continue', z.object({
+    commandId: z.literal(commandId), roomCode: z.literal(room.roomCode), roundId: z.literal(roundId),
+    playerId: z.literal(room.currentPlayerId), ready: z.literal(true), mock: z.literal(false),
+  }), post({ commandId }));
+}

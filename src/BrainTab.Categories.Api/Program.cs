@@ -1,3 +1,5 @@
+using BrainTab.Categories.Application.Rounds.Commands.ContinueRound;
+using BrainTab.Categories.Application.Rounds.Queries.GetRoundResults;
 using BrainTab.Categories.Api.Authentication;
 using BrainTab.Categories.Api.Contracts;
 using BrainTab.Categories.Api.Endpoints;
@@ -6,10 +8,12 @@ using BrainTab.Categories.Api.Mocks;
 using BrainTab.Categories.Api.Observability.Logging;
 using BrainTab.Categories.Api.Realtime;
 using BrainTab.Categories.Application.Abstractions;
+using BrainTab.Categories.Application.Diagnostics;
 using BrainTab.Categories.Application.Games.Commands.StartGame;
 using BrainTab.Categories.Application.Participants;
 using BrainTab.Categories.Application.Rooms;
 using BrainTab.Categories.Application.Rounds.Commands.SaveAnswer;
+using BrainTab.Categories.Application.Rounds.Commands.SubmitRoundAnswers;
 using BrainTab.Categories.Infrastructure.Persistence;
 using BrainTab.Categories.Infrastructure.Persistence.Commands;
 using BrainTab.Categories.Infrastructure.Persistence.Games;
@@ -23,7 +27,7 @@ using Microsoft.OpenApi;
 using Npgsql;
 
 var migrating = args is ["migrate"];
-using var bootstrap = HostLogging.CreateConsole();
+using var bootstrap = HostLogging.CreateBootstrap(migrating);
 try
 {
     var builder = WebApplication.CreateBuilder(args);
@@ -76,7 +80,15 @@ static WebApplication BuildApi(WebApplicationBuilder builder, string? postgres)
         builder.Services.AddDbContext<CategoriesDbContext>(options => options.UseNpgsql(postgres));
         builder.Services.AddRoundExpiration();
         builder.Services.AddRoundReviews();
+        builder.Services.AddScoped<GetRoundResultsHandler>();
+        builder.Services.AddScoped<ContinueRoundHandler>();
+        builder.Services.AddOutboxProcessing<PlayerReadyOutboxHandler>();
+        builder.Services.AddOutboxProcessing<RoundStartedOutboxHandler>();
+        builder.Services.AddOutboxProcessing<ResultsReadyOutboxHandler>();
         builder.Services.AddOutboxProcessing<PlayerJoinedOutboxHandler>();
+        builder.Services.AddOutboxProcessing<AnswersSubmittedOutboxHandler>();
+        builder.Services.AddOutboxProcessing<RoundReviewStartedOutboxHandler>();
+        builder.Services.AddOutboxProcessing<RoundReviewCompletedOutboxHandler>();
         builder.Services.AddOutboxProcessing();
         builder.Services.AddScoped<IGameStartedPublisher, SignalRGameStartedPublisher>();
         builder.Services.AddScoped<CommandExecutor>();
@@ -84,6 +96,8 @@ static WebApplication BuildApi(WebApplicationBuilder builder, string? postgres)
         builder.Services.AddScoped<StartGameHandler>();
         builder.Services.AddScoped<ISaveAnswerStore, SaveAnswerStore>();
         builder.Services.AddScoped<SaveAnswerHandler>();
+        builder.Services.AddScoped<ISubmitAnswersStore, SubmitAnswersStore>();
+        builder.Services.AddScoped<SubmitSavedAnswersHandler>();
         builder.Services.AddScoped<IRoomStore, RoomStore>();
         builder.Services.AddScoped<CreateRoomHandler>();
         builder.Services.AddScoped<JoinRoomHandler>();
@@ -107,7 +121,13 @@ static WebApplication BuildApi(WebApplicationBuilder builder, string? postgres)
         Description = "HTTP API for the multiplayer geography quiz."
     }));
 
+    builder.Services.AddHttpRequestLogging();
+    builder.Services.AddScoped<OperationContext>();
     var app = builder.Build();
+    app.UseRouting();
+    app.UseMiddleware<HttpRequestLoggingMiddleware>();
+    app.UseAuthentication();
+    app.UseAuthorization();
     app.Use(async (context, next) =>
     {
         context.Response.Headers.CacheControl = "private, no-store";
@@ -117,6 +137,7 @@ static WebApplication BuildApi(WebApplicationBuilder builder, string? postgres)
     app.UseSwaggerUI();
 
     var api = app.MapGroup("/api").WithTags("Game API");
+    api.AddEndpointFilter<CommandCorrelationFilter>();
     api.MapGet("/health", () => Results.Ok(new { status = "ok", mock = true }))
         .WithSummary("Check API health")
         .WithDescription("Returns the service health status.");
@@ -133,10 +154,12 @@ static WebApplication BuildApi(WebApplicationBuilder builder, string? postgres)
 
     var rooms = api.MapGroup("/rooms").AddEndpointFilter(ApplicationRequestFilter.InvokeAsync);
     rooms.MapPost("", RoomEndpoints.CreateAsync)
+        .WithMetadata(new CommandMetadata(GameCommand.CreateRoom))
         .Produces<RoomCommandResponse>().Produces(400).Produces(401).Produces(409).Produces(503)
         .WithSummary("Create a room")
         .WithDescription("Creates a lobby for the current session and returns its invitation code and settings.");
     rooms.MapPost("/{code}/join", RoomEndpoints.JoinAsync)
+        .WithMetadata(new CommandMetadata(GameCommand.JoinRoom))
         .Produces<RoomCommandResponse>().Produces(400).Produces(401).Produces(404).Produces(409).Produces(503)
         .WithSummary("Join a room")
         .WithDescription("Joins a lobby by six-character code or returns the session's existing membership.");
@@ -151,10 +174,17 @@ static WebApplication BuildApi(WebApplicationBuilder builder, string? postgres)
         .WithSummary("Reload a room snapshot")
         .WithDescription("Returns the latest personalized room snapshot after a connection interruption.");
     rooms.MapPost("/{code}/start", RoomEndpoints.StartAsync)
+        .WithMetadata(new CommandMetadata(GameCommand.StartGame))
         .Produces<RoomCommandResponse>().Produces(400).Produces(401).Produces(403).Produces(404).Produces(409).Produces(503)
         .WithSummary("Start the game")
         .WithDescription("The host starts a lobby with at least two players. Returns the first round, letter and answer deadline. Retry with the same commandId to replay the response.");
+    rooms.MapPost("/{code}/rounds/{roundId}/submit", RoundEndpoints.SubmitAsync)
+        .WithMetadata(new CommandMetadata(GameCommand.SubmitAnswers))
+        .Produces<SubmitAnswersResponse>().Produces(400).Produces(401).Produces(403).Produces(404).Produces(409).Produces(503)
+        .WithSummary("Submit saved answers")
+        .WithDescription("Finalizes the current player's saved answers. The last submission starts review. Retry with the same commandId to replay the acknowledgement.");
     rooms.MapPut("/{code}/rounds/{roundId}/answers/{columnId}", RoomEndpoints.SaveAnswerAsync)
+        .WithMetadata(new CommandMetadata(GameCommand.SaveAnswer))
         .Produces<SaveAnswerResponse>().Produces(400).Produces(401).Produces(403).Produces(404).Produces(409).Produces(503)
         .WithSummary("Save an answer")
         .WithDescription("Saves one private draft cell before the deadline. Blank text clears it. Retry with the same commandId to replay the original acknowledgement.");
@@ -164,39 +194,28 @@ static WebApplication BuildApi(WebApplicationBuilder builder, string? postgres)
         .WithSummary("Get the active review")
         .WithDescription("Returns the active category's answers, review deadline, and voting eligibility for each answer.");
     reviews.MapPost("/{answerId}/votes", ReviewEndpoints.SubmitAsync)
+        .WithMetadata(new CommandMetadata(GameCommand.SubmitVote))
         .WithSummary("Submit a review vote")
         .WithDescription("Records an accept or reject vote for an answer and returns a vote acknowledgement.");
-    api.MapGet("/rooms/{code}/rounds/{roundId}/results",
-        (string code, string roundId) => Results.Ok(MockResponses.Results(code, roundId)))
+    rooms.MapGet("/{code}/rounds/{roundId}/results", RoomEndpoints.ResultsAsync)
+        .Produces<RoundResults>().Produces(400).Produces(401).Produces(403).Produces(404).Produces(409).Produces(503)
         .WithSummary("Get round results")
         .WithDescription("Returns answer scores and reasons, participant totals, and the round ranking.");
-    api.MapPost("/rooms/{code}/rounds/{roundId}/continue",
-        (string code, string roundId, CommandRequest? request, HttpContext context) =>
-        {
-            var playerId = MockResponses.PlayerId(MockResponses.Player(context));
-            return Results.Ok(new
-            {
-                commandId = request?.CommandId,
-                roomCode = code.ToUpperInvariant(),
-                roundId,
-                playerId,
-                ready = true,
-                waitingFor = playerId == "player-iva" ? Array.Empty<string>() : ["player-iva"],
-                stateVersion = 5,
-                mock = true
-            });
-        })
+    rooms.MapPost("/{code}/rounds/{roundId}/continue", RoomEndpoints.ContinueAsync)
+        .WithMetadata(new CommandMetadata(GameCommand.ConfirmNextRound))
+        .Produces<ContinueRoundResult>().Produces(400).Produces(401).Produces(403).Produces(404).Produces(409).Produces(503)
         .WithSummary("Confirm continuation")
         .WithDescription("Records the participant's readiness for the next round and returns the continuation status.");
-    api.MapPost("/rooms/{code}/leave", (string code, CommandRequest? request, HttpContext context) =>
+    api.MapPost("/rooms/{code}/leave", (string code, CommandRequest request, HttpContext context) =>
         Results.Ok(new
         {
-            commandId = request?.CommandId,
+            commandId = request.CommandId,
             roomCode = code.ToUpperInvariant(),
             playerId = MockResponses.PlayerId(MockResponses.Player(context)),
             left = true,
             mock = true
         }))
+        .WithMetadata(new CommandMetadata(GameCommand.LeaveRoom))
         .WithSummary("Leave a room")
         .WithDescription("Ends the participant's room membership and returns a departure acknowledgement.");
 

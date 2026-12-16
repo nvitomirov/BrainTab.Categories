@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import React, { useState } from 'react';
 import { BRAND_LOGO_URL, getAvatarOption } from '../constants/assets';
 import type { AvatarId } from '../shared/gameTypes';
@@ -21,7 +22,7 @@ export const BrandLogo: React.FC = () => {
   return (
     <img
       src={BRAND_LOGO_URL}
-      alt="BrainTab – Zanimljiva geografija"
+      alt={t('common:logo')}
       referrerPolicy="no-referrer"
       onError={() => setFailed(true)}
       className="h-10 md:h-12 w-auto object-contain mix-blend-multiply shrink-0"

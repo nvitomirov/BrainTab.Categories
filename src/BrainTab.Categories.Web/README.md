@@ -2,8 +2,20 @@
 
 React and TypeScript client using the imported screen layouts from the supplied
 `braintab.categories-fe-project.zip`. Profile creation and restoration use the
-ASP.NET Core anonymous session. Room forms are available for presentation, with
-a visible message when an action reaches the next integration phase.
+ASP.NET Core anonymous session. Players can create a room, join via a six-character
+code or invitation, and reload their personalized lobby at `/room/:code`.
+Returning home preserves membership. Hosts can start once two players have joined.
+During answering, the client queues cell edits by column ID and waits for every
+save acknowledgement before submitting. An unsuccessful save keeps the draft
+editable. An ambiguous submit failure keeps the inputs locked and retries with
+the same UUID. Refreshing restores the server snapshot, including submission
+status. The active category shows a countdown and each participant's filled answer.
+Players can accept or reject other players' answers and change their vote until
+the server deadline. The room snapshot restores their own choices on reconnect.
+The results screen restores the ranking and tied winners from the room snapshot.
+Select a player to inspect their answers, rejection counts and points per category.
+Confirm readiness once to join the next round. The room shows outstanding confirmations
+and opens a new entry screen when everyone has confirmed.
 
 ## Development
 
@@ -16,10 +28,11 @@ npm run dev
 
 ## Docker Compose
 
-From the repository root, copy `.env.example` to `.env`, set
-`POSTGRES_PASSWORD`, and start the complete local stack.
+Prepare [the Docker project](../../docker/README.md) and its `docker/.env`
+file. From the repository root, start the complete local stack.
 
 ```powershell
+cd docker
 docker compose up --build
 ```
 
@@ -28,7 +41,7 @@ bundle and forwards `/api` and `/hubs/game` to the `api` Compose service. The
 API remains available directly at `http://localhost:5188` for Swagger and
 diagnostics. Stop the stack with `docker compose down`.
 
-Vite binds to `127.0.0.1` and proxies `/api` to `http://localhost:5188` by default.
+Vite binds to `127.0.0.1` and proxies `/api` and `/hubs/game` to `http://localhost:5188` by default.
 Start the API and PostgreSQL using the repository's Docker Compose instructions.
 The API requires a configured database for profile operations.
 
@@ -46,12 +59,20 @@ $env:BRAINTAB_API_URL = 'https://localhost:6301'
 npm run dev
 ```
 
-The initial GET `/api/profile` restores the server identity. HTTP 401 opens the
+The initial GET `/api/profile` restores the server identity. The client renews
+an existing session via POST `/api/session/renew` and schedules further renewals
+in the background. A protected request returning 401 reopens identification
+without changing the current URL. HTTP 401 opens the
 new-profile form. Other failures display a retry action. Creating a profile sends
 only the trimmed nickname and avatar to POST `/api/profile`. The returned profile
 is authoritative. Existing profiles are displayed read-only because this API
 currently supports creation and retrieval. Identity and session tokens are never
 written to browser storage by this client.
+
+The client stays subscribed to SignalR during play. PlayerJoined, GameStarted,
+AnswersSubmitted, RoundReviewStarted, RoundReviewCompleted, ResultsReady, PlayerReady and RoundStarted trigger personalized HTTP reads when
+their version is newer or unavailable. Reconnecting repeats the subscription
+and read to cover missed events. An older state version cannot replace a newer one.
 
 ## Design previews
 
@@ -85,6 +106,25 @@ referenced by the new stylesheet. Keep the weight and fill axes.
 for the inaccessible background image in the design export. The app does not
 contact Google to load fonts, icons or the pattern.
 
+## Client diagnostics
+
+Development builds write structured events to the console and load Web Vitals
+after page load. Use the console debug level to inspect HTTP timings. A missing
+visitor profile is expected. A successful SignalR subscription and the subsequent
+room refresh have separate outcomes. A reconnect alone does not confirm recovery.
+
+Use the typed logger in `src/observability/logger.ts`. Add event names to
+`events.ts` and explicitly allow safe fields in `sanitization.ts`. HTTP operations
+own their outcomes in `requests.ts`. Avoid reporting a second failure in a screen.
+Never include URLs, room codes, player data, votes, answers, credentials, request
+bodies or exception text. Set `VITE_BUILD_REVISION` to a 7–40 digit hexadecimal
+Git SHA at build time if available. The default revision is `unknown`.
+
+Production uses a silent reporter. No client diagnostics are stored or exported.
+The localized React recovery screen remains active. Remote collection belongs to
+[FE-09](../../docs/01-interesting-geography-quiz/08-plan/frontend-localization-and-monitoring.md#fe-09-central-monitoring).
+Retry remounts the application and can only recover data already saved by the server.
+
 ## Verification
 
 ```powershell
@@ -94,5 +134,12 @@ npm run build
 
 Vitest covers cookie-based API requests, absent sessions, failures, restoration,
 profile submission and all seven screen fixtures. The production build includes
-strict TypeScript checking. Backend session integration tests reside in
+strict TypeScript checking. To check two independent sessions against a disposable local stack, set
+`BRAINTAB_LOBBY_TEST_URL` to the local API or web origin and run
+`npm test -- src/lobby.integration.test.ts`. This creates test profiles and rooms.
+Use the API with the TrackRoundReadiness migration applied. Two independent
+sessions verify draft and vote privacy, retries, round notifications and final scores.
+Without this variable the integration suite is skipped.
+
+Backend session integration tests reside in
 `tests/BrainTab.Categories.IntegrationTests/Sessions` and require Docker.

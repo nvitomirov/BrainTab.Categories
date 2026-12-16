@@ -33,9 +33,30 @@ public sealed class Round
     public IReadOnlyList<RoundCategory> Categories => _categories.AsReadOnly();
     public IReadOnlyList<RoundSubmission> Submissions => _submissions.AsReadOnly();
     public IReadOnlyList<RoundVote> Votes => _votes.AsReadOnly();
-    public RoundPhase Phase => _review is null ? RoundPhase.Answering : RoundPhase.Reviewing;
+    public DateTimeOffset? ScoredAt { get; private set; }
 
-    public RoundReviewStarted? GetCurrentReview() => _review;
+    public bool ConfirmContinuation(Guid memberId)
+    {
+        if (!ScoredAt.HasValue) throw new InvalidOperationException("Results are not available.");
+        var submission = GetSubmission(memberId);
+        if (submission.ReadyForNext) return false;
+        submission.ConfirmReadiness();
+        return true;
+    }
+
+    public void MarkScored(DateTimeOffset now)
+    {
+        if (ReviewCompletedAt is null || ScoredAt.HasValue)
+            throw new InvalidOperationException("Round cannot be scored.");
+        ScoredAt = now;
+    }
+
+    public DateTimeOffset? ReviewEndsAt { get; private set; }
+    public DateTimeOffset? ReviewCompletedAt { get; private set; }
+    public RoundPhase Phase => ReviewCompletedAt.HasValue ? RoundPhase.ReviewCompleted
+        : _review is null ? RoundPhase.Answering : RoundPhase.Reviewing;
+
+    public RoundReviewStarted? GetCurrentReview() => ReviewCompletedAt.HasValue ? null : _review;
 
     public static Round Start(Room room, DateTimeOffset startedAt)
         => Start(room, startedAt, DrawLetter());
@@ -96,6 +117,13 @@ public sealed class Round
     public void SaveDraft(Guid memberId, IReadOnlyList<RoundAnswer> answers, DateTimeOffset now)
         => SaveAnswers(memberId, answers, now, submittedAt: null);
 
+    public (bool IsFirstSubmission, RoundReviewStarted? Review) SubmitSavedAnswers(Guid memberId, DateTimeOffset now)
+    {
+        var isFirst = _submissions.All(submission => submission.SubmittedAt is null);
+        var review = SubmitAnswers(memberId, GetSubmission(memberId).Answers, now);
+        return (isFirst, review);
+    }
+
     public RoundReviewStarted? SubmitAnswers(Guid memberId, IReadOnlyList<RoundAnswer> answers, DateTimeOffset now)
     {
         SaveAnswers(memberId, answers, now, submittedAt: now);
@@ -108,9 +136,24 @@ public sealed class Round
     public RoundReviewStarted? Expire(DateTimeOffset now)
         => Phase == RoundPhase.Answering && now >= EndsAt ? StartReview(now) : null;
 
+    public RoundReviewStarted? AdvanceReview(DateTimeOffset now)
+    {
+        if (GetCurrentReview() is not { } active || now < active.ReviewEndsAt)
+            return null;
+
+        var position = _categories.Single(category => category.Key == active.CategoryKey).Position;
+        var next = _categories.Where(category => category.Position > position).MinBy(category => category.Position);
+        if (next is not null)
+            return StartReview(now, next.Key);
+
+        ReviewEndsAt = null;
+        ReviewCompletedAt = now;
+        return null;
+    }
+
     public void CastVote(string categoryKey, Guid voterId, Guid authorId, bool isRejection, DateTimeOffset now)
     {
-        if (_review is null || now < _review.ReviewStartedAt || now >= _review.ReviewEndsAt)
+        if (ReviewCompletedAt.HasValue || _review is null || now < _review.ReviewStartedAt || now >= _review.ReviewEndsAt)
         {
             throw new RoundVoteRejectedException("Voting is closed.");
         }
@@ -188,7 +231,13 @@ public sealed class Round
         var firstCategory = _categories.MinBy(category => category.Position)
             ?? throw new InvalidOperationException("The round has no review categories.");
 
-        _review = new RoundReviewStarted(RoomId, Id, firstCategory.Key, now, now + ReviewDuration);
+        return StartReview(now, firstCategory.Key);
+    }
+
+    private RoundReviewStarted StartReview(DateTimeOffset now, string categoryKey)
+    {
+        _review = new RoundReviewStarted(RoomId, Id, categoryKey, now, now + ReviewDuration);
+        ReviewEndsAt = _review.ReviewEndsAt;
         return _review;
     }
 }

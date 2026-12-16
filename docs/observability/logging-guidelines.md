@@ -15,6 +15,52 @@ Use stable event names and structured message templates. Record one completion e
 
 Use Information as the initial application threshold outside development. Filter noisy framework categories. Aggregate frequent successful requests, idle polls and connection churn into metrics. Rate-limit repeated identical errors while preserving counts.
 
+## HTTP request completion
+
+The API records one `HttpRequestCompleted` event (ID 2001) for each eligible request at or above the application log level. Measurement starts after routing and includes authentication, authorization and endpoint execution. The middleware records the registered route template, never the actual path. For example, use `/api/rooms/{code}/start` to find operations across rooms.
+
+| Field | Meaning |
+|---|---|
+| `requestMethod`, `routeTemplate` | Known method or `OTHER`, registered template or `unmatched`. Successful Swagger requests use `swagger` when enabled |
+| `statusCode` | Final response status. Omitted when an exception escapes before the response starts |
+| `durationMs`, `isSlow` | Monotonic elapsed milliseconds and whether the configured threshold was exceeded |
+| `outcome` | Success, Redirected, Unauthorized, Forbidden, NotFound, Conflict, RateLimited, Rejected, Failed or Cancelled |
+| `@tr`, `@sp` | Compact JSON trace and span IDs when available |
+
+Ordinary responses use Information. Rate limits and slow responses use Warning. Server failures and unhandled exceptions use Error even when slow. An operation cancelled with the request cancellation token signalled uses Debug, which the default Information threshold suppresses. An internal timeout without request cancellation counts as Failed. After a streaming response starts, check the outcome even when the recorded status is 200.
+
+Configure [appsettings.json](../../src/BrainTab.Categories.Api/appsettings.json) under `Logging.HttpRequests` or override these settings before startup.
+
+| Environment variable | Default | Effect |
+|---|---|---|
+| `Logging__HttpRequests__Enabled` | true | Controls only HTTP completion events |
+| `Logging__HttpRequests__SlowRequestThresholdMs` | 500 | Positive integer. Exactly 500 ms at the default threshold is within budget |
+| `Logging__HttpRequests__LogSuccessfulHealthChecks` | false | Include successful health probes and redirects |
+| `Logging__HttpRequests__LogSuccessfulSwaggerRequests` | false | Include successful Swagger UI and schema requests and redirects |
+
+Failed health and Swagger requests remain visible. SignalR negotiation is included. The `/hubs/game` transport endpoint is excluded to keep connection lifetimes out of request timings. No option enables raw URLs, query strings, credentials, bodies or exception text.
+
+## Correlation and enrichment
+
+Every console event includes `serviceName`, `environment`, `serviceVersion` (assembly version), `serviceInstanceId` (generated once per process) and `processRole` (`api` or `migration`). Hosted workers share the API identity. Use `workerName` to distinguish their work.
+
+| Question | Fields to use |
+|---|---|
+| Which logs came from one HTTP attempt? | The server-generated `requestId` and active W3C trace and span identifiers (`@tr`, `@sp`) |
+| Was a command submitted again? | Compare validated `commandId`, `commandName` and `commandOutcome` across request IDs. Command IDs are unique only within a participant's receipt history |
+| Which game was affected? | Internal `roomId` and `roundId` when resolved from game state. Ignore missing fields on rejected requests and receipts without those IDs |
+| Which publication was retried? | Group by `outboxMessageId` and inspect `outboxEventType`, `attemptNumber` and the activity for each attempt |
+
+`Executed` follows a committed command, `Replayed` follows a matching saved receipt, `Rejected` covers expected client errors and `Failed` covers server failures. A successful mock response provides no evidence of a commit. HTTP status describes delivery of the response independently of the transaction outcome.
+
+Use structured `ILogger.BeginScope` properties with a bounded lifetime. Dispose scopes even on failure and cancellation. Keep command details for completion in the request scope. Do not place participant IDs, invitation codes, bodies, payloads or arbitrary header values in scopes. Outbox attempts use independent activities. A durable link to the original HTTP trace requires the separate [tracing work](tracing.md).
+
+### When to introduce X-Correlation-ID
+
+Phase 3 ignores `X-Correlation-ID`. Use W3C `traceparent` for trace propagation and the local request ID for an individual attempt. Revisit the header during the design of the first gateway or partner integration that requires a shared support reference and cannot propagate W3C context, or when support needs one public reference across multiple independent traces. Adding a collector or another service alone does not trigger this change.
+
+Before adoption, document the issuing authority, trust boundary, propagation destinations, response behavior and retention. Accept a single nonempty UUID only from an authenticated trusted gateway. Generate a fresh value at the boundary for untrusted, missing, duplicate or malformed input if the contract requires a reference. Never echo raw input. Keep the external reference separate from trace identity, authorization and idempotency. Test spoofing, concurrent isolation, retries and log redaction before enabling forwarding.
+
 ## Example event
 
 This is a logical event after normalization. Compact JSON, Seq and OTLP may encode built-in fields differently. Keep custom field names in lower camel case. Use a stable `eventName` separate from the numeric logging event ID. Reserve `outboxMessageId` for the durable message identifier.

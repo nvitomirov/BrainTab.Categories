@@ -1,4 +1,5 @@
 using System.Text.Json;
+using BrainTab.Categories.Api.Contracts;
 using BrainTab.Categories.Api.Mocks;
 using NUnit.Framework;
 
@@ -9,7 +10,7 @@ public sealed class MockResponsesTests
     [Test]
     public void LobbyContainsDefaultColumnsAndNoRound()
     {
-        var room = JsonSerializer.SerializeToElement(MockResponses.Room("geog42", "lobby", "host"), JsonSerializerOptions.Web);
+        var room = JsonSerializer.SerializeToElement(MockResponses.Room("geog42", GamePhase.Lobby, "host"), JsonSerializerOptions.Web);
 
         Assert.Multiple(() =>
         {
@@ -24,7 +25,7 @@ public sealed class MockResponsesTests
     [TestCase("iva", "Amsterdam")]
     public void EntryOnlyContainsSelectedPlayersAnswers(string player, string expectedAnswer)
     {
-        var room = JsonSerializer.SerializeToElement(MockResponses.Room("GEOG42", "entry", player), JsonSerializerOptions.Web);
+        var room = JsonSerializer.SerializeToElement(MockResponses.Room("GEOG42", GamePhase.Answering, player), JsonSerializerOptions.Web);
         var round = room.GetProperty("round");
         var answers = round.GetProperty("myAnswers");
 
@@ -40,7 +41,7 @@ public sealed class MockResponsesTests
     [Test]
     public void SampleRoomReviewShowsAllAnswersButDisablesVotingOnOwn()
     {
-        var room = JsonSerializer.SerializeToElement(MockResponses.Room("GEOG42", "review", "marko"), JsonSerializerOptions.Web);
+        var room = JsonSerializer.SerializeToElement(MockResponses.Room("GEOG42", GamePhase.Reviewing, "marko"), JsonSerializerOptions.Web);
         var review = room.GetProperty("round").GetProperty("review");
         var answers = review.GetProperty("answers");
 

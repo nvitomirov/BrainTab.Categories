@@ -4,6 +4,7 @@ using BrainTab.Categories.Domain.Rounds;
 using BrainTab.Categories.Infrastructure.Persistence.Configurations;
 using BrainTab.Categories.Infrastructure.Persistence.Outbox;
 using BrainTab.Categories.Infrastructure.Persistence.Rooms;
+using BrainTab.Categories.Infrastructure.Persistence.Rounds;
 using Microsoft.EntityFrameworkCore;
 
 namespace BrainTab.Categories.Infrastructure.Persistence;
@@ -22,6 +23,9 @@ public sealed class CategoriesDbContext(DbContextOptions<CategoriesDbContext> op
         modelBuilder.ApplyConfiguration(new RoomMapping());
         modelBuilder.ApplyConfiguration(new RoomMemberMapping());
         modelBuilder.ApplyConfiguration(new RoundMapping());
+        modelBuilder.Entity<StoredPlayerScore>().HasOne<Round>().WithMany().HasForeignKey(p => p.RoundId);
+        modelBuilder.Entity<StoredAnswerScore>().HasOne<StoredPlayerScore>().WithMany()
+            .HasForeignKey(a => new { a.RoundId, a.MemberId });
         modelBuilder.ApplyConfiguration(new OutboxMessageMapping());
         modelBuilder.ApplyConfiguration(new ParticipantMapping());
         modelBuilder.ApplyConfiguration(new ParticipantSessionMapping());

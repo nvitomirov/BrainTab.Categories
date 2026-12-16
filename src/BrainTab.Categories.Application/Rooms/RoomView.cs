@@ -1,6 +1,7 @@
+using BrainTab.Categories.Domain.Rounds.Scoring;
 using BrainTab.Categories.Domain.Rooms;
 using BrainTab.Categories.Domain.Rounds;
-using BrainTab.Categories.Application.Rounds.Reviews;
+using BrainTab.Categories.Application.Rounds.Queries.GetCurrentReview;
 
 namespace BrainTab.Categories.Application.Rooms;
 
@@ -10,6 +11,8 @@ public sealed record RoomView(
     RoomColumn[] Columns, RoomMemberView[] Members, RoomRoundView? Round = null);
 
 public sealed record RoomRoundView(Guid Id, int Number, string Letter, DateTimeOffset StartedAt,
-    DateTimeOffset EndsAt, RoundAnswer[]? MyAnswers, CurrentReview? Review);
+    DateTimeOffset EndsAt, RoundAnswer[]? MyAnswers, CurrentReview? Review,
+    DateTimeOffset? SubmittedAt = null, Guid[]? SubmittedMembers = null, bool ReviewCompleted = false, RoundScore? Results = null,
+    Guid[]? ReadyMembers = null);
 
 public sealed record RoomMemberView(Guid MemberId, string Nickname, string? Avatar);

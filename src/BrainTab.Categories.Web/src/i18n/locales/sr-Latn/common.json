@@ -1,0 +1,10 @@
+{
+  "retry": "Pokušaj ponovo",
+  "logo": "BrainTab – Zanimljiva geografija",
+  "create": "Napravi sobu",
+  "home": "Nazad na početnu stranicu",
+  "avatar": "{{name}} avatar",
+  "avatarLabel": "Avatar {{nickname}}",
+  "unexpectedError": "Nešto je pošlo po zlu.",
+  "recover": "Pokušaj ponovo ili se vrati na početnu stranicu."
+}
