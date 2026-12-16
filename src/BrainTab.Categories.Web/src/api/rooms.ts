@@ -13,7 +13,7 @@ const results = z.object({
   players: z.array(z.object({
     playerId: id, nickname: z.string(), total: z.int().nonnegative(), rank: z.int().positive(),
     cells: z.array(z.object({
-      columnId: id, answer: z.string(), points: z.union([z.literal(0), z.literal(5), z.literal(10)]),
+      columnId: id, answer: z.string(), example: z.string().nullish(), points: z.union([z.literal(0), z.literal(5), z.literal(10)]),
       reason: z.enum(['empty', 'rejected', 'duplicate', 'unique']),
       rejectionVotes: z.int().nonnegative(), eligibleVoters: z.int().nonnegative(),
     })),
