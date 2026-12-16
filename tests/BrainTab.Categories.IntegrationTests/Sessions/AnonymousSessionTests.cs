@@ -43,7 +43,12 @@ public sealed partial class AnonymousSessionTests
         await using var database = new CategoriesDbContext(_options);
         await database.GetService<IMigrator>().MigrateAsync("20261211082935_AddRoundVotes");
         var existingRoom = Room.Create(Guid.NewGuid(), "EXISTING");
-        await RoomStoreFactory.Create(database).AddRoomAsync(existingRoom);
+        await database.Database.ExecuteSqlAsync($"""
+            INSERT INTO rooms(id, code, host_member_id, status, player_capacity, round_duration_ticks, version)
+            VALUES ({existingRoom.Id}, 'EXISTING', {existingRoom.HostMemberId}, 'Lobby', 4, 900000000, 1);
+            INSERT INTO room_members(id, room_id, participant_id, position)
+            VALUES ({existingRoom.HostMemberId}, {existingRoom.Id}, {existingRoom.Members[0].ParticipantId}, 0)
+            """);
         _existingRoomId = existingRoom.Id;
         await database.Database.MigrateAsync();
     }

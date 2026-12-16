@@ -2,6 +2,8 @@ import { recordRequest } from '../observability/requests';
 import type { Operation } from '../observability/events';
 import type { ZodType } from 'zod';
 
+export const gameTab = crypto.randomUUID();
+
 export type ErrorCode = 'SESSION_EXPIRED' | 'NETWORK_ERROR' | 'INVALID_RESPONSE' | 'INVALID_CODE'
   | 'NICKNAME_REQUIRED' | 'ROOM_INVALID' | 'NOT_MEMBER' | 'ROOM_NOT_FOUND'
   | 'ROOM_FULL' | 'GAME_STARTED' | 'CONFLICT' | 'UNKNOWN';
@@ -47,5 +49,5 @@ export async function request<T>(operation: Operation, path: string, schema: Zod
 }
 
 export function post(body: unknown): RequestInit {
-  return { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
+  return { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Game-Tab': gameTab }, body: JSON.stringify(body) };
 }

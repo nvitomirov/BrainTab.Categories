@@ -6,8 +6,10 @@ using BrainTab.Categories.Infrastructure.Persistence.Configurations;
 namespace BrainTab.Categories.Infrastructure.Persistence.Rooms;
 
 public sealed partial class RoomStore(CategoriesDbContext database, CommandExecutor commands,
-    IGameStore games, TimeProvider clock) : IRoomStore
+    IGameStore games, TimeProvider clock, LifecycleSettings? settings = null) : IRoomStore, IRoomLifecycle
 {
+    private LifecycleSettings Settings { get; } = settings ?? new();
+
     public async Task AddRoomAsync(Room room, CancellationToken cancellationToken = default)
     {
         var entry = database.Rooms.Add(room);

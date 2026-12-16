@@ -13,7 +13,7 @@ public sealed class ReviewRoomLookup(CategoriesDbContext database) : IReviewRoom
                 join room in database.Rooms on round.RoomId equals room.Id
                 where round.Id == roundId && room.Code.ToUpper() == normalizedCode
                 from member in room.Members
-                where member.ParticipantId == participantId
+                where member.ParticipantId == participantId && member.LeftAt == null && room.Status == BrainTab.Categories.Domain.Rooms.RoomStatus.InGame
                 select (Guid?)member.Id).SingleOrDefaultAsync(cancellationToken);
     }
 

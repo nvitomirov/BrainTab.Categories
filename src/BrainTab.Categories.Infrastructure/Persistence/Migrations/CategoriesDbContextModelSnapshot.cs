@@ -109,6 +109,14 @@ namespace BrainTab.Categories.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<DateTimeOffset?>("DisconnectedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("disconnected_at");
+
+                    b.Property<DateTimeOffset?>("LeftAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("left_at");
+
                     b.Property<Guid>("ParticipantId")
                         .HasColumnType("uuid")
                         .HasColumnName("participant_id");
@@ -117,14 +125,29 @@ namespace BrainTab.Categories.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("position");
 
+                    b.Property<bool>("ReadyForNext")
+                        .HasColumnType("boolean")
+                        .HasColumnName("ready_for_next");
+
+                    b.Property<DateTimeOffset?>("ReconnectDeadline")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("reconnect_deadline");
+
                     b.Property<Guid>("RoomId")
                         .HasColumnType("uuid")
                         .HasColumnName("room_id");
 
+                    b.Property<short>("Status")
+                        .HasColumnType("smallint")
+                        .HasColumnName("status");
+
                     b.HasKey("Id");
 
+                    b.HasIndex("ReconnectDeadline");
+
                     b.HasIndex("RoomId", "ParticipantId")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("left_at IS NULL");
 
                     b.ToTable("room_members", (string)null);
                 });
@@ -269,6 +292,37 @@ namespace BrainTab.Categories.Infrastructure.Persistence.Migrations
                     b.HasKey("ParticipantId", "CommandId");
 
                     b.ToTable("room_command_receipts", (string)null);
+                });
+
+            modelBuilder.Entity("BrainTab.Categories.Infrastructure.Persistence.Rooms.RoomConnection", b =>
+                {
+                    b.Property<Guid>("MemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("member_id");
+
+                    b.Property<DateTimeOffset>("ConnectedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("connected_at");
+
+                    b.Property<string>("ConnectionId")
+                        .HasColumnType("text")
+                        .HasColumnName("connection_id");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<Guid?>("TabId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tab_id");
+
+                    b.HasKey("MemberId");
+
+                    b.HasIndex("ConnectionId");
+
+                    b.HasIndex("ExpiresAt");
+
+                    b.ToTable("room_connections");
                 });
 
             modelBuilder.Entity("BrainTab.Categories.Infrastructure.Persistence.Rounds.StoredAnswerScore", b =>
@@ -530,6 +584,15 @@ namespace BrainTab.Categories.Infrastructure.Persistence.Migrations
                     b.HasOne("BrainTab.Categories.Domain.Participants.Participant", null)
                         .WithMany()
                         .HasForeignKey("ParticipantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("BrainTab.Categories.Infrastructure.Persistence.Rooms.RoomConnection", b =>
+                {
+                    b.HasOne("BrainTab.Categories.Domain.Rooms.RoomMember", null)
+                        .WithOne()
+                        .HasForeignKey("BrainTab.Categories.Infrastructure.Persistence.Rooms.RoomConnection", "MemberId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

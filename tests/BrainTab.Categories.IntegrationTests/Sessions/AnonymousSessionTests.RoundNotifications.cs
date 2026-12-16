@@ -22,9 +22,11 @@ public sealed partial class AnonymousSessionTests
         using var host = CreateClient(app, token);
         using var guest = CreateClient(app, (await CreateProfileAsync(anonymous, "Guest")).Token);
         var game = await StartForAnswersAsync(host, guest);
-        var other = await CreateRoomAsync(host, new { commandId = Guid.NewGuid() });
+        var otherToken = (await CreateProfileAsync(anonymous, "Other")).Token;
+        using var otherHost = CreateClient(app, otherToken);
+        var other = await CreateRoomAsync(otherHost, new { commandId = Guid.NewGuid() });
         await using var live = GameConnection(app, token);
-        await using var isolated = GameConnection(app, token);
+        await using var isolated = GameConnection(app, otherToken);
         var submitted = Channel.CreateUnbounded<JsonElement>();
         var reviewing = Channel.CreateUnbounded<JsonElement>();
         var leaked = Channel.CreateUnbounded<JsonElement>();

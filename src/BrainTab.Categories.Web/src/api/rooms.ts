@@ -23,7 +23,7 @@ const round = z.object({
   roundId: id, number: z.int().positive(), letter: id, endsAt: z.iso.datetime({ offset: true }),
   submittedAt: z.iso.datetime({ offset: true }).nullable(),
   myAnswers: z.array(z.object({ columnId: id, answer: z.string() })).nullable(),
-  review: review.nullable(), results: results.nullish(),
+  waitingForNext: z.boolean().default(false), review: review.nullable(), results: results.nullish(),
 });
 export type ActiveRound = z.infer<typeof round>;
 const snapshot = z.object({
@@ -36,6 +36,7 @@ const snapshot = z.object({
   }),
   members: z.array(z.object({
     playerId: id, nickname: id, avatar: z.string().nullable(), isHost: z.boolean(), isActive: z.boolean(), submittedRound: z.boolean().default(false),
+    status: z.enum(['connected', 'disconnected', 'left']).default('connected'), reconnectDeadline: z.string().nullish(),
     readyForNext: z.boolean().default(false),
   })),
 }).refine(room => room.invitationPath === '/join/' + room.roomCode &&
@@ -111,4 +112,10 @@ export function confirmNextRound(room: Pick<Room, 'roomCode' | 'currentPlayerId'
     commandId: z.literal(commandId), roomCode: z.literal(room.roomCode), roundId: z.literal(roundId),
     playerId: z.literal(room.currentPlayerId), ready: z.literal(true), mock: z.literal(false),
   }), post({ commandId }));
+}
+
+export function changeMembership(code: string, action: 'leave' | 'finish', commandId: string) {
+  return request(action, '/rooms/' + code + '/' + action,
+    z.object({ mock: z.literal(false), [action === 'leave' ? 'left' : 'finished']: z.literal(true) }),
+    post({ commandId }));
 }

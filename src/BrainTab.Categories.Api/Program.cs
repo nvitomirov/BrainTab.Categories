@@ -1,3 +1,6 @@
+using BrainTab.Categories.Application.Games.Commands.FinishGame;
+using BrainTab.Categories.Application.Rooms.Commands.LeaveRoom;
+using Microsoft.AspNetCore.Mvc;
 using BrainTab.Categories.Application.Rounds.Commands.ContinueRound;
 using BrainTab.Categories.Application.Rounds.Queries.GetRoundResults;
 using BrainTab.Categories.Api.Authentication;
@@ -97,7 +100,14 @@ static WebApplication BuildApi(WebApplicationBuilder builder, string? postgres)
         builder.Services.AddScoped<SaveAnswerHandler>();
         builder.Services.AddScoped<ISubmitAnswersStore, SubmitAnswersStore>();
         builder.Services.AddScoped<SubmitSavedAnswersHandler>();
-        builder.Services.AddScoped<IRoomStore, RoomStore>();
+        builder.Services.AddScoped<RoomStore>();
+        builder.Services.AddScoped<IRoomStore>(sp => sp.GetRequiredService<RoomStore>());
+        builder.Services.AddScoped<IRoomLifecycle>(sp => sp.GetRequiredService<RoomStore>());
+        builder.Services.AddScoped<LeaveRoomHandler>();
+        builder.Services.AddScoped<FinishGameHandler>();
+        builder.Services.AddSingleton(builder.Configuration.GetSection("RoomLifecycle").Get<LifecycleSettings>() ?? new());
+        builder.Services.AddHostedService<RoomLifecycleWorker>();
+        builder.Services.AddOutboxProcessing<LifecycleOutboxHandler>();
         builder.Services.AddScoped<CreateRoomHandler>();
         builder.Services.AddScoped<JoinRoomHandler>();
         builder.Services.AddScoped<GetRoomHandler>();
@@ -142,6 +152,15 @@ static WebApplication BuildApi(WebApplicationBuilder builder, string? postgres)
             return Results.BadRequest(new { error = "A non-empty command UUID is required." });
         }
 
+        var http = context.HttpContext;
+        if (!HttpMethods.IsGet(http.Request.Method) && http.Request.RouteValues["code"] is string code &&
+            http.RequestServices.GetService<IRoomLifecycle>() is { } lifecycle &&
+            http.RequestServices.GetRequiredService<ICurrentParticipant>().Id is Guid participant)
+        {
+            Guid? tab = Guid.TryParse(http.Request.Headers["X-Game-Tab"], out var tabId) ? tabId : null;
+            if (!await lifecycle.MayWriteAsync(participant, code.ToUpperInvariant(), tab, http.RequestAborted))
+                return Results.Conflict(new { error = "This tab is no longer active." });
+        }
         return await next(context);
     });
     api.MapGet("/health", () => Results.Ok(new { status = "ok", mock = true }))
@@ -205,15 +224,14 @@ static WebApplication BuildApi(WebApplicationBuilder builder, string? postgres)
         .Produces<ContinueRoundResult>().Produces(400).Produces(401).Produces(403).Produces(404).Produces(409).Produces(503)
         .WithSummary("Confirm continuation")
         .WithDescription("Records the participant's readiness for the next round and returns the continuation status.");
-    api.MapPost("/rooms/{code}/leave", (string code, CommandRequest request, HttpContext context) =>
-        Results.Ok(new
-        {
-            commandId = request.CommandId,
-            roomCode = code.ToUpperInvariant(),
-            playerId = MockResponses.PlayerId(MockResponses.Player(context)),
-            left = true,
-            mock = true
-        }))
+    rooms.MapPost("/{code}/finish", async (string code, CommandRequest request,
+        [FromServices] FinishGameHandler? handler, CancellationToken token) =>
+        handler == null ? Results.StatusCode(503) : Results.Ok(await handler.HandleAsync(code, request.CommandId, token)))
+        .WithSummary("Finish a game")
+        .WithDescription("The host ends play without scoring an incomplete round.");
+    rooms.MapPost("/{code}/leave", async (string code, CommandRequest request,
+        [FromServices] LeaveRoomHandler? handler, CancellationToken token) =>
+        handler == null ? Results.StatusCode(503) : Results.Ok(await handler.HandleAsync(code, request.CommandId, token)))
         .WithSummary("Leave a room")
         .WithDescription("Ends the participant's room membership and returns a departure acknowledgement.");
 

@@ -222,3 +222,14 @@ it('restores scored answers and joint winners from a results snapshot', async ()
   expect(request.mock.calls[3][0]).toContain('/rounds/round-1/continue');
   expect(screen.queryByRole('button', { name: 'Spreman za sledeću rundu' })).toBeNull();
 });
+
+it('lets the host confirm finishing a live game', async () => {
+  const request = visit('/room/ABC123', Response.json(active));
+  fireEvent.click(await screen.findByText('Prekini igru'));
+  expect(request).toHaveBeenCalledTimes(3);
+  request.mockResolvedValueOnce(Response.json({ mock: false, finished: true }))
+    .mockResolvedValueOnce(Response.json({ ...active, phase: 'finished', stateVersion: 7, round: null }));
+  fireEvent.click(screen.getByText('Potvrdi'));
+  await screen.findByText('Igra je završena');
+  expect(request.mock.calls[3][0]).toContain('/ABC123/finish');
+});

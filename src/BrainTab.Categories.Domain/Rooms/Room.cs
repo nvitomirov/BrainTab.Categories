@@ -33,7 +33,25 @@ public sealed class Room
     public IReadOnlyList<RoomColumn> Columns => Configuration.Columns;
     public IReadOnlyList<PlayerJoined> PlayerJoinedEvents { get; }
     public int PlayerCapacity => Configuration.PlayerCapacity;
-    public int PlayerCount => Members.Count;
+    public int PlayerCount => Members.Count(m => m.LeftAt is null);
+    public bool CanContinue => Status == RoomStatus.InGame && PlayerCount >= MinimumPlayersToStart;
+
+    public void Leave(Guid memberId, DateTimeOffset now)
+    {
+        var member = _members.Single(m => m.Id == memberId);
+        if (member.LeftAt.HasValue) return;
+        member.Leave(now);
+        if (PlayerCount == 0) Status = RoomStatus.Closed;
+        else if (HostMemberId == memberId)
+            HostMemberId = Members.First(m => m.LeftAt is null).Id;
+    }
+
+    public void Finish(Guid memberId)
+    {
+        if (memberId != HostMemberId) throw new UnauthorizedAccessException();
+        if (Status != RoomStatus.InGame) throw new InvalidOperationException("Game is not active.");
+        Status = RoomStatus.Finished;
+    }
 
     public static Room Create(
         Guid participantId,
@@ -52,14 +70,15 @@ public sealed class Room
 
     public bool Join(Guid participantId)
     {
-        if (_members.Any(member => member.ParticipantId == participantId))
+        if (_members.Any(member => member.ParticipantId == participantId && member.LeftAt is null))
         {
             return false;
         }
 
-        if (Status != RoomStatus.Lobby)
+        if (Status is RoomStatus.Closed or RoomStatus.Finished ||
+            (Status == RoomStatus.InGame && _members.Any(m => m.ParticipantId == participantId)))
         {
-            throw new InvalidOperationException("The game has already started.");
+            throw new InvalidOperationException("Joining this game is no longer allowed.");
         }
 
         if (PlayerCount >= PlayerCapacity)

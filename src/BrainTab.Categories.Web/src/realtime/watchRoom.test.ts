@@ -24,7 +24,7 @@ function setup() {
 it('subscribes before the first refresh, filters events and resubscribes after disconnection', async () => {
   const { stop, invoke, on, reconnected, refresh, dispose } = setup();
   await vi.waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
-  expect(invoke).toHaveBeenCalledWith('Subscribe', 'ABC123');
+  expect(invoke).toHaveBeenCalledWith('TakeOver', 'ABC123', expect.any(String));
   expect(on.mock.calls[0][0]).toBe('PlayerJoined');
   const joined = on.mock.calls[0][1];
   joined({ roomId: 'other', roomVersion: 7 });
@@ -41,7 +41,7 @@ it('subscribes before the first refresh, filters events and resubscribes after d
   expect(refresh).toHaveBeenCalledTimes(3);
 });
 
-it.each(['GameStarted', 'AnswersSubmitted', 'RoundReviewStarted', 'RoundReviewCompleted', 'ResultsReady', 'PlayerReady', 'RoundStarted'])('refreshes only the subscribed room for %s', async name => {
+it.each(['GameStarted', 'AnswersSubmitted', 'RoundReviewStarted', 'RoundReviewCompleted', 'ResultsReady', 'PlayerReady', 'RoundStarted', 'PlayerLeft', 'GameFinished', 'PlayerDisconnected', 'PlayerReconnected', 'HostChanged', 'RoomClosed'])('refreshes only the subscribed room for %s', async name => {
   const { on, refresh, dispose } = setup();
   await vi.waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
   const listener = on.mock.calls.find(([event]) => event === name)?.[1];
