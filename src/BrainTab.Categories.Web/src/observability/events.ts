@@ -2,7 +2,7 @@ import type { ErrorCode } from '../api/http';
 
 export const operations = [
   'profile', 'createProfile', 'renew', 'createRoom', 'joinRoom', 'loadRoom',
-  'startRound', 'saveAnswer', 'submitAnswers', 'vote', 'confirmNextRound',
+  'startRound', 'saveAnswer', 'submitAnswers', 'vote', 'confirmNextRound', 'leave', 'finish',
 ] as const;
 export type Operation = typeof operations[number];
 
@@ -11,7 +11,7 @@ export const events = [
   'http.request_completed', 'http.invalid_response',
   'session.created', 'session.restored', 'session.expired', 'session.renewed',
   'session.renew_failed', 'session.load_failed', 'session.create_failed',
-  'room.created', 'room.joined', 'room.loaded', 'room.create_failed', 'room.join_failed', 'room.load_failed',
+  'room.leave_failed', 'room.finish_failed', 'room.created', 'room.joined', 'room.loaded', 'room.create_failed', 'room.join_failed', 'room.load_failed',
   'round.started', 'round.start_failed', 'round.answer_save_failed', 'round.submitted',
   'round.submit_failed', 'round.submit_retry', 'review.voted', 'review.vote_failed', 'review.expired',
   'round.confirmed', 'round.confirm_failed',

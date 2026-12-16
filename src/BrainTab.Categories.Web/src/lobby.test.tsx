@@ -223,6 +223,17 @@ it('restores scored answers and joint winners from a results snapshot', async ()
   expect(screen.queryByRole('button', { name: 'Spreman za sledeću rundu' })).toBeNull();
 });
 
+it('lets the host confirm finishing a live game', async () => {
+  const request = visit('/room/ABC123', Response.json(active));
+  fireEvent.click(await screen.findByText('Prekini igru'));
+  expect(request).toHaveBeenCalledTimes(3);
+  request.mockResolvedValueOnce(Response.json({ mock: false, finished: true }))
+    .mockResolvedValueOnce(Response.json({ ...active, phase: 'finished', stateVersion: 7, round: null }));
+  fireEvent.click(screen.getByText('Potvrdi'));
+  await screen.findByText('Igra je završena');
+  expect(request.mock.calls[3][0]).toContain('/ABC123/finish');
+});
+
 function reviewing(index = 0, canVote = true, endsAt = Date.now() + 20000) {
   const columns = [{ id: 'city', name: 'Grad' }, { id: 'country', name: 'Država' }];
   return { ...active, phase: 'reviewing', stateVersion: 5 + index,
@@ -241,7 +252,7 @@ it('renders configured review progress, avatars and neutral ineligible votes wit
   expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('2');
   expect(screen.getByAltText('Ana avatar')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Rezultati' })).toBeNull();
-  const buttons = screen.getAllByRole('button') as HTMLButtonElement[];
+  const buttons = screen.getAllByRole('button').filter(button => button.hasAttribute('aria-pressed')) as HTMLButtonElement[];
   expect(buttons).toHaveLength(2);
   expect(buttons.every(b => b.disabled && b.getAttribute('aria-pressed') === 'false')).toBe(true);
 });

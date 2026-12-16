@@ -60,7 +60,13 @@ public sealed partial class AnonymousSessionTests
         using var third = CreateClient(app, (await CreateProfileAsync(client, "Third")).Token);
         var room = await CreateRoomAsync(host, new { commandId = Guid.NewGuid() });
         var code = room.GetProperty("roomCode").GetString()!;
-        var other = await CreateRoomAsync(guest, new { commandId = Guid.NewGuid() });
+        var otherToken = (await CreateProfileAsync(client, "Other")).Token;
+        using var otherHost = CreateClient(app, otherToken);
+        using var otherGuest = CreateClient(app, (await CreateProfileAsync(client, "Fourth")).Token);
+        await using var isolated = GameConnection(app, otherToken);
+        var isolatedEvents = Listen(isolated);
+        await isolated.StartAsync();
+        var other = await CreateRoomAsync(otherHost, new { commandId = Guid.NewGuid() });
         var otherCode = other.GetProperty("roomCode").GetString()!;
         await using var first = GameConnection(app, token);
         await using var second = GameConnection(app, guestToken);
@@ -71,7 +77,7 @@ public sealed partial class AnonymousSessionTests
         var ack = await first.InvokeAsync<JsonElement>("Subscribe", code.ToLowerInvariant());
         ack.GetProperty("roomCode").GetString().Should().Be(code);
         ack.GetProperty("subscribed").GetBoolean().Should().BeTrue();
-        await second.InvokeAsync("Subscribe", otherCode);
+        await isolated.InvokeAsync("Subscribe", otherCode);
 
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         var snapshot = await JoinRoomAsync(guest, code, JoinId);
@@ -88,16 +94,16 @@ public sealed partial class AnonymousSessionTests
         await second.InvokeAsync("Subscribe", code);
         await JoinRoomAsync(third, code, JoinId);
         var update = await firstEvents.ReadAsync(timeout.Token);
-        update.GetProperty("roomVersion").GetInt32().Should().Be(3);
+        update.GetProperty("roomVersion").GetInt32().Should().Be(5);
         (await secondEvents.ReadAsync(timeout.Token)).GetRawText().Should().Be(update.GetRawText());
 
         await second.InvokeAsync("Unsubscribe", code.ToLowerInvariant());
         await JoinRoomAsync(host, code, Guid.NewGuid());
         using var last = CreateClient(app, (await CreateProfileAsync(client, "Last")).Token);
         await JoinRoomAsync(last, code, JoinId);
-        (await firstEvents.ReadAsync(timeout.Token)).GetProperty("roomVersion").GetInt32().Should().Be(4);
-        await JoinRoomAsync(host, otherCode, Guid.NewGuid());
-        (await secondEvents.ReadAsync(timeout.Token)).GetProperty("roomId").GetGuid()
+        (await firstEvents.ReadAsync(timeout.Token)).GetProperty("roomVersion").GetInt32().Should().Be(7);
+        await JoinRoomAsync(otherGuest, otherCode, Guid.NewGuid());
+        (await isolatedEvents.ReadAsync(timeout.Token)).GetProperty("roomId").GetGuid()
             .Should().Be(other.GetProperty("roomId").GetGuid());
     }
 

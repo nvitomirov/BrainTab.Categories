@@ -44,13 +44,14 @@ public sealed class RoundStore(DbContextOptions<CategoriesDbContext> options) : 
     internal static async Task<(Guid RoomId, Guid MemberId, int Version)> LockForMemberAsync(CategoriesDbContext database,
         string code, Guid roundId, Guid participantId, CancellationToken cancellationToken)
     {
+        await database.Database.ExecuteSqlAsync($"SELECT id FROM rooms WHERE upper(code) = {code} FOR UPDATE", cancellationToken);
         var room = await database.Rooms
             .Where(r => r.Code.ToUpper() == code &&
                 database.Rounds.Any(round => round.RoomId == r.Id && round.Id == roundId))
             .Select(r => new
             {
                 r.Id,
-                MemberId = r.Members.Where(m => m.ParticipantId == participantId)
+                MemberId = r.Members.Where(m => m.ParticipantId == participantId && m.LeftAt == null && r.Status == BrainTab.Categories.Domain.Rooms.RoomStatus.InGame)
                     .Select(m => (Guid?)m.Id).SingleOrDefault()
             })
             .SingleOrDefaultAsync(cancellationToken)

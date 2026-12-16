@@ -62,7 +62,7 @@ public sealed partial class AnonymousSessionTests
         var code = scenario switch
         {
             "invalid-code" => "!",
-            "other-room" => (await CreateRoomAsync(guest, new { commandId = Guid.NewGuid() })).GetProperty("roomCode").GetString(),
+            "other-room" => (await CreateRoomAsync(outsider, new { commandId = Guid.NewGuid() })).GetProperty("roomCode").GetString(),
             _ => game.Code
         };
         var round = scenario switch { "invalid-id" => Guid.Empty, "unknown-round" => Guid.NewGuid(), _ => game.RoundId };

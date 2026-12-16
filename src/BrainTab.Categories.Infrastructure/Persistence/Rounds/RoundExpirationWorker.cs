@@ -52,16 +52,17 @@ internal sealed class RoundExpirationWorker(
             // Rounds created before the start snapshot migration have no review categories.
             var claimed = await database.Database.SqlQuery<DueRound>($"""
                 SELECT round.id AS "Id", COALESCE(round.review_ends_at, round.ends_at) AS "EndsAt"
-                FROM rounds AS round
+                FROM rounds AS round JOIN rooms AS room ON room.id = round.room_id
                 WHERE ((round.review IS NULL AND round.ends_at <= {cutoff})
                     OR round.review_ends_at <= {cutoff}
                     OR (round.review_completed_at IS NOT NULL AND round.scored_at IS NULL))
                   AND ({after?.EndsAt}::timestamptz IS NULL
                        OR (COALESCE(round.review_ends_at, round.ends_at), round.id) > ({after?.EndsAt}, {after?.Id}))
+                  AND room.status = 'InGame'
                   AND EXISTS (SELECT 1 FROM round_categories WHERE round_id = round.id)
                 ORDER BY COALESCE(round.review_ends_at, round.ends_at), round.id
                 LIMIT 1
-                FOR UPDATE OF round SKIP LOCKED
+                FOR UPDATE OF room, round SKIP LOCKED
                 """).ToListAsync(cancellationToken);
             var candidate = claimed.SingleOrDefault();
             if (candidate is null)

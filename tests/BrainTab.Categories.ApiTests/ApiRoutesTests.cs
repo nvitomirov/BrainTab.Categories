@@ -48,6 +48,8 @@ public sealed class ApiRoutesTests
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
     }
 
+    [TestCase("POST", "/api/rooms/GEOG42/leave")]
+    [TestCase("POST", "/api/rooms/GEOG42/finish")]
     [TestCase("POST", "/api/rooms")]
     [TestCase("POST", "/api/rooms/GEOG42/join")]
     [TestCase("POST", "/api/rooms/GEOG42/start")]
@@ -123,7 +125,6 @@ public sealed class ApiRoutesTests
         {
             (HttpMethod.Get, "/api/health", null),
             (HttpMethod.Get, "/api/rooms/GEOG42/resync?phase=answering", null),
-            (HttpMethod.Post, "/api/rooms/GEOG42/leave", new { commandId = Guid.NewGuid() })
         };
 
         foreach (var (method, path, body) in routes)
@@ -207,7 +208,7 @@ public sealed class ApiRoutesTests
             Assert.That(document.RootElement.GetProperty("openapi").GetString(), Does.StartWith("3."));
             Assert.That(document.RootElement.GetProperty("paths").GetProperty("/api/rooms").TryGetProperty("post", out _), Is.True);
             Assert.That(document.RootElement.GetProperty("paths").GetProperty("/api/rooms/{code}/rounds/{roundId}/answers/{columnId}").TryGetProperty("put", out _), Is.True);
-            Assert.That(operations, Has.Length.EqualTo(16));
+            Assert.That(operations, Has.Length.EqualTo(17));
             Assert.That(operations.Any(op => op.Path == "/api/rooms/{code}/rounds/{roundId}/submit"
                 && op.Method == "post"), Is.True);
             var schemas = document.RootElement.GetProperty("components").GetProperty("schemas");

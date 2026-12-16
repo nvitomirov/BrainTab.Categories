@@ -44,6 +44,12 @@ public sealed class Round
         return true;
     }
 
+    public void Admit(Guid memberId, DateTimeOffset now)
+    {
+        if (Phase == RoundPhase.Answering && now < EndsAt && !_submissions.Any(s => s.MemberId == memberId))
+            _submissions.Add(new RoundSubmission(memberId));
+    }
+
     public void MarkScored(DateTimeOffset now)
     {
         if (ReviewCompletedAt is null || ScoredAt.HasValue)
@@ -77,7 +83,7 @@ public sealed class Round
         round.Letter = letter;
         round.ReviewDurationTicks = room.Configuration.ReviewDurationPerCategory.Ticks;
         round._categories.AddRange(room.Columns.Select((column, position) => new RoundCategory(column.Key, position)));
-        round._submissions.AddRange(room.Members.Select(member => new RoundSubmission(member.Id)));
+        round._submissions.AddRange(room.Members.Where(m => !m.LeftAt.HasValue).Select(member => new RoundSubmission(member.Id)));
 
         return round;
     }

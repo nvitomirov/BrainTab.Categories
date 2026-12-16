@@ -1,9 +1,13 @@
+using BrainTab.Categories.Application.Games.Commands.FinishGame;
+using BrainTab.Categories.Application.Rooms.Commands.LeaveRoom;
+using Microsoft.AspNetCore.Mvc;
 using BrainTab.Categories.Application.Rounds.Commands.ContinueRound;
 using BrainTab.Categories.Application.Rounds.Queries.GetRoundResults;
 using BrainTab.Categories.Api.Authentication;
 using BrainTab.Categories.Api.Contracts;
 using BrainTab.Categories.Api.Endpoints;
 using BrainTab.Categories.Api.Filters;
+using BrainTab.Categories.Api.Middleware;
 using BrainTab.Categories.Api.Mocks;
 using BrainTab.Categories.Api.Observability.Logging;
 using BrainTab.Categories.Api.Realtime;
@@ -98,7 +102,14 @@ static WebApplication BuildApi(WebApplicationBuilder builder, string? postgres)
         builder.Services.AddScoped<SaveAnswerHandler>();
         builder.Services.AddScoped<ISubmitAnswersStore, SubmitAnswersStore>();
         builder.Services.AddScoped<SubmitSavedAnswersHandler>();
-        builder.Services.AddScoped<IRoomStore, RoomStore>();
+        builder.Services.AddScoped<RoomStore>();
+        builder.Services.AddScoped<IRoomStore>(sp => sp.GetRequiredService<RoomStore>());
+        builder.Services.AddScoped<IRoomLifecycle>(sp => sp.GetRequiredService<RoomStore>());
+        builder.Services.AddScoped<LeaveRoomHandler>();
+        builder.Services.AddScoped<FinishGameHandler>();
+        builder.Services.AddSingleton(builder.Configuration.GetSection("RoomLifecycle").Get<LifecycleSettings>() ?? new());
+        builder.Services.AddHostedService<RoomLifecycleWorker>();
+        builder.Services.AddOutboxProcessing<LifecycleOutboxHandler>();
         builder.Services.AddScoped<CreateRoomHandler>();
         builder.Services.AddScoped<JoinRoomHandler>();
         builder.Services.AddScoped<GetRoomHandler>();
@@ -128,6 +139,7 @@ static WebApplication BuildApi(WebApplicationBuilder builder, string? postgres)
     app.UseMiddleware<HttpRequestLoggingMiddleware>();
     app.UseAuthentication();
     app.UseAuthorization();
+    app.UseMiddleware<ActiveGameTabMiddleware>();
     app.Use(async (context, next) =>
     {
         context.Response.Headers.CacheControl = "private, no-store";
@@ -206,15 +218,15 @@ static WebApplication BuildApi(WebApplicationBuilder builder, string? postgres)
         .Produces<ContinueRoundResult>().Produces(400).Produces(401).Produces(403).Produces(404).Produces(409).Produces(503)
         .WithSummary("Confirm continuation")
         .WithDescription("Records the participant's readiness for the next round and returns the continuation status.");
-    api.MapPost("/rooms/{code}/leave", (string code, CommandRequest request, HttpContext context) =>
-        Results.Ok(new
-        {
-            commandId = request.CommandId,
-            roomCode = code.ToUpperInvariant(),
-            playerId = MockResponses.PlayerId(MockResponses.Player(context)),
-            left = true,
-            mock = true
-        }))
+    rooms.MapPost("/{code}/finish", async (string code, CommandRequest request,
+        [FromServices] FinishGameHandler? handler, CancellationToken token) =>
+        handler == null ? Results.StatusCode(503) : Results.Ok(await handler.HandleAsync(code, request.CommandId, token)))
+        .WithMetadata(new CommandMetadata(GameCommand.FinishGame))
+        .WithSummary("Finish a game")
+        .WithDescription("The host ends play without scoring an incomplete round.");
+    rooms.MapPost("/{code}/leave", async (string code, CommandRequest request,
+        [FromServices] LeaveRoomHandler? handler, CancellationToken token) =>
+        handler == null ? Results.StatusCode(503) : Results.Ok(await handler.HandleAsync(code, request.CommandId, token)))
         .WithMetadata(new CommandMetadata(GameCommand.LeaveRoom))
         .WithSummary("Leave a room")
         .WithDescription("Ends the participant's room membership and returns a departure acknowledgement.");

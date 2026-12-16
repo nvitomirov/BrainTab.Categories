@@ -21,6 +21,9 @@ public sealed class CategoriesDbContext(DbContextOptions<CategoriesDbContext> op
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.ApplyConfiguration(new RoomMapping());
+        modelBuilder.Entity<RoomConnection>().HasOne<RoomMember>().WithOne().HasForeignKey<RoomConnection>(c => c.MemberId);
+        modelBuilder.Entity<RoomConnection>().HasIndex(c => c.ConnectionId);
+        modelBuilder.Entity<RoomConnection>().HasIndex(c => c.ExpiresAt);
         modelBuilder.ApplyConfiguration(new RoomMemberMapping());
         modelBuilder.ApplyConfiguration(new RoundMapping());
         modelBuilder.Entity<StoredPlayerScore>().HasOne<Round>().WithMany().HasForeignKey(p => p.RoundId);

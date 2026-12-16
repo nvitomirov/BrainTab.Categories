@@ -199,10 +199,13 @@ public sealed partial class AnonymousSessionTests
         connection.On<JsonElement>("GameStarted", value => received.TrySetResult(value));
         await connection.StartAsync();
         await connection.InvokeAsync("Subscribe", code);
-        var otherRoom = await CreateRoomAsync(guest, new { commandId = Guid.NewGuid() });
+        var otherToken = (await CreateProfileAsync(anonymous, "Other")).Token;
+        using var otherHost = CreateClient(app, otherToken);
+        using var otherGuest = CreateClient(app, (await CreateProfileAsync(anonymous, "Fourth")).Token);
+        var otherRoom = await CreateRoomAsync(otherHost, new { commandId = Guid.NewGuid() });
         var otherCode = otherRoom.GetProperty("roomCode").GetString()!;
-        await JoinRoomAsync(host, otherCode, Guid.NewGuid());
-        await using var other = GameConnection(app, token);
+        await JoinRoomAsync(otherGuest, otherCode, Guid.NewGuid());
+        await using var other = GameConnection(app, otherToken);
         var otherReceived = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
         other.On<JsonElement>("GameStarted", value => otherReceived.TrySetResult(value));
         await other.StartAsync();
@@ -215,7 +218,7 @@ public sealed partial class AnonymousSessionTests
         notice.GetProperty("roomId").GetGuid().Should().Be(room.GetProperty("roomId").GetGuid());
         notice.GetProperty("roundId").GetGuid().Should().Be(snapshot.GetProperty("round").GetProperty("roundId").GetGuid());
         notice.GetProperty("roomVersion").GetInt32().Should().Be(snapshot.GetProperty("stateVersion").GetInt32());
-        using var second = await guest.PostAsJsonAsync($"/api/rooms/{otherCode}/start", new { commandId = Guid.NewGuid() });
+        using var second = await otherHost.PostAsJsonAsync($"/api/rooms/{otherCode}/start", new { commandId = Guid.NewGuid() });
         second.EnsureSuccessStatusCode();
         var otherNotice = await otherReceived.Task.WaitAsync(TimeSpan.FromSeconds(12));
         otherNotice.GetProperty("roomId").GetGuid().Should().Be(otherRoom.GetProperty("roomId").GetGuid());

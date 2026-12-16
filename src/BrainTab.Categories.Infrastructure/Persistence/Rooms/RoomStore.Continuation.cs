@@ -15,7 +15,7 @@ public sealed partial class RoomStore
         => commands.ExecuteAsync(participantId, commandId, new { continueRoom = code, roundId }, async () =>
         {
             var (room, version) = await LockRoomAsync(code, token);
-            var member = room.Members.SingleOrDefault(m => m.ParticipantId == participantId)
+            var member = room.Members.SingleOrDefault(m => m.ParticipantId == participantId && m.LeftAt is null)
                 ?? throw new ApplicationRequestException(ApplicationRequestFailure.Forbidden, "Room membership required.");
             var current = await database.Rounds.AsTracking().AsSplitQuery().Where(r => r.RoomId == room.Id)
                 .OrderByDescending(r => EF.Property<int>(r, RoundMapping.Number)).FirstOrDefaultAsync(token);
@@ -26,11 +26,12 @@ public sealed partial class RoomStore
                     "The requested round is not current.");
             }
             using var gameScope = commands.BeginGameScope(room.Id, current.Id);
-            if (!current.ScoredAt.HasValue)
+            if (!current.ScoredAt.HasValue || room.Status != BrainTab.Categories.Domain.Rooms.RoomStatus.InGame)
                 throw new ApplicationRequestException(ApplicationRequestFailure.Conflict, "Results are not available.");
 
-            var changed = current.ConfirmContinuation(member.Id);
-            var waiting = current.Submissions.Where(s => !s.ReadyForNext).Select(s => s.MemberId).Order().ToArray();
+            var changed = !member.ReadyForNext;
+            member.SetReady(true);
+            var waiting = Waiting(room);
             Guid? nextId = null;
             var now = clock.GetUtcNow();
             if (changed)
@@ -40,16 +41,13 @@ public sealed partial class RoomStore
                 version++;
                 await database.Rooms.Where(r => r.Id == room.Id).ExecuteUpdateAsync(set =>
                     set.SetProperty(r => EF.Property<int>(r, RoomMapping.Version), version), token);
-                if (waiting.Length == 0)
+                if (waiting.Length == 0 && room.CanContinue)
                 {
-                    var next = Round.Start(room, now);
-                    var number = database.Entry(current).Property<int>(RoundMapping.Number).CurrentValue;
-                    database.Rounds.Add(next).Property<int>(RoundMapping.Number).CurrentValue = checked(number + 1);
-                    nextId = next.Id;
-                    Publish(new RoundStarted(room.Id, next.Id, version));
+                    nextId = await StartNextAsync(room, current, version, now, token);
                 }
                 else
                 {
+                    await SaveMemberAsync(member, token);
                     Publish(new PlayerReady(room.Id, current.Id, member.Id, version));
                 }
             }

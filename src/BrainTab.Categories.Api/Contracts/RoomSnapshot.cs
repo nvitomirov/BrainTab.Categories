@@ -9,12 +9,12 @@ public sealed record RoomSettings(
     int PlayerCapacity, int RoundDurationSeconds, int ReviewDurationSeconds, ColumnRequest[] Columns);
 
 public sealed record MemberSnapshot(string PlayerId, string Nickname, string? Avatar, bool IsHost, bool IsActive,
-    bool SubmittedRound = false, bool ReadyForNext = false);
+    bool SubmittedRound = false, bool ReadyForNext = false, string Status = "connected", DateTimeOffset? ReconnectDeadline = null);
 
 public sealed record RoundSnapshot(
     string RoundId, int Number, string Letter, DateTimeOffset StartedAt, DateTimeOffset EndsAt,
     string? ActiveColumnId, DateTimeOffset? ReviewEndsAt, SavedAnswer[]? MyAnswers,
-    ReviewSnapshot? Review, RoundResults? Results, DateTimeOffset? SubmittedAt = null);
+    ReviewSnapshot? Review, RoundResults? Results, DateTimeOffset? SubmittedAt = null, bool WaitingForNext = false);
 
 public sealed record SavedAnswer(string ColumnId, string Answer, bool Saved);
 

@@ -13,6 +13,8 @@ const outcomes: Record<Operation, { success?: EventName; failure: EventName }> =
   saveAnswer: { failure: 'round.answer_save_failed' },
   submitAnswers: { success: 'round.submitted', failure: 'round.submit_failed' },
   vote: { success: 'review.voted', failure: 'review.vote_failed' },
+  leave: { failure: 'room.leave_failed' },
+  finish: { failure: 'room.finish_failed' },
   confirmNextRound: { success: 'round.confirmed', failure: 'round.confirm_failed' },
 };
 
