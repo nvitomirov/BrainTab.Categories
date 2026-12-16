@@ -10,8 +10,9 @@ public sealed class SubmitAnswersStore(CategoriesDbContext database, CommandExec
         CancellationToken cancellationToken)
         => commands.ExecuteAsync(command.ParticipantId, command.CommandId, new { submitAnswers = command }, async () =>
         {
-            var (memberId, version) = await RoundStore.LockForMemberAsync(database, command.RoomCode,
+            var (roomId, memberId, version) = await RoundStore.LockForMemberAsync(database, command.RoomCode,
                 command.RoundId, command.ParticipantId, cancellationToken);
+            using var gameScope = commands.BeginGameScope(roomId, command.RoundId);
             SubmittedAnswers? submission = null;
             await RoundStore.ApplyLockedUpdateAsync(database, command.RoundId, round =>
             {

@@ -1,15 +1,16 @@
 using System.Text.Json;
 using BrainTab.Categories.Domain.Rooms.Events;
+using BrainTab.Categories.Infrastructure.Diagnostics;
 using BrainTab.Categories.Infrastructure.Persistence.Outbox;
 using Microsoft.AspNetCore.SignalR;
 
 namespace BrainTab.Categories.Api.Realtime;
 
-internal sealed class PlayerJoinedOutboxHandler(IHubContext<GameHub> hub) : IOutboxMessageHandler
+internal sealed class PlayerJoinedOutboxHandler(IHubContext<GameHub> hub, ILogger<PlayerJoinedOutboxHandler> logger) : IOutboxMessageHandler
 {
     public string EventType => nameof(PlayerJoined);
 
-    public Task HandleAsync(Guid eventId, string payload, CancellationToken cancellationToken)
+    public async Task HandleAsync(Guid eventId, string payload, CancellationToken cancellationToken)
     {
         JoinedPayload? joined;
         try
@@ -26,7 +27,8 @@ internal sealed class PlayerJoinedOutboxHandler(IHubContext<GameHub> hub) : IOut
             throw new InvalidOutboxMessageException("PlayerJoined requires a room, a member and a positive version.");
         }
 
-        return hub.Clients.Group(joined.RoomId.ToString()).SendAsync(EventType,
+        using var scope = logger.BeginGameScope(joined.RoomId);
+        await hub.Clients.Group(joined.RoomId.ToString()).SendAsync(EventType,
             new { eventId, joined.RoomId, joined.MemberId, joined.RoomVersion }, cancellationToken);
     }
 
