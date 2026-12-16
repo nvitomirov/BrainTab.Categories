@@ -24,7 +24,7 @@ export class ApiError extends Error {
 }
 
 export async function request<T>(operation: Operation, path: string, schema: ZodType<T>,
-  options: RequestInit = {}): Promise<T> {
+  options: RequestInit = {}, onServerDate?: (date: string | null, elapsedMs: number) => void): Promise<T> {
   const start = performance.now();
   let status = 0;
   let failure: ErrorCode | undefined;
@@ -33,6 +33,7 @@ export async function request<T>(operation: Operation, path: string, schema: Zod
       credentials: 'include', cache: 'no-store', ...options,
     }).catch(() => { throw new ApiError(0); });
     status = response.status;
+    onServerDate?.(response.headers.get('Date'), performance.now() - start);
     const data = await response.json().catch(() => null);
     if (!response.ok) throw new ApiError(status, classify(status, data));
     const result = schema.safeParse(data);
