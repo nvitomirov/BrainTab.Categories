@@ -12,6 +12,21 @@ The purpose is to measure a complete game under load. HTTP requests exercise com
 
 Proposed tools are k6 for HTTP traffic and a player simulator for SignalR. Use isolated staging and synthetic rooms. Record instance specifications, active player count, and actual commands per second so two measurements can be compared.
 
+## Automated recovery checks
+
+Run `dotnet test tests/BrainTab.Categories.IntegrationTests --filter FullyQualifiedName~Recovery_` with Docker available. The tests restart the ASP.NET Core host against the same PostgreSQL container and advance a controlled clock. They check private answers, replay after a newer save, a single review transition and processing of its Outbox message. They also cover a missed review transition, a rejected stale tab, a concurrent departure and submission, and finishing at the deadline.
+
+In `src/BrainTab.Categories.Web`, set `BRAINTAB_LOBBY_TEST_URL` to a running API with a migrated disposable database and run `npm test`. Without the variable, the live integration tests are skipped. The live client reconnects during voting and checks the original deadline and private vote. Component tests cover interrupted saves, reused command IDs and session expiry.
+
+## Pending manual checks before pilot
+
+- On desktop and mobile, disconnect while saving, restore connectivity, and compare the pending indicator and acknowledged text with a fresh snapshot.
+- Duplicate a tab, take control, reload and reconnect the previous tab. Check which tab can edit and verify the server rejects stale writes.
+- Interrupt the network after a command commits and verify a retry produces one result. Repeat across an abrupt API process termination with a pending Outbox message.
+- Check session expiry during a confirmation dialog, keyboard focus after recovery, and screen reader announcements for lost connectivity.
+
+Record device, browser, build, observed behavior and pass or fail for each trial. A controlled host restart does not simulate a process crash.
+
 ## Proposed pilot targets
 
 - At least 99% of commands expected to succeed do succeed, and 99% of reconnections succeed. Deliberately late or invalid requests are measured against their expected rejection.

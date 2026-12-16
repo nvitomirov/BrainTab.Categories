@@ -136,12 +136,18 @@ it.skipIf(!origin)('reviews two categories, restores private votes and starts a 
       columnId: 'country', roundId,
     })), { timeout: 30000, interval: 250 });
     host.use();
+    expect(await hub.invoke<boolean>('Heartbeat')).toBe(true);
     const country = await read();
     const nextAnswer = country.round!.review!.answers[0];
     expect(nextAnswer.text).toBe('Austrija');
     expect(nextAnswer.myVote).toBeNull();
     await castVote(country, roundId, 'country', nextAnswer.answerId, false);
-    expect((await read()).round!.review!.answers[0].myVote).toBe(false);
+    await hub.stop();
+    await hub.start();
+    await hub.invoke('Subscribe', room.roomCode);
+    const restored = await read();
+    expect(restored.round!.review!.endsAt).toBe(country.round!.review!.endsAt);
+    expect(restored.round!.review!.answers[0].myVote).toBe(false);
     guest.use();
     await vi.waitFor(() => expect(ready).toHaveBeenCalled(), { timeout: 30000, interval: 250 });
     const final = await read();
