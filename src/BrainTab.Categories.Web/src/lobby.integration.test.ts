@@ -98,9 +98,17 @@ it.skipIf(!origin)('reviews two categories, restores private votes and starts a 
   hub.on('RoundStarted', next);
   hub.on('PlayerReady', waiting);
   hub.on('ResultsReady', ready);
+  let heartbeat: ReturnType<typeof setInterval> | undefined;
+  let heartbeatError: unknown;
   try {
     await hub.start();
-    await hub.invoke('Subscribe', room.roomCode);
+    const subscription = await hub.invoke<{ subscribed: boolean; heartbeatSeconds: number }>('Subscribe', room.roomCode);
+    expect(subscription.subscribed).toBe(true);
+    heartbeat = setInterval(() => {
+      void hub.invoke<boolean>('Heartbeat').then(valid => {
+        if (!valid) heartbeatError = new Error('Host lease expired');
+      }, error => { heartbeatError = error; });
+    }, subscription.heartbeatSeconds * 1000);
     guest.use();
     await createProfile({ nickname: 'Iva', avatar: 'frog' });
     const member = await joinRoom(room.roomCode);
@@ -159,7 +167,9 @@ it.skipIf(!origin)('reviews two categories, restores private votes and starts a 
     expect(second.round!.number).toBe(2);
     expect(second.round!.myAnswers).toEqual([]);
     expect(second.members.every(m => !m.readyForNext)).toBe(true);
+    expect(heartbeatError).toBeUndefined();
   } finally {
+    clearInterval(heartbeat);
     await hub.stop();
   }
 }, 90000);
