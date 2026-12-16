@@ -1,15 +1,17 @@
 using System.Text.Json;
 using BrainTab.Categories.Domain.Rounds.Events;
+using BrainTab.Categories.Infrastructure.Diagnostics;
 using BrainTab.Categories.Infrastructure.Persistence.Outbox;
 using Microsoft.AspNetCore.SignalR;
 
 namespace BrainTab.Categories.Api.Realtime;
 
-internal sealed class AnswersSubmittedOutboxHandler(IHubContext<GameHub> hub) : IOutboxMessageHandler
+internal sealed class AnswersSubmittedOutboxHandler(IHubContext<GameHub> hub,
+    ILogger<AnswersSubmittedOutboxHandler> logger) : IOutboxMessageHandler
 {
     public string EventType => nameof(AnswersSubmitted);
 
-    public Task HandleAsync(Guid eventId, string payload, CancellationToken cancellationToken)
+    public async Task HandleAsync(Guid eventId, string payload, CancellationToken cancellationToken)
     {
         var message = RoundPayload.Read<AnswersSubmitted>(payload);
         if (message.RoomId == Guid.Empty || message.RoundId == Guid.Empty ||
@@ -18,16 +20,18 @@ internal sealed class AnswersSubmittedOutboxHandler(IHubContext<GameHub> hub) : 
             throw new InvalidOutboxMessageException("Invalid AnswersSubmitted identifiers or version.");
         }
 
-        return hub.Clients.Group(message.RoomId.ToString()).SendAsync(EventType,
+        using var scope = logger.BeginGameScope(message.RoomId, message.RoundId);
+        await hub.Clients.Group(message.RoomId.ToString()).SendAsync(EventType,
             new { eventId, message.RoomId, message.RoundId, message.MemberId, message.RoomVersion }, cancellationToken);
     }
 }
 
-internal sealed class RoundReviewStartedOutboxHandler(IHubContext<GameHub> hub) : IOutboxMessageHandler
+internal sealed class RoundReviewStartedOutboxHandler(IHubContext<GameHub> hub,
+    ILogger<RoundReviewStartedOutboxHandler> logger) : IOutboxMessageHandler
 {
     public string EventType => nameof(RoundReviewStarted);
 
-    public Task HandleAsync(Guid eventId, string payload, CancellationToken cancellationToken)
+    public async Task HandleAsync(Guid eventId, string payload, CancellationToken cancellationToken)
     {
         var message = RoundPayload.Read<RoundReviewStarted>(payload);
         // Previously queued review events have no version. Clients refresh unconditionally for them.
@@ -37,7 +41,8 @@ internal sealed class RoundReviewStartedOutboxHandler(IHubContext<GameHub> hub) 
             throw new InvalidOutboxMessageException("Invalid RoundReviewStarted payload.");
         }
 
-        return hub.Clients.Group(message.RoomId.ToString()).SendAsync(EventType, new
+        using var scope = logger.BeginGameScope(message.RoomId, message.RoundId);
+        await hub.Clients.Group(message.RoomId.ToString()).SendAsync(EventType, new
         {
             eventId, message.RoomId, message.RoundId, columnId = message.CategoryKey,
             message.ReviewEndsAt, message.RoomVersion
@@ -45,41 +50,46 @@ internal sealed class RoundReviewStartedOutboxHandler(IHubContext<GameHub> hub) 
     }
 }
 
-internal sealed class RoundReviewCompletedOutboxHandler(IHubContext<GameHub> hub) : IOutboxMessageHandler
+internal sealed class RoundReviewCompletedOutboxHandler(IHubContext<GameHub> hub,
+    ILogger<RoundReviewCompletedOutboxHandler> logger) : IOutboxMessageHandler
 {
     public string EventType => nameof(RoundReviewCompleted);
 
-    public Task HandleAsync(Guid eventId, string payload, CancellationToken cancellationToken)
+    public async Task HandleAsync(Guid eventId, string payload, CancellationToken cancellationToken)
     {
         var message = RoundPayload.Read<RoundReviewCompleted>(payload);
         if (message.RoomId == Guid.Empty || message.RoundId == Guid.Empty || message.RoomVersion < 1)
             throw new InvalidOutboxMessageException("Invalid RoundReviewCompleted identifiers or version.");
 
-        return hub.Clients.Group(message.RoomId.ToString()).SendAsync(EventType,
+        using var scope = logger.BeginGameScope(message.RoomId, message.RoundId);
+        await hub.Clients.Group(message.RoomId.ToString()).SendAsync(EventType,
             new { eventId, message.RoomId, message.RoundId, message.RoomVersion }, cancellationToken);
     }
 }
 
-internal sealed class ResultsReadyOutboxHandler(IHubContext<GameHub> hub) : IOutboxMessageHandler
+internal sealed class ResultsReadyOutboxHandler(IHubContext<GameHub> hub,
+    ILogger<ResultsReadyOutboxHandler> logger) : IOutboxMessageHandler
 {
     public string EventType => nameof(ResultsReady);
 
-    public Task HandleAsync(Guid eventId, string payload, CancellationToken cancellationToken)
+    public async Task HandleAsync(Guid eventId, string payload, CancellationToken cancellationToken)
     {
         var message = RoundPayload.Read<ResultsReady>(payload);
         if (message.RoomId == Guid.Empty || message.RoundId == Guid.Empty || message.RoomVersion < 1)
             throw new InvalidOutboxMessageException("Invalid ResultsReady identifiers or version.");
 
-        return hub.Clients.Group(message.RoomId.ToString()).SendAsync(EventType,
+        using var scope = logger.BeginGameScope(message.RoomId, message.RoundId);
+        await hub.Clients.Group(message.RoomId.ToString()).SendAsync(EventType,
             new { eventId, message.RoomId, message.RoundId, message.RoomVersion }, cancellationToken);
     }
 }
 
-internal sealed class PlayerReadyOutboxHandler(IHubContext<GameHub> hub) : IOutboxMessageHandler
+internal sealed class PlayerReadyOutboxHandler(IHubContext<GameHub> hub,
+    ILogger<PlayerReadyOutboxHandler> logger) : IOutboxMessageHandler
 {
     public string EventType => nameof(PlayerReady);
 
-    public Task HandleAsync(Guid eventId, string payload, CancellationToken cancellationToken)
+    public async Task HandleAsync(Guid eventId, string payload, CancellationToken cancellationToken)
     {
         var message = RoundPayload.Read<PlayerReady>(payload);
         if (message.RoomId == Guid.Empty || message.RoundId == Guid.Empty ||
@@ -88,22 +98,25 @@ internal sealed class PlayerReadyOutboxHandler(IHubContext<GameHub> hub) : IOutb
             throw new InvalidOutboxMessageException("Invalid PlayerReady identifiers or version.");
         }
 
-        return hub.Clients.Group(message.RoomId.ToString()).SendAsync(EventType,
+        using var scope = logger.BeginGameScope(message.RoomId, message.RoundId);
+        await hub.Clients.Group(message.RoomId.ToString()).SendAsync(EventType,
             new { eventId, message.RoomId, message.RoundId, message.MemberId, message.RoomVersion }, cancellationToken);
     }
 }
 
-internal sealed class RoundStartedOutboxHandler(IHubContext<GameHub> hub) : IOutboxMessageHandler
+internal sealed class RoundStartedOutboxHandler(IHubContext<GameHub> hub,
+    ILogger<RoundStartedOutboxHandler> logger) : IOutboxMessageHandler
 {
     public string EventType => nameof(RoundStarted);
 
-    public Task HandleAsync(Guid eventId, string payload, CancellationToken cancellationToken)
+    public async Task HandleAsync(Guid eventId, string payload, CancellationToken cancellationToken)
     {
         var message = RoundPayload.Read<RoundStarted>(payload);
         if (message.RoomId == Guid.Empty || message.RoundId == Guid.Empty || message.RoomVersion < 1)
             throw new InvalidOutboxMessageException("Invalid RoundStarted identifiers or version.");
 
-        return hub.Clients.Group(message.RoomId.ToString()).SendAsync(EventType,
+        using var scope = logger.BeginGameScope(message.RoomId, message.RoundId);
+        await hub.Clients.Group(message.RoomId.ToString()).SendAsync(EventType,
             new { eventId, message.RoomId, message.RoundId, message.RoomVersion }, cancellationToken);
     }
 }

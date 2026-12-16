@@ -1,16 +1,22 @@
+using System.Diagnostics;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace BrainTab.Categories.Infrastructure.Persistence.Outbox;
 
 public sealed class OutboxDispatcher(
     CategoriesDbContext database,
     IEnumerable<IOutboxMessageHandler> handlers,
-    TimeProvider clock)
+    TimeProvider clock,
+    ILogger<OutboxDispatcher>? logger = null)
 {
     private readonly Dictionary<string, IOutboxMessageHandler> _handlers =
         handlers.ToDictionary(handler => handler.EventType, StringComparer.Ordinal);
 
-    public async Task<bool> DispatchNextAsync(CancellationToken cancellationToken = default)
+    public Task<bool> DispatchNextAsync(CancellationToken cancellationToken = default)
+        => DispatchNextAsync(cancellationToken, null);
+
+    internal async Task<bool> DispatchNextAsync(CancellationToken cancellationToken, Action<Exception>? reportFailure)
     {
         if (_handlers.Count == 0)
         {
@@ -41,6 +47,15 @@ public sealed class OutboxDispatcher(
             return false;
         }
 
+        message.AttemptCount++;
+        using var activity = new Activity("Outbox.Dispatch").SetIdFormat(ActivityIdFormat.W3C).Start();
+        using var scope = logger?.BeginScope(new Dictionary<string, object>
+        {
+            ["workerName"] = nameof(OutboxWorker),
+            ["outboxMessageId"] = message.Id,
+            ["outboxEventType"] = message.EventType,
+            ["attemptNumber"] = message.AttemptCount
+        });
         try
         {
             await DispatchAsync(message, cancellationToken);
@@ -48,6 +63,12 @@ public sealed class OutboxDispatcher(
             await transaction.CommitAsync(cancellationToken);
 
             return true;
+        }
+        catch (Exception error) when (reportFailure is not null && !cancellationToken.IsCancellationRequested)
+        {
+            // Report before leaving the attempt scope. Direct callers still receive the exception.
+            reportFailure(error);
+            return false;
         }
         finally
         {
@@ -57,7 +78,6 @@ public sealed class OutboxDispatcher(
 
     private async Task DispatchAsync(OutboxMessage message, CancellationToken cancellationToken)
     {
-        message.AttemptCount++;
         try
         {
             await _handlers[message.EventType].HandleAsync(message.Id, message.Payload, cancellationToken);

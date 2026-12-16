@@ -12,13 +12,14 @@ internal sealed class OutboxWorker(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        using var worker = logger.BeginScope(new Dictionary<string, object> { ["workerName"] = nameof(OutboxWorker) });
         while (!stoppingToken.IsCancellationRequested)
         {
             try
             {
                 await using var scope = scopeFactory.CreateAsyncScope();
                 var dispatcher = scope.ServiceProvider.GetRequiredService<OutboxDispatcher>();
-                if (await dispatcher.DispatchNextAsync(stoppingToken))
+                if (await dispatcher.DispatchNextAsync(stoppingToken, ReportFailure))
                 {
                     continue;
                 }
@@ -29,10 +30,13 @@ internal sealed class OutboxWorker(
             }
             catch (Exception exception)
             {
-                logger.LogError(exception, "Outbox dispatch failed. The pending message will be retried.");
+                ReportFailure(exception);
             }
 
             await Task.Delay(PollInterval, stoppingToken);
         }
     }
+
+    private void ReportFailure(Exception error)
+        => logger.LogError(error, "Outbox dispatch failed. The pending message will be retried.");
 }
