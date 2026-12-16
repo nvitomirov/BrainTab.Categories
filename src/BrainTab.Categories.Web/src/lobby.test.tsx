@@ -17,6 +17,10 @@ const room = {
 };
 
 function visit(path: string, ...responses: Response[]) {
+  vi.mocked(watchRoom).mockImplementation((_code, _id, _refresh, status) => {
+    status('online');
+    return () => {};
+  });
   window.history.replaceState(null, '', path);
   const request = vi.fn().mockResolvedValueOnce(Response.json(profile))
     .mockResolvedValueOnce(Response.json({ participant: profile, expiresAt: new Date(Date.now() + 86400000), mock: false }));
@@ -302,10 +306,17 @@ it('restores a private decision on reconnect after a rejected vote', async () =>
   const [, , refresh, status] = vi.mocked(watchRoom).mock.calls.at(-1)!;
   act(() => status('offline'));
   await screen.findByText('Obnavljamo vezu…');
+  act(() => status('synchronizing'));
+  await screen.findByText('Osvežavamo stanje igre…');
+  const accept = screen.getByRole<HTMLButtonElement>('button', { name: 'Prihvati' });
+  expect(accept.disabled).toBe(true);
+  fireEvent.click(accept);
+  expect(request).toHaveBeenCalledTimes(5);
   const restored = JSON.parse(JSON.stringify(confirmed));
   restored.round.review.answers[1].myVote = true;
   request.mockResolvedValueOnce(Response.json(restored));
-  await act(async () => { status('online'); await refresh(); });
+  await act(async () => { await refresh(); status('online'); });
+  expect(accept.disabled).toBe(false);
   await waitFor(() => expect(screen.getByRole('button', { name: 'Prihvati' }).getAttribute('aria-pressed')).toBe('true'));
   expect(screen.queryByRole('alert')).toBeNull();
 });

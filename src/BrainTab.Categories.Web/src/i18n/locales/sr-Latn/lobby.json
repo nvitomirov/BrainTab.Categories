@@ -66,6 +66,7 @@
   "start": "Pokreni rundu",
   "waiting": "Čekamo domaćina da pokrene rundu...",
   "connecting": "Povezivanje sa sobom…",
+  "synchronizing": "Osvežavamo stanje igre…",
   "loading": "Učitavanje sobe…",
   "started": "Igra je već počela.",
   "offline": "Veza je prekinuta. Pokušavamo ponovo…"

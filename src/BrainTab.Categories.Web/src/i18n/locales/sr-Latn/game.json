@@ -9,6 +9,7 @@
   "error": "Greška",
   "saving": "Čuvanje...",
   "saved": "Sačuvano",
+  "unsaved": "Nesačuvane izmene",
   "entered": "Uneto",
   "pending": "Čeka unos",
   "placeholder": "Pojam na slovo {{letter}}...",

@@ -5,6 +5,7 @@ import { t } from '../i18n';
 import { ResultsHeader } from './ResultsScreen';
 
 type Props = {
+  recovering: boolean;
   room: Room;
   round: ActiveRound;
   results: NonNullable<ActiveRound['results']>;
@@ -13,13 +14,14 @@ type Props = {
   refresh: () => void;
 };
 
-export function LiveResults({ room, round, results, home, expire, refresh }: Props) {
+export function LiveResults({ room, round, results, home, expire, refresh, recovering }: Props) {
   const [commandId] = useState(() => crypto.randomUUID());
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
   const members = room.members.filter(m => m.isActive);
   const ready = members.some(m => m.playerId === room.currentPlayerId && m.readyForNext);
   async function confirm() {
+    if (recovering) return;
     setPending(true);
     setFailed(false);
     try {
@@ -74,7 +76,7 @@ export function LiveResults({ room, round, results, home, expire, refresh }: Pro
       {ready ? <p>{t('results:waitingOthers')}</p> : <>
         {failed && <p role="alert">{t('results:retry')}</p>}
         <button className="rounded-lg bg-primary text-on-primary px-5 py-3 disabled:opacity-60"
-          disabled={pending} onClick={() => void confirm()}>{t('results:next')}</button>
+          disabled={pending || recovering} onClick={() => void confirm()}>{t('results:next')}</button>
       </>}
     </section>
     <button onClick={home} className="underline self-start">{t('common:home')}</button>
