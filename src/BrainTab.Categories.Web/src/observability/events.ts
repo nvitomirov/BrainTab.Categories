@@ -14,7 +14,7 @@ export const events = [
   'room.leave_failed', 'room.finish_failed', 'room.created', 'room.joined', 'room.loaded', 'room.create_failed', 'room.join_failed', 'room.load_failed',
   'round.started', 'round.start_failed', 'round.answer_save_failed', 'round.submitted',
   'round.submit_failed', 'round.submit_retry', 'review.voted', 'review.vote_failed', 'review.expired',
-  'round.confirmed', 'round.confirm_failed',
+  'round.confirmed', 'round.confirm_failed', 'round.confirm_retry',
   'signalr.connected', 'signalr.connection_failed', 'signalr.disconnected', 'signalr.reconnecting',
   'signalr.reconnected', 'signalr.subscription_failed', 'signalr.resync_completed', 'signalr.resync_failed',
   'performance.load', 'performance.lcp', 'performance.inp', 'performance.cls',

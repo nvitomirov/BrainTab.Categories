@@ -20,18 +20,6 @@ function previewRoom(): RoomStateView {
     serverNow: Date.now(), hostId: player.id,
     players: [player, { ...player, id: 'preview-guest', nickname: 'Iva', avatar: 'koala', isHost: false }],
     myAnswers: { Grad: 'Beograd' },
-    results: {
-      roundNumber: 1, letter: 'B', categories: ['Grad'],
-      examplesByCategory: { Grad: 'Berlin' },
-      breakdownByPlayer: { [player.id]: { Grad: {
-        playerId: player.id, nickname: player.nickname, answer: 'Beograd', normalizedAnswer: 'beograd',
-        validLetter: true, rejected: false, rejectVotes: 0, eligibleVoters: 1,
-        points: 10, reason: 'unique', sharedWith: [],
-      } } },
-      leaderboard: [{ playerId: player.id, nickname: player.nickname, avatar: player.avatar,
-        totalScore: 10, roundScore: 10, rank: 1 }],
-      topWinners: [{ playerId: player.id, nickname: player.nickname, totalScore: 10 }],
-    },
   };
 }
 
@@ -52,8 +40,15 @@ export function DesignPreview({ screen }: { screen: string }) {
         own={player.id === playerId} text={player.id === playerId ? 'Beograd' : 'Beč'}
         vote={player.id === playerId ? null : true} disabled={false} onVote={noop} />)}
     </VotingScreen>;
-    case 'results': return <ResultsScreen room={{ ...room, phase: 'results' }} playerId={playerId}
-      onToggleReady={noop} onLeave={noop} />;
+    case 'results': return <ResultsScreen code={room.code} roundNumber={room.roundNumber}
+      letter={room.letter} playerId={playerId} columns={[{ id: 'city', name: 'Grad' }]}
+      members={room.players.map(p => ({ playerId: p.id, nickname: p.nickname, avatar: p.avatar,
+        isActive: p.connected, readyForNext: p.readyForNext }))}
+      players={room.players.map((p, index) => ({ playerId: p.id, nickname: p.nickname,
+        total: index ? 0 : 10, rank: index + 1, cells: [{ columnId: 'city', answer: index ? '' : 'Beograd',
+          points: index ? 0 : 10, reason: index ? 'empty' : 'unique', rejectionVotes: 0, eligibleVoters: 1,
+          example: index ? 'Berlin' : null }] }))}
+      onConfirm={noop} home={noop} />;
     default: return <HomeScreen profile={{ nickname: 'Ana', avatar: 'fox' }} onProfileChange={noop}
       invitedRoomCode={null} onGoCreate={noop} onGoJoin={noop} onJoinInvited={noop} />;
   }
