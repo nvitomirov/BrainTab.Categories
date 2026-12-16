@@ -85,11 +85,26 @@ Vite imports the supplied BrainTab hedgehog logo from `src/assets` and adds
 a content hash to its production URL so replacing the artwork invalidates cached
 copies. The five ImageGen animal avatars live in `public/assets`.
 The avatar keys remain stable for saved profiles. The components retain the
-initials and wordmark fallbacks for image loading errors. The background texture,
-fonts, and Material Symbols still use external resources.
+initials and wordmark fallbacks for image loading errors.
 
 The imported game view types are presentation models. API contracts live under
 `src/api`. The generated Node game server and WebSocket client are excluded.
+
+## Local typography and artwork
+
+[fonts.css](src/fonts.css) loads variable WOFF2 files from [src/assets/fonts](src/assets/fonts).
+The [Google Fonts text subsets](https://fonts.googleapis.com/css2?family=Commissioner:wght@400..700&family=Crimson+Pro:wght@600..700&family=Spline+Sans+Mono:wght@600..700&display=swap)
+cover Latin and Latin Extended, including Č, Ć, Š, Ž and Đ. Vite hashes the
+font files and copies [the licenses](public/licenses) into the production build.
+
+The [Material Symbols Outlined subset](https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&icon_names=add,add_circle,arrow_back,arrow_forward,check,check_circle,close,cloud_done,content_copy,emoji_events,error,group,hourglass_top,how_to_vote,link,login,mail,person_add,play_arrow,remove,star,tag,wifi_off&display=block)
+contains the 23 icon names used by the screens. When adding an icon, update the
+sorted `icon_names` list in this link and replace the WOFF2 file with the one
+referenced by the new stylesheet. Keep the weight and fill axes.
+
+[The atlas pattern](src/assets/textures/atlas-frame.svg) is a local replacement
+for the inaccessible background image in the design export. The app does not
+contact Google to load fonts, icons or the pattern.
 
 ## Client diagnostics
 
