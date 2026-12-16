@@ -109,16 +109,21 @@ internal static class RoomEndpoints
         var settings = new RoomSettings(room.PlayerCapacity, room.RoundDurationSeconds, room.ReviewDurationSeconds,
             room.Columns.Select(column => new ColumnRequest(column.Key, column.Label)).ToArray());
         var members = room.Members.Select(member => new MemberSnapshot(member.MemberId.ToString(),
-            member.Nickname, member.Avatar, member.MemberId == room.HostMemberId, true,
+            member.Nickname, member.Avatar, member.MemberId == room.HostMemberId, member.Status != RoomMemberStatus.Left,
             room.Round?.SubmittedMembers?.Contains(member.MemberId) == true,
-            room.Round?.ReadyMembers?.Contains(member.MemberId) == true)).ToArray();
-        var phase = room.Status == RoomStatus.Lobby ? GamePhase.Lobby : GamePhase.Answering;
+            member.ReadyForNext, member.Status.ToString().ToLowerInvariant(), member.ReconnectDeadline)).ToArray();
+        var phase = room.Status switch
+        {
+            RoomStatus.Lobby => GamePhase.Lobby,
+            RoomStatus.InGame => GamePhase.Answering,
+            _ => GamePhase.Finished
+        };
         RoundSnapshot? snapshot = null;
         if (room.Round is { } round)
         {
             var roundId = round.Id.ToString();
             phase = round.ReviewCompleted ? GamePhase.Results
-                : round.Review is null ? GamePhase.Answering : GamePhase.Reviewing;
+                : round.Review is null && !round.WaitingForNext ? GamePhase.Answering : GamePhase.Reviewing;
             var review = round.Review is { } active
                 ? new ReviewSnapshot(room.Code, roundId, room.Version, phase,
                     new ColumnRequest(active.Column.Id, active.Column.Name), active.EndsAt,
@@ -129,7 +134,7 @@ internal static class RoomEndpoints
             snapshot = new RoundSnapshot(roundId, round.Number, round.Letter, round.StartedAt, round.EndsAt,
                 review?.Column.Id, review?.EndsAt,
                 round.MyAnswers?.Select(answer => new SavedAnswer(answer.CategoryKey, answer.Text, true)).ToArray(),
-                review, MapResults(room, round), round.SubmittedAt);
+                review, MapResults(room, round), round.SubmittedAt, round.WaitingForNext);
         }
 
         return new RoomSnapshot(room.Id.ToString(), room.Code, $"/join/{room.Code}", room.Version,

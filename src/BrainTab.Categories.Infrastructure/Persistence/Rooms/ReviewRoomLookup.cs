@@ -14,7 +14,7 @@ public sealed class ReviewRoomLookup(CategoriesDbContext database, OperationCont
                 join room in database.Rooms on round.RoomId equals room.Id
                 where round.Id == roundId && room.Code.ToUpper() == normalizedCode
                 from member in room.Members
-                where member.ParticipantId == participantId
+                where member.ParticipantId == participantId && member.LeftAt == null && room.Status == BrainTab.Categories.Domain.Rooms.RoomStatus.InGame
                 select new { RoomId = room.Id, MemberId = member.Id }).SingleOrDefaultAsync(cancellationToken);
         if (match is not null)
             operation?.Identify(match.RoomId, roundId);

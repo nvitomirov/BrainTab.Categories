@@ -31,6 +31,9 @@ public sealed partial class AnonymousSessionTests
             });
             Assert.That(conflict.StatusCode, Is.EqualTo(HttpStatusCode.Conflict));
             using var guest = CreateClient(app, (await CreateProfileAsync(profile, "Guest")).Token);
+            using var leave = await host.PostAsJsonAsync($"/api/rooms/{room.GetProperty("roomCode").GetString()}/leave",
+                new { commandId = Guid.NewGuid() });
+            leave.EnsureSuccessStatusCode();
             var game = await StartForAnswersAsync(host, guest);
             roundId = game.RoundId;
             var edit = new { commandId = Guid.NewGuid(), answer = "Paris" };

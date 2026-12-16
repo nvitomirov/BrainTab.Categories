@@ -15,7 +15,7 @@ public sealed class StartGameHandler(Func<string>? drawLetter = null)
         return store.StartAsync(participantId, RoomRequest.NormalizeCode(code), RoomRequest.ValidateCommandId(commandId),
             room =>
             {
-                var member = room.Members.SingleOrDefault(m => m.ParticipantId == participantId);
+                var member = room.Members.SingleOrDefault(m => m.ParticipantId == participantId && m.LeftAt is null);
                 if (member is null || member.Id != room.HostMemberId)
                 {
                     throw new ApplicationRequestException(ApplicationRequestFailure.Forbidden, "Only the host can start the game.");

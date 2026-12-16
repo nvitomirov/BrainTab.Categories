@@ -1,3 +1,4 @@
+import { LifecycleControls } from './LifecycleControls';
 import { LiveResults } from '../../screens/LiveResults';
 import { t } from '../../i18n';
 import { useEffect, useRef, useState } from 'react';
@@ -100,16 +101,35 @@ function Lobby({ expire }: SessionProps) {
     retry: false,
   });
   useExpiry(query.error, expire);
-  const room = query.data;
+  const [action, choose] = useState<'leave' | 'finish' | null>(null);
+  const room = query.error instanceof ApiError && [403, 404].includes(query.error.status) ? undefined : query.data;
   const status = useLiveRoom(room);
   const home = () => navigate('/');
   if (query.isPending) return <p role="status">{t('lobby:loading')}</p>;
+  if (status === 'replaced') return <main className="lined-paper mx-auto max-w-md p-6">
+    <p>{t('lobby:otherTab')}</p>
+    <button className="underline" onClick={() => window.location.reload()}>{t('lobby:resumeHere')}</button>
+  </main>;
+  if (!room) return <main role="alert">{roomError(query.error)} <button onClick={home}>{t('common:home')}</button></main>;
+  const leave = () => choose('leave');
+  return <>
+    <LifecycleControls room={room} action={action} choose={choose} home={() => {
+      client.removeQueries({ queryKey: ['room', code] });
+      home();
+    }} refresh={() => void query.refetch()} />
+    <div inert={!!action}>{renderRoom(room)}</div>
+  </>;
+
+  function renderRoom(room: Room) {
+  if (room.phase === 'finished') return <h1 className="text-center font-headline">{t('lobby:finished')}</h1>;
+  if (room.phase === 'reviewing' && room.round?.waitingForNext)
+    return <p className="text-center">{t('lobby:waitNext')}</p>;
   if (room?.phase === 'results' && room.round?.results)
     return <LiveResults key={room.round.roundId} offline={status === 'offline' || query.isError}
       refresh={() => void query.refetch()} expire={expire} room={room} round={room.round} results={room.round.results} home={home} />;
   if (room?.phase === 'results') return <main className="lined-paper max-w-md mx-auto rounded-lg p-6">
     <h1 className="font-headline text-headline-lg">{t('review:complete')}</h1>
-    <button className="underline mt-4" onClick={home}>{t('review:home')}</button>
+    <button className="underline mt-4" onClick={leave}>{t('review:home')}</button>
   </main>;
   if (room?.round && (room.phase === 'answering' || room.phase === 'reviewing')) {
     return <ActiveGame key={room.round.roundId} room={room} round={room.round}
@@ -127,15 +147,16 @@ function Lobby({ expire }: SessionProps) {
       {t('lobby:offline')}
     </p>}
     {start.error && <p role="alert">{roomError(start.error)}</p>}
-    <WaitingRoomScreen onStartRound={room.members.length >= 2 && !start.isPending ? () => start.mutate() : undefined}
-      playerId={room.currentPlayerId} onLeave={home} room={{
+    <WaitingRoomScreen onStartRound={room.members.filter(m => m.isActive).length >= 2 && !start.isPending ? () => start.mutate() : undefined}
+      playerId={room.currentPlayerId} onLeave={leave} room={{
       code: room.roomCode, invitationPath: room.invitationPath, hostId: room.hostPlayerId,
       maxSeats: room.configuration.playerCapacity, roundDurationSec: room.configuration.roundDurationSeconds,
       categories: room.configuration.columns.map(column => column.name),
-      players: room.members.map(member => ({
-        id: member.playerId, nickname: member.nickname, connected: member.isActive,
+      players: room.members.filter(m => m.isActive).map(member => ({
+        id: member.playerId, nickname: member.nickname, connected: member.status === 'connected',
         avatar: AVATAR_OPTIONS.find(a => a.id === member.avatar)?.id ?? 'koala',
       })),
     }} />
   </>;
+  }
 }

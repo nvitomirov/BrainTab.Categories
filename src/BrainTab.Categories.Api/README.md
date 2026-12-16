@@ -1,6 +1,6 @@
 # Categories web API
 
-This ASP.NET Core API serves a multiplayer geography quiz. Profiles, anonymous sessions, lobby creation, membership, game start, draft saves, submissions, room reads, review reads, votes, results and continuation use PostgreSQL. Departure and resync still serve sample responses.
+This ASP.NET Core API serves a multiplayer geography quiz. Profiles, anonymous sessions, lobby creation, membership, game start, draft saves, submissions, room reads, review reads, votes, results, continuation, departure and host termination use PostgreSQL. Resync still serves sample responses.
 
 Run it with `dotnet run --project src/BrainTab.Categories.Api`. The API disables caching. The example room code is `GEOG42`, the sample round ID is `round-001`, and the sample players are Ana, Marko, and Iva.
 
@@ -24,9 +24,9 @@ Use the session cookie from `POST /api/profile` for all room commands and reads.
 
 Share the returned `snapshot.invitationPath` or six-character `snapshot.roomCode`. A second session joins through `POST /api/rooms/{code}/join`. Codes are case-insensitive. Joining again keeps the same membership and version, including when the room is full or play has started. A new membership increments the version and records a pending `PlayerJoined` outbox event in the same transaction.
 
-Members can refresh with `GET /api/rooms/{code}`. The player IDs in a room identify memberships. The server derives `currentPlayerId` from the session. A lobby has `round: null`. During `answering`, `round.myAnswers` contains only your saved answers. During `reviewing`, `round.review` exposes filled answers for the active column only. The `isActive` flag represents membership. Live presence is pending.
+Members can refresh with `GET /api/rooms/{code}`. The player IDs in a room identify memberships. The server derives `currentPlayerId` from the session. A lobby has `round: null`. During `answering`, `round.myAnswers` contains only your saved answers. During `reviewing`, `round.review` exposes filled answers for the active column only. The `isActive` flag represents membership. Use `status` and `reconnectDeadline` for presence.
 
-Create, join, start, save, submit, vote, continue and leave require a non-empty UUID in `commandId`. Generate a new UUID for each user action, for example with `crypto.randomUUID()`. Missing, malformed and all-zero values return HTTP 400. Create, join, start, save, submit and continue store a receipt per participant. Retry with the original ID and payload to recover a lost response. Reusing a stored ID with different input returns HTTP 409. Refresh the room to get the latest snapshot.
+Create, join, start, save, submit, vote, continue, finish and leave require a non-empty UUID in `commandId`. Generate a new UUID for each user action, for example with `crypto.randomUUID()`. Missing, malformed and all-zero values return HTTP 400. Create, join, start, save, submit, finish, leave and continue store a receipt per participant. Retry with the original ID and payload to recover a lost response. Reusing a stored ID with different input returns HTTP 409. Refresh the room to get the latest snapshot.
 
 Apply `UseUuidCommandIds` before deploying the API and update clients together. PostgreSQL stores command IDs as `uuid`. Existing canonical UUIDs keep their keys. Legacy text keys and duplicate spellings receive generated UUIDs, with original strings retained for rollback. Clients with pending non-UUID commands must refresh state before deciding whether to send a new command.
 
@@ -119,9 +119,20 @@ The sample round uses one timeline per API process. Its entry period starts on t
 | POST | `/api/rooms/{code}/rounds/{roundId}/reviews/{answerId}/votes` | Acknowledges the vote. With PostgreSQL and a stored round, persists the decision for the resolved voter. |
 | GET | `/api/rooms/{code}/rounds/{roundId}/results` | Returns stored scores, vote counts, reasons, totals and ranks for the requested round. |
 | POST | `/api/rooms/{code}/rounds/{roundId}/continue` | Confirms readiness and starts the next round on the final confirmation. |
-| POST | `/api/rooms/{code}/leave` | Acknowledges departure; the sample membership remains unchanged. |
+| POST | `/api/rooms/{code}/leave` | Ends membership immediately. |
+| POST | `/api/rooms/{code}/finish` | Ends the game for all members. Only the host can finish it. |
 | SignalR | `/hubs/game` | Authenticated room members can subscribe to and unsubscribe from `PlayerJoined`, `GameStarted`, `AnswersSubmitted`, `RoundReviewStarted`, `RoundReviewCompleted`, `ResultsReady`, `PlayerReady` and `RoundStarted` notifications. |
 
 Request bodies are JSON. `POST /api/profile` accepts `{ "nickname": "Ana", "avatar": "fox" }`. The optional `avatar` string is an image key for the frontend. Room creation accepts `{ "commandId": "80fe90ca-7aa5-4732-90a2-01e38fa53775", "configuration": { "playerCapacity": 4, "roundDurationSeconds": 90, "columns": [{ "id": "city", "name": "Grad" }] } }`. Configuration is optional. Create, join and start wrap the room snapshot in `snapshot`.
 
 The sample entry snapshot includes only the selected player's answer text. The review snapshot exposes answers for the active category. The results fixture demonstrates a rejected answer worth 0, an accepted duplicate worth 5, and a unique answer worth 10.
+
+## Room lifecycle
+
+Apply the `RoomLifecycle` migration before deployment. A participant can hold one active lobby or game membership. Joining during entry uses the existing deadline. During review, a new member waits for results and can confirm the next round. After a voluntary departure the same participant may rejoin a lobby with a new membership. Historical answers, votes and scores remain attached to the original membership.
+
+The earliest remaining member inherits the host role. A solo player completes the round and waits at results for a second player. A final departure closes the room immediately. Host termination stops play without scoring an unfinished round. Both commands require a command UUID.
+
+The web client calls `TakeOver(code, tabId)` on opening a room and `Resume(code, tabId)` after a transport interruption. Mutating requests carry the tab UUID in `X-Game-Tab`. A displaced tab receives `TabReplaced`. The current connection calls `Heartbeat` every 15 seconds. An explicit disconnect reserves the seat for 60 seconds. The worker checks every 5 seconds and detects silent connection loss after a 45-second lease. These intervals are configured in `RoomLifecycle`.
+
+Refresh the personalized snapshot after `PlayerDisconnected`, `PlayerReconnected`, `PlayerLeft`, `HostChanged`, `GameFinished` or `RoomClosed`. Related notifications share a room version. The database stores connection ownership across API restarts. Multi-instance SignalR delivery requires a shared backplane.

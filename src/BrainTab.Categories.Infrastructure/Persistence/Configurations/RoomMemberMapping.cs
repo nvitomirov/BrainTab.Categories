@@ -15,6 +15,12 @@ internal sealed class RoomMemberMapping : IEntityTypeConfiguration<RoomMember>
         entity.Property(member => member.ParticipantId).HasColumnName("participant_id");
         entity.Property<Guid>("RoomId").HasColumnName("room_id");
         entity.Property<int>(Position).HasColumnName("position");
-        entity.HasIndex("RoomId", nameof(RoomMember.ParticipantId)).IsUnique();
+        entity.Property(m => m.Status).HasColumnName("status");
+        entity.Property(m => m.LeftAt).HasColumnName("left_at");
+        entity.Property(m => m.DisconnectedAt).HasColumnName("disconnected_at");
+        entity.Property(m => m.ReconnectDeadline).HasColumnName("reconnect_deadline");
+        entity.Property(m => m.ReadyForNext).HasColumnName("ready_for_next");
+        entity.HasIndex(m => m.ReconnectDeadline);
+        entity.HasIndex("RoomId", nameof(RoomMember.ParticipantId)).IsUnique().HasFilter("left_at IS NULL");
     }
 }

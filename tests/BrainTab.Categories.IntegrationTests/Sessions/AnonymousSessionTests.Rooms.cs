@@ -170,7 +170,10 @@ public sealed partial class AnonymousSessionTests
         await JoinRoomAsync(third, code, JoinId);
         (await JoinRoomAsync(guest, code, JoinId)).GetRawText().Should().Be(joins[0].GetRawText());
         (await CreateRoomAsync(host, command)).GetRawText().Should().Be(room.GetRawText());
-        (await CreateRoomAsync(guest, command)).GetProperty("roomId").GetGuid().Should().NotBe(room.GetProperty("roomId").GetGuid());
+        using var blocked = await guest.PostAsJsonAsync("/api/rooms", command);
+        blocked.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        using var independent = CreateClient(app, (await CreateProfileAsync(anonymous, "Other")).Token);
+        (await CreateRoomAsync(independent, command)).GetProperty("roomId").GetGuid().Should().NotBe(room.GetProperty("roomId").GetGuid());
         using var conflict = await host.PostAsJsonAsync("/api/rooms", new { commandId = CreateId, configuration = new { playerCapacity = 3 } });
         conflict.StatusCode.Should().Be(HttpStatusCode.Conflict);
     }
@@ -241,7 +244,7 @@ public sealed partial class AnonymousSessionTests
     }
 
     [Test]
-    public async Task Join_RefusesNewMembersAfterStart()
+    public async Task Join_AdmitsNewMembersAfterStart()
     {
         using var app = CreateApp(new TestClock(StartedAt));
         using var anonymous = CreateClient(app);
@@ -255,7 +258,7 @@ public sealed partial class AnonymousSessionTests
         await new StartGameHandler().HandleAsync(new GameStore(database), room.GetProperty("roomId").GetGuid(),
             room.GetProperty("hostPlayerId").GetGuid(), StartedAt);
         using var response = await outsider.PostAsJsonAsync($"/api/rooms/{code}/join", new { commandId = Guid.NewGuid() });
-        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
         (await JoinRoomAsync(guest, code, Guid.NewGuid())).GetProperty("phase").GetString().Should().Be("answering");
     }
 
