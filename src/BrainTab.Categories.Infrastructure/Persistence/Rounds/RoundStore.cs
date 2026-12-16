@@ -41,7 +41,7 @@ public sealed class RoundStore(DbContextOptions<CategoriesDbContext> options) : 
         return review;
     }
 
-    internal static async Task<(Guid MemberId, int Version)> LockForMemberAsync(CategoriesDbContext database,
+    internal static async Task<(Guid RoomId, Guid MemberId, int Version)> LockForMemberAsync(CategoriesDbContext database,
         string code, Guid roundId, Guid participantId, CancellationToken cancellationToken)
     {
         var room = await database.Rooms
@@ -67,7 +67,7 @@ public sealed class RoundStore(DbContextOptions<CategoriesDbContext> options) : 
 
         var version = await database.Rooms.Where(r => r.Id == room.Id)
             .Select(r => EF.Property<int>(r, RoomMapping.Version)).SingleAsync(cancellationToken);
-        return (memberId, version);
+        return (room.Id, memberId, version);
     }
 
     internal static async Task<bool> LockAsync(CategoriesDbContext database, Guid roundId,

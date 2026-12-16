@@ -25,6 +25,7 @@ public sealed partial class RoomStore
                 throw new ApplicationRequestException(previous ? ApplicationRequestFailure.Conflict : ApplicationRequestFailure.NotFound,
                     "The requested round is not current.");
             }
+            using var gameScope = commands.BeginGameScope(room.Id, current.Id);
             if (!current.ScoredAt.HasValue)
                 throw new ApplicationRequestException(ApplicationRequestFailure.Conflict, "Results are not available.");
 

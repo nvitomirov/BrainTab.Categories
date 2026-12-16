@@ -22,6 +22,7 @@ public sealed partial class RoomStore
         {
             var (room, version) = await LockRoomAsync(code, cancellationToken);
             var game = start(room);
+            using var gameScope = commands.BeginGameScope(room.Id, game.FirstRound.Id);
             try
             {
                 await games.SaveStartedGameAsync(room, game, version, cancellationToken);
@@ -156,6 +157,7 @@ public sealed partial class RoomStore
     {
         var current = room.Members.SingleOrDefault(member => member.ParticipantId == participantId)
             ?? throw new ApplicationRequestException(ApplicationRequestFailure.Forbidden, "Room membership required.");
+        using var roomScope = commands.BeginGameScope(room.Id);
         var ids = room.Members.Select(member => member.ParticipantId).ToArray();
         var profiles = await database.Participants.AsNoTracking().Where(profile => ids.Contains(profile.Id))
             .ToDictionaryAsync(profile => profile.Id, cancellationToken);
@@ -167,6 +169,7 @@ public sealed partial class RoomStore
         var round = room.Status == RoomStatus.InGame
             ? await ReadRoundAsync(room, current.Id, cancellationToken, roundId)
             : null;
+        using var roundScope = commands.BeginGameScope(room.Id, round?.Id);
         return new RoomView(room.Id, room.Code, version, room.Status, current.Id, room.HostMemberId,
             room.PlayerCapacity, (int)room.Configuration.RoundDuration.TotalSeconds,
             (int)room.Configuration.ReviewDurationPerCategory.TotalSeconds, room.Columns.ToArray(), members, round);
