@@ -1,6 +1,6 @@
 {
   "category": "Kategorija {{index}} / {{totalCategories}}",
-  "title": "Glasanje (15s)",
+  "title": "Glasanje ({{seconds}}s)",
   "rule": "Odgovor se odbija samo ako ga odbije više od polovine igrača koji imaju pravo glasa.",
   "empty": "Prazno polje",
   "own": "{{nickname}} (Tvoj odgovor)",
@@ -11,7 +11,7 @@
   "accept": "Prihvati",
   "reject": "Odbij",
   "noAnswer": "Bez odgovora · 0 bodova",
-  "advance": "Po isteku 15s prelazi dalje",
+  "advance": "Po isteku vremena igra se automatski nastavlja.",
   "results": "Rezultati",
   "next": "Sledeća kategorija",
   "checking": "Provera odgovora · {{formatted}}",
@@ -23,5 +23,6 @@
   "home": "Početna strana",
   "ownAnswer": "Tvoj odgovor",
   "closed": "Glasanje je zatvoreno.",
-  "unconfirmed": "Glas nije potvrđen. Proveri svoj izbor."
+  "unconfirmed": "Glas nije potvrđen. Proveri svoj izbor.",
+  "unknown": "Igrač"
 }

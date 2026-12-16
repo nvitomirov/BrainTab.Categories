@@ -1,5 +1,7 @@
+import { VotingCard } from '../../screens/VotingScreen';
+import { AVATAR_OPTIONS } from '../../constants/assets';
 import { t } from '../../i18n';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '../../api/http';
 import { castVote, type Room, type ActiveRound } from '../../api/rooms';
@@ -18,9 +20,24 @@ export function ReviewAnswer({ room, roundId, columnId, item, closed, expire, re
   const client = useQueryClient();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<'' | 'closed' | 'unconfirmed'>('');
+  const busy = useRef(false);
+  const member = room.members.find(player => player.playerId === item.authorId);
+  const avatar = AVATAR_OPTIONS.find(option => option.id === member?.avatar)?.id ?? 'koala';
   const own = item.authorId === room.currentPlayerId;
 
+  useEffect(() => { setError(''); }, [item.myVote]);
+
+  function currentColumn(snapshot?: Room) {
+    return snapshot?.roomId === room.roomId && snapshot.phase === 'reviewing' &&
+      snapshot.round?.roundId === roundId && snapshot.round.review?.column.id === columnId;
+  }
+
   async function vote(accepted: boolean) {
+    const review = room.round?.review;
+    if (!review || !currentColumn(client.getQueryData<Room>(['room', room.roomCode]))) return;
+    const deadline = Date.parse(review.endsAt);
+    if (busy.current || own || !item.canVote || closed || Date.now() + (room.clockOffsetMs ?? 0) >= deadline) return;
+    busy.current = true;
     setPending(true);
     setError('');
     try {
@@ -28,29 +45,25 @@ export function ReviewAnswer({ room, roundId, columnId, item, closed, expire, re
       client.setQueryData<Room>(['room', room.roomCode], current => {
         const round = current?.round;
         const review = round?.review;
-        if (!current || round?.roundId !== roundId || review?.column.id !== columnId) return current;
+        if (!current || !round || !review || !currentColumn(current)) return current;
         const answers = review.answers.map(answer => answer.answerId === item.answerId
           ? { ...answer, myVote: accepted } : answer);
         return { ...current, round: { ...round, review: { ...review, answers } } };
       });
     } catch (reason) {
+      if (!currentColumn(client.getQueryData<Room>(['room', room.roomCode]))) return;
       if (reason instanceof ApiError && reason.status === 401) return expire();
       setError(reason instanceof ApiError && reason.status === 409
         ? 'closed' : 'unconfirmed');
       refresh();
     } finally {
+      busy.current = false;
       setPending(false);
     }
   }
 
-  return <section className="py-3 border-b" aria-label={item.authorNickname ?? undefined}>
-    <p className="break-words"><strong>{item.authorNickname}</strong> · {item.text}</p>
-    {own ? <small>{t('review:ownAnswer')}</small> : <div className="flex gap-2 mt-2">
-      {[true, false].map(accepted => <button key={String(accepted)}
-        className="rounded-lg border px-4 py-2 aria-pressed:bg-slate-800 aria-pressed:text-white disabled:opacity-60"
-        aria-pressed={item.myVote === accepted} disabled={closed || !item.canVote || pending}
-        onClick={() => void vote(accepted)}>{accepted ? t('review:accept') : t('review:reject')}</button>)}
-    </div>}
-    {error && <p role="alert">{t(`review:${error}`)}</p>}
-  </section>;
+  return <VotingCard nickname={item.authorNickname ?? member?.nickname ?? t('review:unknown')}
+    avatar={avatar} text={item.text} own={own} vote={item.myVote}
+    disabled={closed || !item.canVote || pending} error={error && t(`review:${error}`)}
+    onVote={accepted => void vote(accepted)} />;
 }

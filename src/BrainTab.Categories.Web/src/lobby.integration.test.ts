@@ -79,12 +79,12 @@ it.skipIf(!origin)('delivers a committed join to the subscribed host', async () 
   }
 }, 30000);
 
-it.skipIf(!origin)('submits saved answers, receives both live events and reloads review', async () => {
+it.skipIf(!origin)('reviews two categories, restores private votes and starts a fresh second round', async () => {
   const host = participant();
   const guest = participant();
   host.use();
   await createProfile({ nickname: 'Ana', avatar: 'fox' });
-  const room = await createRoom(4, 90, ['Grad']);
+  const room = await createRoom(4, 90, ['Grad', 'Država']);
   const hub = new HubConnectionBuilder()
     .withUrl(origin + '/hubs/game', { headers: { Cookie: host.cookie } })
     .build();
@@ -109,6 +109,7 @@ it.skipIf(!origin)('submits saved answers, receives both live events and reloads
     const roundId = active.round!.roundId;
     guest.use();
     await saveAnswer(room.roomCode, roundId, 'city', 'Atina', crypto.randomUUID());
+    await saveAnswer(room.roomCode, roundId, 'country', 'Austrija', crypto.randomUUID());
     const commandId = crypto.randomUUID();
     const first = await submitAnswers(room.roomCode, roundId, commandId);
     expect(first.phase).toBe('answering');
@@ -131,6 +132,17 @@ it.skipIf(!origin)('submits saved answers, receives both live events and reloads
     expect((await read()).round!.review!.answers[0].myVote).toBe(true);
     guest.use();
     expect((await read()).round!.review!.answers[0].myVote).toBeNull();
+    await vi.waitFor(() => expect(reviewing).toHaveBeenCalledWith(expect.objectContaining({
+      columnId: 'country', roundId,
+    })), { timeout: 30000, interval: 250 });
+    host.use();
+    const country = await read();
+    const nextAnswer = country.round!.review!.answers[0];
+    expect(nextAnswer.text).toBe('Austrija');
+    expect(nextAnswer.myVote).toBeNull();
+    await castVote(country, roundId, 'country', nextAnswer.answerId, false);
+    expect((await read()).round!.review!.answers[0].myVote).toBe(false);
+    guest.use();
     await vi.waitFor(() => expect(ready).toHaveBeenCalled(), { timeout: 30000, interval: 250 });
     const final = await read();
     expect(final.phase).toBe('results');
@@ -150,4 +162,4 @@ it.skipIf(!origin)('submits saved answers, receives both live events and reloads
   } finally {
     await hub.stop();
   }
-}, 60000);
+}, 90000);

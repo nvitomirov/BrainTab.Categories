@@ -42,7 +42,7 @@ const snapshot = z.object({
   room.members.some(m => m.playerId === room.currentPlayerId) &&
   room.members.some(m => m.playerId === room.hostPlayerId));
 const command = z.object({ snapshot, mock: z.literal(false) });
-export type Room = z.infer<typeof snapshot>;
+export type Room = z.infer<typeof snapshot> & { clockOffsetMs?: number };
 
 const categoryIds = new Map([
   ['Grad', 'city'], ['Država', 'country'], ['Planina', 'mountain'], ['Životinja', 'animal'],
@@ -69,9 +69,16 @@ export async function joinRoom(code: string) {
   return result.snapshot;
 }
 
-export async function getRoom(code: string, signal: AbortSignal) {
+export async function getRoom(code: string, signal: AbortSignal): Promise<Room> {
   checkCode(code);
-  return request('loadRoom', '/rooms/' + code, snapshot.refine(room => room.roomCode === code), { signal });
+  let clockOffsetMs = 0;
+  const data = await request('loadRoom', '/rooms/' + code, snapshot.refine(room => room.roomCode === code),
+    { signal }, (date, elapsedMs) => {
+      // HTTP Date has whole-second precision. Ignore small differences and slow samples.
+      const delta = Date.parse(date ?? '') + 500 + elapsedMs / 2 - Date.now();
+      if (Number.isFinite(delta) && Math.abs(delta) > 1000 && elapsedMs < 3000) clockOffsetMs = delta;
+    });
+  return { ...data, clockOffsetMs };
 }
 
 

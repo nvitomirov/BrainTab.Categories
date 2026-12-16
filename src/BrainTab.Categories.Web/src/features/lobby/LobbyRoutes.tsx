@@ -90,7 +90,7 @@ function Lobby({ expire }: SessionProps) {
       const deadline = data?.phase === 'reviewing' ? data.round?.review?.endsAt
         : data?.phase === 'answering' ? data.round?.endsAt : null;
       if (!deadline) return false;
-      return Math.max(2000, Date.parse(deadline) - Date.now() + 500);
+      return Math.max(2000, Date.parse(deadline) - Date.now() - (data?.clockOffsetMs ?? 0) + 500);
     },
     structuralSharing: (previous, incoming) => {
       const old = previous as Room | undefined;
@@ -112,7 +112,7 @@ function Lobby({ expire }: SessionProps) {
   </main>;
   if (room?.round && (room.phase === 'answering' || room.phase === 'reviewing')) {
     return <ActiveGame key={room.round.roundId} room={room} round={room.round}
-      refresh={() => void query.refetch()} expire={expire} offline={status === 'offline'} />;
+      refresh={() => void query.refetch()} expire={expire} offline={status === 'offline' || query.isError} />;
   }
   if (!room || query.isError || room.phase !== 'lobby') {
     return <main className="lined-paper max-w-md mx-auto p-6 rounded-lg">

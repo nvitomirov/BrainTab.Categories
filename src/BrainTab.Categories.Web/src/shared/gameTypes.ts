@@ -2,8 +2,6 @@ export type AvatarId = 'fox' | 'frog' | 'koala' | 'panda' | 'bear';
 
 export type GamePhase = 'lobby' | 'answering' | 'reviewing' | 'results' | 'finished';
 
-export type VoteChoice = 'accept' | 'reject';
-
 export interface PlayerPublic {
   id: string;
   nickname: string;
@@ -13,24 +11,6 @@ export interface PlayerPublic {
   score: number;
   readyForNext: boolean;
   submittedRound: boolean;
-}
-
-export interface VotingEntryView {
-  playerId: string;
-  nickname: string;
-  answer: string;
-  myVote: VoteChoice;
-  rejectCount: number;
-  eligibleVoters: number;
-  isRejected: boolean;
-  validLetter: boolean;
-}
-
-export interface VotingStateView {
-  categoryIndex: number;
-  totalCategories: number;
-  category: string;
-  entries: VotingEntryView[];
 }
 
 export type AnswerScoreReason =
@@ -86,6 +66,5 @@ export interface RoomStateView {
   hostId: string;
   players: PlayerPublic[];
   myAnswers: Record<string, string>;
-  voting: VotingStateView | null;
   results: RoundResults | null;
 }
