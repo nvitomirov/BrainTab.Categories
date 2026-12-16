@@ -72,7 +72,7 @@ export function watchRoom(code: string, id: string, refresh: (version?: number) 
   }
 
   async function connect() {
-    if (disposed) return;
+    if (disposed || replaced) return;
     let subscribing = false;
     try {
       if (hub.state === HubConnectionState.Disconnected) await hub.start();

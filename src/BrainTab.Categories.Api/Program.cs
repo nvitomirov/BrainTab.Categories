@@ -7,6 +7,7 @@ using BrainTab.Categories.Api.Authentication;
 using BrainTab.Categories.Api.Contracts;
 using BrainTab.Categories.Api.Endpoints;
 using BrainTab.Categories.Api.Filters;
+using BrainTab.Categories.Api.Middleware;
 using BrainTab.Categories.Api.Mocks;
 using BrainTab.Categories.Api.Observability.Logging;
 using BrainTab.Categories.Api.Realtime;
@@ -136,6 +137,7 @@ static WebApplication BuildApi(WebApplicationBuilder builder, string? postgres)
     app.UseMiddleware<HttpRequestLoggingMiddleware>();
     app.UseAuthentication();
     app.UseAuthorization();
+    app.UseMiddleware<ActiveGameTabMiddleware>();
     app.Use(async (context, next) =>
     {
         context.Response.Headers.CacheControl = "private, no-store";
@@ -152,15 +154,6 @@ static WebApplication BuildApi(WebApplicationBuilder builder, string? postgres)
             return Results.BadRequest(new { error = "A non-empty command UUID is required." });
         }
 
-        var http = context.HttpContext;
-        if (!HttpMethods.IsGet(http.Request.Method) && http.Request.RouteValues["code"] is string code &&
-            http.RequestServices.GetService<IRoomLifecycle>() is { } lifecycle &&
-            http.RequestServices.GetRequiredService<ICurrentParticipant>().Id is Guid participant)
-        {
-            Guid? tab = Guid.TryParse(http.Request.Headers["X-Game-Tab"], out var tabId) ? tabId : null;
-            if (!await lifecycle.MayWriteAsync(participant, code.ToUpperInvariant(), tab, http.RequestAborted))
-                return Results.Conflict(new { error = "This tab is no longer active." });
-        }
         return await next(context);
     });
     api.MapGet("/health", () => Results.Ok(new { status = "ok", mock = true }))

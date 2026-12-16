@@ -2,7 +2,19 @@ import { recordRequest } from '../observability/requests';
 import type { Operation } from '../observability/events';
 import type { ZodType } from 'zod';
 
-export const gameTab = crypto.randomUUID();
+function resolveGameTab() {
+  const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
+  try {
+    const previous = sessionStorage.getItem('gameTab');
+    const id = navigation?.type === 'reload' && previous ? previous : crypto.randomUUID();
+    sessionStorage.setItem('gameTab', id);
+    return id;
+  } catch {
+    return crypto.randomUUID();
+  }
+}
+
+export const gameTab = resolveGameTab();
 
 export type ErrorCode = 'SESSION_EXPIRED' | 'NETWORK_ERROR' | 'INVALID_RESPONSE' | 'INVALID_CODE'
   | 'NICKNAME_REQUIRED' | 'ROOM_INVALID' | 'NOT_MEMBER' | 'ROOM_NOT_FOUND'

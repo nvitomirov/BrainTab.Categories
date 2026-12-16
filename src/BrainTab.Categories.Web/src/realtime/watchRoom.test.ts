@@ -66,3 +66,17 @@ it('distinguishes transport recovery from failed state refresh', async () => {
   expect(warn.mock.calls.filter(([name]) => name === 'signalr.disconnected')).toHaveLength(1);
   dispose();
 });
+
+it('stops the replaced tab and prevents it from resuming the session', async () => {
+  const { on, reconnected, invoke, stop, status, dispose } = setup();
+  await vi.waitFor(() => expect(status).toHaveBeenCalledWith('online'));
+  const replaced = on.mock.calls.find(([event]) => event === 'TabReplaced')?.[1];
+  expect(replaced).toBeDefined();
+  replaced!();
+  expect(status).toHaveBeenLastCalledWith('replaced');
+  expect(stop).toHaveBeenCalledOnce();
+  const calls = invoke.mock.calls.length;
+  await reconnected.mock.calls[0][0]();
+  expect(invoke.mock.calls.length).toBe(calls);
+  dispose();
+});
