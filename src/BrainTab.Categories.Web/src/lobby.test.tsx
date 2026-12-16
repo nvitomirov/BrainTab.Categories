@@ -233,3 +233,79 @@ it('lets the host confirm finishing a live game', async () => {
   await screen.findByText('Igra je završena');
   expect(request.mock.calls[3][0]).toContain('/ABC123/finish');
 });
+
+function reviewing(index = 0, canVote = true, endsAt = Date.now() + 20000) {
+  const columns = [{ id: 'city', name: 'Grad' }, { id: 'country', name: 'Država' }];
+  return { ...active, phase: 'reviewing', stateVersion: 5 + index,
+    configuration: { ...room.configuration, columns },
+    round: { ...round, review: { column: columns[index], endsAt: new Date(endsAt).toISOString(),
+      answers: [
+        { answerId: 'm1', authorId: 'm1', authorNickname: 'Ana', text: 'Atina', canVote: true, myVote: null },
+        { answerId: 'm2', authorId: 'm2', authorNickname: 'Iva', text: index ? 'Austrija' : 'Apatin', canVote, myVote: null },
+      ] } } };
+}
+
+it('renders configured review progress, avatars and neutral ineligible votes without host controls', async () => {
+  visit('/room/ABC123', Response.json(reviewing(1, false)));
+  await screen.findByText('Kategorija 2 / 2');
+  expect(screen.getByText('Glasanje (20s)')).toBeTruthy();
+  expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('2');
+  expect(screen.getByAltText('Ana avatar')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Rezultati' })).toBeNull();
+  const buttons = screen.getAllByRole('button').filter(button => button.hasAttribute('aria-pressed')) as HTMLButtonElement[];
+  expect(buttons).toHaveLength(2);
+  expect(buttons.every(b => b.disabled && b.getAttribute('aria-pressed') === 'false')).toBe(true);
+});
+
+it('uses server time and locks votes even when the local clock is behind', async () => {
+  const server = Date.now() + 120000;
+  visit('/room/ABC123', Response.json(reviewing(0, true, server - 2000),
+    { headers: { Date: new Date(server).toUTCString() } }));
+  await screen.findByText('Vreme za glasanje je isteklo.');
+  expect((screen.getByRole('button', { name: 'Prihvati' }) as HTMLButtonElement).disabled).toBe(true);
+});
+
+it('polls after the deadline when no SignalR event arrives', async () => {
+  const request = visit('/room/ABC123', Response.json(reviewing(0, true, Date.now() - 1000)),
+    Response.json(reviewing(1)));
+  await screen.findByText('Vreme za glasanje je isteklo.');
+  await screen.findByText('Kategorija 2 / 2', {}, { timeout: 4000 });
+  expect(screen.queryByText('Vreme za glasanje je isteklo.')).toBeNull();
+  expect(request.mock.calls[3][0]).toBe('/api/rooms/ABC123');
+});
+
+it('ignores a late receipt for the previous column and prevents duplicate votes', async () => {
+  const request = visit('/room/ABC123', Response.json(reviewing()));
+  const accept = await screen.findByRole('button', { name: 'Prihvati' });
+  let finish!: () => void;
+  request.mockImplementationOnce((_url, init) => new Promise(resolve => {
+    finish = () => resolve(Response.json({ ...JSON.parse(init.body), roomCode: room.roomCode,
+      roundId: round.roundId, voterId: host.playerId, answerId: 'm2', mock: false }));
+  }));
+  fireEvent.click(accept);
+  fireEvent.click(accept);
+  expect(request).toHaveBeenCalledTimes(4);
+  request.mockResolvedValueOnce(Response.json(reviewing(1)));
+  await act(async () => { await vi.mocked(watchRoom).mock.calls.at(-1)![2](6); });
+  await screen.findByText('Austrija');
+  await act(async () => { finish(); });
+  expect(screen.getByRole('button', { name: 'Prihvati' }).getAttribute('aria-pressed')).toBe('false');
+});
+
+it('restores a private decision on reconnect after a rejected vote', async () => {
+  const confirmed = reviewing();
+  const request = visit('/room/ABC123', Response.json(confirmed), new Response(null, { status: 409 }),
+    Response.json(confirmed));
+  fireEvent.click(await screen.findByRole('button', { name: 'Odbij' }));
+  await screen.findByText('Glasanje je zatvoreno.');
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(5));
+  const [, , refresh, status] = vi.mocked(watchRoom).mock.calls.at(-1)!;
+  act(() => status('offline'));
+  await screen.findByText('Obnavljamo vezu…');
+  const restored = JSON.parse(JSON.stringify(confirmed));
+  restored.round.review.answers[1].myVote = true;
+  request.mockResolvedValueOnce(Response.json(restored));
+  await act(async () => { status('online'); await refresh(); });
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Prihvati' }).getAttribute('aria-pressed')).toBe('true'));
+  expect(screen.queryByRole('alert')).toBeNull();
+});

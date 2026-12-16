@@ -56,11 +56,13 @@ Keep method, route template, status, duration, outcome and trace context. Use a 
 
 ## 3. Correlate operations
 
+See the [implemented fields and lifetime rules](logging-guidelines.md#correlation-and-enrichment) and the [decision on external correlation headers](logging-guidelines.md#when-to-introduce-x-correlation-id). No schema change is required for this step.
+
 | Scope | Allowed context |
 |---|---|
 | Host | Service, environment, revision, instance and process role |
-| HTTP | Active trace and span IDs, route template and method |
-| Command | Validated command ID, internal room and round IDs when known |
+| HTTP | Server-generated request ID, active trace and span IDs, route template and method |
+| Command | Validated command ID, registered command name, command outcome and internal room and round IDs when known |
 | Worker | Worker name, outbox message ID, event type, attempt and fresh activity context |
 
 Use `ILogger.BeginScope()` with named properties and enable `Enrich.FromLogContext()`. Keep direct Serilog calls in the host. Dispose scopes at each request, command and dispatch boundary. Derive trace identity from the active activity. Reject unvalidated identifiers.

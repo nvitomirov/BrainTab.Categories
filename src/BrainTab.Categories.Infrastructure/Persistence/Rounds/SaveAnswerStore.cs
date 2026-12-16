@@ -10,8 +10,9 @@ public sealed class SaveAnswerStore(CategoriesDbContext database, CommandExecuto
         Func<Round, Guid, int, SavedAnswerResult> edit, CancellationToken cancellationToken)
         => commands.ExecuteAsync(command.ParticipantId, command.CommandId, new { saveAnswer = command }, async () =>
         {
-            var (memberId, version) = await RoundStore.LockForMemberAsync(database, command.RoomCode,
+            var (roomId, memberId, version) = await RoundStore.LockForMemberAsync(database, command.RoomCode,
                 command.RoundId, command.ParticipantId, cancellationToken);
+            using var gameScope = commands.BeginGameScope(roomId, command.RoundId);
             SavedAnswerResult? saved = null;
             await RoundStore.ApplyLockedUpdateAsync(database, command.RoundId, round =>
             {

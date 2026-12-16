@@ -7,16 +7,14 @@ export function useCountdown(phaseEndsAt: number | null, clockOffsetMs: number) 
     return Math.max(0, Math.ceil((phaseEndsAt - adjustedNow) / 1000));
   };
 
-  const [secondsLeft, setSecondsLeft] = useState<number>(computeRemaining);
-
+  // Recalculate synchronously when a new column replaces an expired deadline.
+  const secondsLeft = computeRemaining();
+  const [, setTick] = useState(0);
   useEffect(() => {
-    setSecondsLeft(computeRemaining());
+    setTick(computeRemaining());
     if (!phaseEndsAt) return;
-    const interval = setInterval(() => {
-      setSecondsLeft(computeRemaining());
-    }, 250);
+    const interval = setInterval(() => setTick(computeRemaining()), 250);
     return () => clearInterval(interval);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phaseEndsAt, clockOffsetMs]);
 
   const mins = Math.floor(secondsLeft / 60);

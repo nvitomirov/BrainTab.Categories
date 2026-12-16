@@ -3,7 +3,7 @@ import { CreateRoomScreen } from '../screens/CreateRoomScreen';
 import { JoinRoomScreen } from '../screens/JoinRoomScreen';
 import { WaitingRoomScreen } from '../screens/WaitingRoomScreen';
 import { RoundScreen } from '../screens/RoundScreen';
-import { VotingScreen } from '../screens/VotingScreen';
+import { VotingCard, VotingScreen } from '../screens/VotingScreen';
 import { ResultsScreen } from '../screens/ResultsScreen';
 import type { RoomStateView } from '../shared/gameTypes';
 
@@ -20,10 +20,6 @@ function previewRoom(): RoomStateView {
     serverNow: Date.now(), hostId: player.id,
     players: [player, { ...player, id: 'preview-guest', nickname: 'Iva', avatar: 'koala', isHost: false }],
     myAnswers: { Grad: 'Beograd' },
-    voting: { categoryIndex: 0, totalCategories: 1, category: 'Grad', entries: [
-      { playerId: 'preview-guest', nickname: 'Iva', answer: 'Beč', myVote: 'accept',
-        rejectCount: 0, eligibleVoters: 1, isRejected: false, validLetter: true },
-    ] },
     results: {
       roundNumber: 1, letter: 'B', categories: ['Grad'],
       examplesByCategory: { Grad: 'Berlin' },
@@ -50,8 +46,12 @@ export function DesignPreview({ screen }: { screen: string }) {
     case 'round': return <RoundScreen room={{ ...room, phase: 'answering' }} playerId={playerId}
       connectionStatus="connected" autosaveState="saved" clockOffsetMs={0}
       onUpdateAnswer={noop} onFinishEarly={noop} />;
-    case 'voting': return <VotingScreen room={{ ...room, phase: 'reviewing' }} playerId={playerId}
-      clockOffsetMs={0} onCastVote={noop} onAdvanceVoting={noop} />;
+    case 'voting': return <VotingScreen letter={room.letter} category="Grad" position={1}
+      total={1} duration={20} formatted="00:20">
+      {room.players.map(player => <VotingCard key={player.id} nickname={player.nickname} avatar={player.avatar}
+        own={player.id === playerId} text={player.id === playerId ? 'Beograd' : 'Beč'}
+        vote={player.id === playerId ? null : true} disabled={false} onVote={noop} />)}
+    </VotingScreen>;
     case 'results': return <ResultsScreen room={{ ...room, phase: 'results' }} playerId={playerId}
       onToggleReady={noop} onLeave={noop} />;
     default: return <HomeScreen profile={{ nickname: 'Ana', avatar: 'fox' }} onProfileChange={noop}

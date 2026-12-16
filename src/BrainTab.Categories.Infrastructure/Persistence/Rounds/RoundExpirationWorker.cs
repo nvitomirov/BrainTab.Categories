@@ -14,6 +14,7 @@ internal sealed class RoundExpirationWorker(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        using var worker = logger.BeginScope(new Dictionary<string, object> { ["workerName"] = nameof(RoundExpirationWorker) });
         try
         {
             using var timer = new PeriodicTimer(PollInterval, clock);
@@ -71,6 +72,7 @@ internal sealed class RoundExpirationWorker(
 
             // Advance past a failed round for this scan so later deadlines can still be processed.
             after = candidate;
+            using var roundScope = logger.BeginScope(new Dictionary<string, object> { ["roundId"] = candidate.Id });
             try
             {
                 await RoundStore.ApplyLockedUpdateAsync(

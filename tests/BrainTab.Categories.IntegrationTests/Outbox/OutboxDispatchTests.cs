@@ -1,3 +1,7 @@
+using System.Diagnostics;
+using System.Text.Json;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.Logging;
 using BrainTab.Categories.Application.Abstractions;
 using BrainTab.Categories.Application.Games.Commands.StartGame;
 using BrainTab.Categories.Application.Games.Events;
@@ -103,8 +107,11 @@ public class OutboxDispatchTests
         var (_, secondMessageId) = await StartGameAsync(StartedAt.AddSeconds(1));
         var clock = new TestClock();
         var attempts = new List<Guid>();
+        var traces = new List<ActivityTraceId?>();
+        var original = Activity.Current;
         var publisher = new TestPublisher((notification, _) =>
         {
+            traces.Add(Activity.Current?.TraceId);
             attempts.Add(notification.EventId);
             if (attempts.Count == 1)
             {
@@ -139,6 +146,48 @@ public class OutboxDispatchTests
         (await dispatcher.DispatchNextAsync()).Should().BeTrue();
         (await ReadProcessedAtAsync(firstMessageId)).Should().Be(retry.NextAttemptAt);
         attempts.Should().Equal(firstMessageId, secondMessageId, firstMessageId);
+        Assert.That(traces, Has.None.Null);
+        Assert.That(traces.Distinct().Count(), Is.EqualTo(3));
+        Assert.That(Activity.Current, Is.SameAs(original));
+    }
+
+    [Test, NonParallelizable]
+    public async Task CorrelationScopesOnlyTheCurrentOutboxAttempt()
+    {
+        var (game, messageId) = await StartGameAsync();
+        using var host = new WebApplicationFactory<Program>();
+        var factory = host.Services.GetRequiredService<ILoggerFactory>();
+        var logger = factory.CreateLogger("TestPublisher");
+        var publisher = new TestPublisher((_, _) =>
+        {
+            logger.LogInformation("Probe {eventName}", "Publishing");
+            return Task.CompletedTask;
+        });
+        await using var provider = CreateServices(publisher, factory: factory);
+        await using var scope = provider.CreateAsyncScope();
+        var dispatcher = scope.ServiceProvider.GetRequiredService<OutboxDispatcher>();
+        using var output = new StringWriter();
+        var original = Console.Out;
+        try
+        {
+            Console.SetOut(TextWriter.Synchronized(output));
+            Assert.That(await dispatcher.DispatchNextAsync(), Is.True);
+            Assert.That(await dispatcher.DispatchNextAsync(), Is.False);
+            logger.LogInformation("Probe {eventName}", "Idle");
+        }
+        finally { Console.SetOut(original); }
+        var events = output.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(line => JsonSerializer.Deserialize<JsonElement>(line)).ToArray();
+        var attempt = events.Single(e => e.GetProperty("eventName").GetString() == "Publishing");
+        Assert.That(attempt.GetProperty("outboxMessageId").GetGuid(), Is.EqualTo(messageId));
+        Assert.That(attempt.GetProperty("outboxEventType").GetString(), Is.EqualTo("GameStarted"));
+        Assert.That(attempt.GetProperty("attemptNumber").GetInt32(), Is.EqualTo(1));
+        Assert.That(attempt.GetProperty("workerName").GetString(), Is.EqualTo("OutboxWorker"));
+        Assert.That(attempt.GetProperty("roomId").GetGuid(), Is.EqualTo(game.FirstRound.RoomId));
+        Assert.That(attempt.GetProperty("roundId").GetGuid(), Is.EqualTo(game.FirstRound.Id));
+        Assert.That(attempt.TryGetProperty("requestId", out _), Is.False);
+        var idle = events.Single(e => e.GetProperty("eventName").GetString() == "Idle");
+        Assert.That(idle.TryGetProperty("outboxMessageId", out _), Is.False);
     }
 
     [Test]
@@ -253,10 +302,11 @@ public class OutboxDispatchTests
         (await ReadProcessedAtAsync(messageId)).Should().Be(ProcessedAt);
     }
 
-    private ServiceProvider CreateServices(IGameStartedPublisher publisher, TestClock? clock = null)
+    private ServiceProvider CreateServices(IGameStartedPublisher publisher, TestClock? clock = null, ILoggerFactory? factory = null)
     {
         var services = new ServiceCollection();
         services.AddLogging();
+        if (factory is not null) services.AddSingleton(factory);
         services.AddDbContext<CategoriesDbContext>(options => options.UseNpgsql(_postgres!.GetConnectionString()));
         services.AddSingleton(publisher);
         services.AddSingleton<TimeProvider>(clock ?? new TestClock());

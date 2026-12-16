@@ -1,4 +1,5 @@
 import { logger } from '../../observability/logger';
+import { VotingScreen } from '../../screens/VotingScreen';
 import { t } from '../../i18n';
 import { useEffect, useRef, useState } from 'react';
 import { ReviewAnswer } from './ReviewAnswer';
@@ -20,7 +21,7 @@ type Edit = { answer: string; id: string };
 
 export function ActiveGame({ room, round, offline, refresh, expire }: Props) {
   const review = round.review;
-  const { secondsLeft, formatted } = useCountdown(Date.parse(review?.endsAt ?? round.endsAt), 0);
+  const { secondsLeft, formatted } = useCountdown(Date.parse(review?.endsAt ?? round.endsAt), room.clockOffsetMs ?? 0);
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [error, setError] = useState<RoundError | ''>('');
   const [saving, setSaving] = useState(false);
@@ -113,16 +114,20 @@ export function ActiveGame({ room, round, offline, refresh, expire }: Props) {
     }
   }
 
-  if (review) return <main className="lined-paper max-w-md mx-auto rounded-lg p-6">
-    <p>{t('review:checking', { formatted })}</p>
-    <h1 className="font-headline text-headline-lg">{review.column.name}</h1>
-    {offline && <p role="status">{t('review:reconnecting')}</p>}
-    {review.answers.map(item => <ReviewAnswer key={JSON.stringify([review.column.id, item.answerId])}
-      room={room} roundId={round.roundId} columnId={review.column.id} item={item}
-      closed={!secondsLeft} expire={expire} refresh={refresh} />)}
-    {!secondsLeft && <p role="status">{t('review:expired')}</p>}
-    {!review.answers.length && <p>{t('review:none')}</p>}
-  </main>;
+  if (review) {
+    const columns = room.configuration.columns;
+    const position = columns.findIndex(column => column.id === review.column.id) + 1;
+    const own = review.answers.filter(item => item.authorId === room.currentPlayerId);
+    const others = review.answers.filter(item => item.authorId !== room.currentPlayerId);
+    return <VotingScreen letter={round.letter} category={review.column.name} position={position}
+      total={columns.length} duration={room.configuration.reviewDurationSeconds}
+      formatted={formatted} offline={offline} closed={!secondsLeft}>
+      {[...own, ...others].map(item => <ReviewAnswer key={JSON.stringify([review.column.id, item.answerId])}
+        room={room} roundId={round.roundId} columnId={review.column.id} item={item}
+        closed={!secondsLeft} expire={expire} refresh={refresh} />)}
+      {!review.answers.length && <p>{t('review:none')}</p>}
+    </VotingScreen>;
+  }
 
   const answers = Object.fromEntries((round.myAnswers ?? []).map(item => [item.columnId, item.answer]));
   const columns = room.configuration.columns;
@@ -136,6 +141,6 @@ export function ActiveGame({ room, round, offline, refresh, expire }: Props) {
   }} labels={Object.fromEntries(columns.map(c => [c.id, c.name]))}
     playerId={room.currentPlayerId} sending={sending} retry={!!submission.current && !submitted && !sending}
     error={error && t(`errors:${error}`)} connectionStatus={offline ? 'reconnecting' : 'connected'}
-    autosaveState={error ? 'error' : saving ? 'saving' : 'saved'} clockOffsetMs={0}
+    autosaveState={error ? 'error' : saving ? 'saving' : 'saved'} clockOffsetMs={room.clockOffsetMs ?? 0}
     onUpdateAnswer={change} onFinishEarly={() => void finish()} />;
 }

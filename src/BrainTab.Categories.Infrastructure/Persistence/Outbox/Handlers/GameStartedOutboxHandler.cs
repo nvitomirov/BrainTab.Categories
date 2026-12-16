@@ -2,14 +2,17 @@ using System.Text.Json;
 using BrainTab.Categories.Application.Abstractions;
 using BrainTab.Categories.Application.Games.Events;
 using BrainTab.Categories.Domain.Rooms.Events;
+using BrainTab.Categories.Infrastructure.Diagnostics;
+using Microsoft.Extensions.Logging;
 
 namespace BrainTab.Categories.Infrastructure.Persistence.Outbox.Handlers;
 
-internal sealed class GameStartedOutboxHandler(IGameStartedPublisher publisher) : IOutboxMessageHandler
+internal sealed class GameStartedOutboxHandler(IGameStartedPublisher publisher,
+    ILogger<GameStartedOutboxHandler>? logger = null) : IOutboxMessageHandler
 {
     public string EventType => nameof(GameStarted);
 
-    public Task HandleAsync(Guid eventId, string payload, CancellationToken cancellationToken)
+    public async Task HandleAsync(Guid eventId, string payload, CancellationToken cancellationToken)
     {
         GameStartedPayload? started;
         try
@@ -28,6 +31,7 @@ internal sealed class GameStartedOutboxHandler(IGameStartedPublisher publisher) 
 
         var notification = new GameStartedNotification(eventId, started.RoomId, started.RoundId, started.RoomVersion);
 
-        return publisher.PublishAsync(notification, cancellationToken);
+        using var scope = logger?.BeginGameScope(started.RoomId, started.RoundId);
+        await publisher.PublishAsync(notification, cancellationToken);
     }
 }
