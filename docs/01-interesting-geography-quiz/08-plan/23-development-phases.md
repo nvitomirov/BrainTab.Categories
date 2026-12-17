@@ -13,4 +13,8 @@
 
 Develop business flows end to end. For each feature, connect the UI, API, rules, storage, visible events, and a test that follows the player's flow.
 
+## Post-MVP production review
+
+- [ ] Evaluate [worker polling](worker-polling.md) after the pilot. Compare production latency and database load against the baseline, reproduce delays in staging, and record whether to keep backoff, tune it, or add a wake-up signal. Include the measurement window, sample counts, results by replica count, and rationale in the decision.
+
 [← Documentation index](../00-index.md)

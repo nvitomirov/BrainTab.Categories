@@ -57,6 +57,7 @@ The .NET solution includes the API, domain, application, infrastructure, and fiv
 - [21. MVP rules and scope](08-plan/21-rules-and-scope.md)
 - [22. Projects, libraries, and contracts](08-plan/22-projects-libraries-and-contracts.md)
 - [23. Prototype development phases](08-plan/23-development-phases.md)
+- [Worker polling and wake-up options](08-plan/worker-polling.md)
 - [24. Functional and technical test plan](08-plan/24-test-plan.md)
 - [25. Staging smoke test](08-plan/25-smoke-test.md)
 - [26. Load, stress, soak, and recovery](08-plan/26-load-and-recovery.md)
