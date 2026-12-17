@@ -2,7 +2,7 @@ import { gameTab } from '../api/http';
 import { logger } from '../observability/logger';
 import { HubConnectionBuilder, HubConnectionState, LogLevel } from '@microsoft/signalr';
 
-export type ConnectionStatus = 'connecting' | 'online' | 'offline' | 'replaced';
+export type ConnectionStatus = 'connecting' | 'synchronizing' | 'online' | 'offline' | 'replaced';
 
 export function watchRoom(code: string, id: string, refresh: (version?: number) => void | boolean | Promise<boolean>,
   status: (state: ConnectionStatus) => void) {
@@ -23,10 +23,12 @@ export function watchRoom(code: string, id: string, refresh: (version?: number) 
   let replaced = false;
   let registered = false;
   let heartbeat: ReturnType<typeof setInterval> | undefined;
+  let syncRetry: ReturnType<typeof setTimeout> | undefined;
   function deactivate() {
     if (disposed || replaced) return;
     replaced = true;
     clearInterval(heartbeat);
+    clearTimeout(syncRetry);
     clearTimeout(retry);
     status('replaced');
     void hub.stop();
@@ -36,10 +38,14 @@ export function watchRoom(code: string, id: string, refresh: (version?: number) 
   let generation = 0;
 
   function disconnect() {
-    if (disposed || replaced || offlineSince !== undefined) return;
+    if (disposed || replaced) return;
     generation++;
-    offlineSince = performance.now();
-    logger.warn('signalr.disconnected');
+    clearInterval(heartbeat);
+    clearTimeout(syncRetry);
+    if (offlineSince === undefined) {
+      offlineSince = performance.now();
+      logger.warn('signalr.disconnected');
+    }
     status('offline');
   }
 
@@ -52,10 +58,15 @@ export function watchRoom(code: string, id: string, refresh: (version?: number) 
     } catch {
       // Transport recovery does not guarantee a valid personalized snapshot.
     }
-    if (disposed || generation !== cycle) return;
+    if (disposed || replaced || generation !== cycle) return;
     const durationMs = performance.now() - start;
-    if (ok) logger.info('signalr.resync_completed', { durationMs });
-    else logger.warn('signalr.resync_failed', { durationMs });
+    if (ok) {
+      logger.info('signalr.resync_completed', { durationMs });
+      status('online');
+    } else {
+      logger.warn('signalr.resync_failed', { durationMs });
+      syncRetry = setTimeout(() => void resync(), 5000);
+    }
   }
   let retry: ReturnType<typeof setTimeout> | undefined;
 
@@ -73,38 +84,51 @@ export function watchRoom(code: string, id: string, refresh: (version?: number) 
 
   async function connect() {
     if (disposed || replaced) return;
+    clearTimeout(retry);
+    retry = undefined;
+    clearTimeout(syncRetry);
+    const cycle = ++generation;
+    const isCurrent = () => !disposed && !replaced && cycle === generation;
     let subscribing = false;
     try {
       if (hub.state === HubConnectionState.Disconnected) await hub.start();
-      if (disposed) return;
+      if (!isCurrent()) return;
       subscribing = true;
       const result = await hub.invoke(registered ? 'Resume' : 'TakeOver', code, gameTab);
+      if (!isCurrent()) return;
       if (result?.replaced) return deactivate();
-      if (disposed || replaced) return;
+      if (!result?.subscribed) throw new Error('Room subscription failed');
       registered = true;
       clearInterval(heartbeat);
-      heartbeat = setInterval(() => {
-        if (hub.state === HubConnectionState.Connected)
-          void hub.invoke('Heartbeat').then(valid => { if (valid === false) deactivate(); }).catch(disconnect);
+      let heartbeatPending = false;
+      heartbeat = setInterval(async () => {
+        if (!isCurrent() || heartbeatPending || hub.state !== HubConnectionState.Connected) return;
+        heartbeatPending = true;
+        try {
+          const valid = await hub.invoke<boolean>('Heartbeat');
+          if (isCurrent() && valid === false) deactivate();
+        } catch {
+          if (isCurrent()) retryLater();
+        } finally {
+          heartbeatPending = false;
+        }
       }, (result?.heartbeatSeconds ?? 15) * 1000);
-      if (disposed) return;
       if (offlineSince === undefined) logger.info('signalr.connected');
       else logger.info('signalr.reconnected', { durationMs: performance.now() - offlineSince, attempt });
       offlineSince = undefined;
       attempt = 0;
-      status('online');
+      status('synchronizing');
       // Close the gap between the initial HTTP read and group membership.
-      void resync();
+      await resync();
     } catch {
-      if (disposed) return;
+      if (!isCurrent()) return;
       logger.warn(subscribing ? 'signalr.subscription_failed' : 'signalr.connection_failed');
       retryLater();
-      void resync();
     }
   }
 
   function changed(event: { roomId: string; roomVersion?: number | null }) {
-    if (disposed || event?.roomId !== id) return;
+    if (disposed || replaced || event?.roomId !== id) return;
     if (event.roomVersion == null) refresh();
     else if (Number.isInteger(event.roomVersion)) refresh(event.roomVersion);
   }
@@ -121,7 +145,9 @@ export function watchRoom(code: string, id: string, refresh: (version?: number) 
   return () => {
     disposed = true;
     clearInterval(heartbeat);
+    clearTimeout(syncRetry);
     clearTimeout(retry);
+    hub.off('TabReplaced', deactivate);
     for (const event of events) hub.off(event, changed);
     if (hub.state === HubConnectionState.Connected) {
       void hub.invoke('Unsubscribe', code).catch(() => {}).finally(() => hub.stop());

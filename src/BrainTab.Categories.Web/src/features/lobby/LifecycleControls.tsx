@@ -4,6 +4,7 @@ import { changeMembership, type Room } from '../../api/rooms';
 import { t } from '../../i18n';
 
 type Props = {
+  recovering: boolean;
   room: Room;
   action: 'finish' | 'leave' | null;
   choose: (action: Props['action']) => void;
@@ -12,7 +13,7 @@ type Props = {
   refresh: () => void;
 };
 
-export function LifecycleControls({ room, action, choose, home, refresh, expire }: Props) {
+export function LifecycleControls({ room, action, choose, home, refresh, recovering, expire }: Props) {
   const [now, setNow] = useState(Date.now);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -25,7 +26,7 @@ export function LifecycleControls({ room, action, choose, home, refresh, expire 
     return () => clearInterval(timer);
   }, [waiting]);
   async function confirm() {
-    if (!action || busy) return;
+    if (!action || busy || recovering) return;
     setBusy(true);
     setFailed(false);
     try {
@@ -63,7 +64,7 @@ export function LifecycleControls({ room, action, choose, home, refresh, expire 
         {failed && <p role="alert">{t('common:retry')}</p>}
         <div className="flex gap-4 justify-end mt-5">
           <button autoFocus disabled={busy} onClick={() => { choose(null); setFailed(false); }}>{t('lobby:cancelAction')}</button>
-          <button disabled={busy} className="rounded-lg px-4 py-2 bg-primary text-on-primary"
+          <button disabled={busy || recovering} className="rounded-lg px-4 py-2 bg-primary text-on-primary"
             onClick={() => void confirm()}>{t('lobby:confirmAction')}</button>
         </div>
       </section>

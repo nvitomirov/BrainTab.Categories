@@ -89,7 +89,8 @@ export const RoundScreen: React.FC<RoundScreenProps> = ({
         </span>
         <span className="inline-flex items-center gap-1 rounded-full bg-success-container text-on-success-container px-2.5 py-1 font-label text-label-sm">
           <MaterialIcon name="cloud_done" className="text-body-md" />
-          <span>{autosaveState === 'error' ? t('game:error') : autosaveState === 'saving' ? t('game:saving') : t('game:saved')}</span>
+          <span>{t(autosaveState === 'error' ? 'game:error' : autosaveState === 'saving' ? 'game:saving'
+            : autosaveState === 'idle' ? 'game:unsaved' : 'game:saved')}</span>
         </span>
       </div>
 
@@ -130,7 +131,7 @@ export const RoundScreen: React.FC<RoundScreenProps> = ({
               : secondsLeft === 0 ? t('game:expired')
               : t('game:autosave')}
           </span>
-          <button type="button" disabled={!!sending || !!submitted || (locked && !retry)} onClick={onFinishEarly}
+          <button type="button" disabled={connectionStatus !== 'connected' || !!sending || !!submitted || (locked && !retry)} onClick={onFinishEarly}
             className="rounded-full border border-outline-variant px-5 py-2.5 font-label text-label-lg bg-pastel-mint text-on-pastel-mint disabled:opacity-60 cursor-pointer">
             {submitted ? t('game:finished') : sending ? t('game:sending') : retry ? t('game:retrySubmit') : t('game:submit')}
           </button>

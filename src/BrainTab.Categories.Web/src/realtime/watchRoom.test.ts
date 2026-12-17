@@ -3,7 +3,58 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { watchRoom } from './watchRoom';
 import { HubConnectionBuilder, HubConnectionState } from '@microsoft/signalr';
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+it('waits for a successful room read and retries a failed synchronization', async () => {
+  vi.useFakeTimers();
+  const { status, refresh, invoke, dispose } = setup();
+  try {
+    refresh.mockReturnValueOnce(false).mockReturnValue(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(status).toHaveBeenLastCalledWith('synchronizing');
+    expect(status).not.toHaveBeenCalledWith('online');
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(status).toHaveBeenLastCalledWith('online');
+    expect(invoke.mock.calls.filter(([method]) => method === 'TakeOver')).toHaveLength(1);
+  } finally {
+    dispose();
+  }
+});
+
+it('resumes and reloads state when a heartbeat fails on an open transport', async () => {
+  vi.useFakeTimers();
+  const { status, refresh, invoke, dispose } = setup();
+  try {
+    await vi.advanceTimersByTimeAsync(0);
+    invoke.mockRejectedValueOnce(new Error('heartbeat unavailable'));
+    await vi.advanceTimersByTimeAsync(15000);
+    expect(status).toHaveBeenLastCalledWith('offline');
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(invoke).toHaveBeenCalledWith('Resume', 'ABC123', expect.any(String));
+    expect(refresh).toHaveBeenCalledTimes(2);
+    expect(status).toHaveBeenLastCalledWith('online');
+  } finally {
+    dispose();
+  }
+});
+
+it('ignores a successful read that finishes after the tab has been replaced', async () => {
+  let finish!: (ok: boolean) => void;
+  const { on, refresh, status, dispose } = setup();
+  try {
+    refresh.mockReturnValueOnce(new Promise<boolean>(resolve => { finish = resolve; }));
+    await vi.waitFor(() => expect(status).toHaveBeenLastCalledWith('synchronizing'));
+    on.mock.calls.find(([event]) => event === 'TabReplaced')![1]();
+    finish(true);
+    await Promise.resolve();
+    expect(status).toHaveBeenLastCalledWith('replaced');
+  } finally {
+    dispose();
+  }
+});
 
 function setup() {
   const connection = new HubConnectionBuilder().withUrl('http://localhost/hubs/game').build();
