@@ -155,7 +155,9 @@ it.skipIf(!origin)('reviews two categories, restores private votes and starts a 
     const final = await read();
     expect(final.phase).toBe('results');
     expect(final.round!.results!.players[0]).toMatchObject({ playerId: member.currentPlayerId, rank: 1, total: 10 });
-    await confirmNextRound(final, roundId, crypto.randomUUID());
+    const readyId = crypto.randomUUID();
+    const receipt = await confirmNextRound(final, roundId, readyId);
+    expect(await confirmNextRound(final, roundId, readyId)).toEqual(receipt);
     await vi.waitFor(() => expect(waiting).toHaveBeenCalled(), { timeout: 5000 });
     host.use();
     const hostView = await read();
@@ -165,6 +167,7 @@ it.skipIf(!origin)('reviews two categories, restores private votes and starts a 
     const second = await read();
     expect(second.phase).toBe('answering');
     expect(second.round!.number).toBe(2);
+    expect(next).toHaveBeenCalledTimes(1);
     expect(second.round!.myAnswers).toEqual([]);
     expect(second.members.every(m => !m.readyForNext)).toBe(true);
     expect(heartbeatError).toBeUndefined();

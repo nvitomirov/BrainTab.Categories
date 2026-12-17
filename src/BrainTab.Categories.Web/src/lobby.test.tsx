@@ -215,6 +215,7 @@ it('restores scored answers and joint winners from a results snapshot', async ()
   const scored = { ...active, phase: 'results', round: { ...round, results: { players, mock: false } } };
   const request = visit('/room/ABC123', Response.json(scored));
   await screen.findByText('Izjednačeno prvo mesto');
+  expect(screen.getAllByText('5 bodova').length).toBe(3);
   expect(screen.getAllByText('Atina').length).toBeGreaterThan(0);
   expect(screen.getByText(/0\/1 odbilo/)).toBeTruthy();
   request.mockImplementationOnce(async (_url, init) => Response.json({ ...JSON.parse(init.body), ready: true,
@@ -319,4 +320,94 @@ it('restores a private decision on reconnect after a rejected vote', async () =>
   expect(accept.disabled).toBe(false);
   await waitFor(() => expect(screen.getByRole('button', { name: 'Prihvati' }).getAttribute('aria-pressed')).toBe('true'));
   expect(screen.queryByRole('alert')).toBeNull();
+});
+
+function resultsRoom(ready = false) {
+  const columns = [{ id: 'city', name: 'Grad' }, { id: 'country', name: 'Država' }];
+  const cell = { columnId: 'city', answer: 'Atina', points: 10, reason: 'unique', rejectionVotes: 0, eligibleVoters: 1 };
+  const empty = { ...cell, columnId: 'country', answer: '', reason: 'empty', points: 0 };
+  const players = [
+    { playerId: 'm1', nickname: 'Ana', total: 10, rank: 1, cells: [cell, { ...empty, example: 'Austrija' }] },
+    { playerId: 'm2', nickname: 'Iva', total: 0, rank: 2,
+      cells: [{ ...cell, answer: 'Apatin', reason: 'rejected', rejectionVotes: 1, points: 0 }, { ...empty, example: null }] },
+  ];
+  return { ...active, phase: 'results', configuration: { ...room.configuration, columns },
+    members: [{ ...host, readyForNext: ready }, guest], round: { ...round, results: { players, mock: false } } };
+}
+
+it('shows the selected player, examples only when supplied and actual rejection counts', async () => {
+  visit('/room/ABC123', Response.json(resultsRoom(true)));
+  await screen.findByText('Primer za slovo A: Austrija');
+  expect(screen.getByAltText('Ana avatar')).toBeTruthy();
+  expect(screen.getAllByText('10 bodova').length).toBe(2);
+  expect(screen.getByText('Jedinstven odgovor', { exact: false })).toBeTruthy();
+  expect(screen.queryByText(/prihvatilo/)).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Spreman za sledeću rundu' })).toBeNull();
+  const other = screen.getByRole('button', { name: /Iva/ });
+  fireEvent.click(other);
+  expect(other.getAttribute('aria-pressed')).toBe('true');
+  expect(screen.getByText('Apatin')).toBeTruthy();
+  expect(screen.getAllByText('0 bodova').length).toBe(3);
+  expect(screen.getByText(/1\/1 odbilo/)).toBeTruthy();
+  expect(screen.queryByText(/Primer za slovo/)).toBeNull();
+});
+
+it('blocks readiness until the room is synchronized', async () => {
+  const request = visit('/room/ABC123', Response.json(resultsRoom()));
+  const button = await screen.findByRole<HTMLButtonElement>('button', { name: 'Spreman za sledeću rundu' });
+  const [, , , status] = vi.mocked(watchRoom).mock.calls.at(-1)!;
+  for (const phase of ['offline', 'synchronizing'] as const) {
+    act(() => status(phase));
+    expect(button.disabled).toBe(true);
+    fireEvent.click(button);
+    expect(request.mock.calls.some(([url]) => url.endsWith('/continue'))).toBe(false);
+  }
+  act(() => status('online'));
+  expect(button.disabled).toBe(false);
+});
+
+it('locks confirmed readiness even when an older snapshot is returned and resumes on the next event', async () => {
+  const data = resultsRoom();
+  const request = visit('/room/ABC123', Response.json(data));
+  const button = await screen.findByRole('button', { name: 'Spreman za sledeću rundu' });
+  request.mockImplementationOnce(async (_, init) => Response.json({ ...JSON.parse(init.body), ready: true,
+    roomCode: room.roomCode, roundId: round.roundId, playerId: host.playerId, mock: false }))
+    .mockResolvedValueOnce(Response.json(data));
+  fireEvent.click(button);
+  fireEvent.click(button);
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(5));
+  await screen.findByText('Ana ✓');
+  expect(screen.queryByRole('button', { name: 'Spreman za sledeću rundu' })).toBeNull();
+  const [, , refresh, status] = vi.mocked(watchRoom).mock.calls.at(-1)!;
+  act(() => status('offline'));
+  await screen.findByText('Obnavljamo vezu…');
+  request.mockResolvedValueOnce(Response.json({ ...active, stateVersion: 5, round: { ...round,
+    number: 2, roundId: 'round-2', endsAt: new Date(Date.now() + 90000).toISOString() } }));
+  await act(async () => { status('online'); await refresh(5); });
+  await screen.findByText('Završi moj unos');
+  expect(request.mock.calls.filter(([url]) => url.endsWith('/continue'))).toHaveLength(1);
+});
+
+it('retries an unconfirmed readiness command with its original ID', async () => {
+  const events = vi.spyOn(logger, 'info');
+  const request = visit('/room/ABC123', Response.json(resultsRoom()));
+  const button = await screen.findByRole('button', { name: 'Spreman za sledeću rundu' });
+  request.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(Response.json(resultsRoom()));
+  fireEvent.click(button);
+  await screen.findByRole('alert');
+  request.mockImplementationOnce(async (_, init) => Response.json({ ...JSON.parse(init.body), ready: true,
+    roomCode: room.roomCode, roundId: round.roundId, playerId: host.playerId, mock: false }))
+    .mockResolvedValueOnce(Response.json(resultsRoom(true)));
+  fireEvent.click(button);
+  await screen.findByText('Ana ✓');
+  expect(request.mock.calls[3][1].body).toEqual(request.mock.calls[5][1].body);
+  expect(events).toHaveBeenCalledWith('round.confirm_retry');
+});
+
+it('preserves the room route on session expiry while confirming readiness', async () => {
+  const request = visit('/room/ABC123', Response.json(resultsRoom()), new Response(null, { status: 401 }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Spreman za sledeću rundu' }));
+  await screen.findByText(/sesija je istekla/i);
+  expect(window.location.pathname).toBe('/room/ABC123');
+  expect(request).toHaveBeenCalledTimes(4);
 });

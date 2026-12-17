@@ -130,7 +130,8 @@ function Lobby({ expire }: SessionProps) {
   if (room.phase === 'reviewing' && room.round?.waitingForNext)
     return <p className="text-center">{t('lobby:waitNext')}</p>;
   if (room?.phase === 'results' && room.round?.results)
-    return <LiveResults key={room.round.roundId} recovering={recovering} refresh={() => void query.refetch()} expire={expire} room={room} round={room.round} results={room.round.results} home={leave} />;
+    return <LiveResults key={room.round.roundId} offline={recovering}
+      refresh={() => void query.refetch()} expire={expire} room={room} round={room.round} results={room.round.results} home={leave} />;
   if (room?.phase === 'results') return <main className="lined-paper max-w-md mx-auto rounded-lg p-6">
     <h1 className="font-headline text-headline-lg">{t('review:complete')}</h1>
     <button className="underline mt-4" onClick={leave}>{t('review:home')}</button>
