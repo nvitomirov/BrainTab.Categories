@@ -1,0 +1,158 @@
+name: Deploy Categories to Render Free
+
+on:
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: Full main-branch commit SHA (empty means this workflow's commit)
+        type: string
+        required: false
+      deploy_service:
+        description: Deploy Render after migrations (disable only for initial database setup)
+        type: boolean
+        required: true
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: categories-test-deployment
+  cancel-in-progress: false
+
+jobs:
+  source:
+    name: Select a trusted release commit
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      revision: ${{ steps.source.outputs.revision }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: source
+        shell: bash
+        env:
+          REQUESTED_REVISION: ${{ inputs.revision }}
+        run: |
+          set -euo pipefail
+          revision="${REQUESTED_REVISION:-$GITHUB_SHA}"
+          [[ "$revision" =~ ^[a-fA-F0-9]{40}$ ]] || { echo 'A full commit SHA is required.'; exit 1; }
+          git cat-file -e "$revision^{commit}"
+          git merge-base --is-ancestor "$revision" origin/main
+          echo "revision=${revision,,}" >> "$GITHUB_OUTPUT"
+
+  verify:
+    needs: source
+    uses: ./.github/workflows/verify.yml
+    with:
+      revision: ${{ needs.source.outputs.revision }}
+
+  deploy:
+    name: Back up, migrate and deploy the verified commit
+    needs: [source, verify]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: categories-test
+    env:
+      DEPLOY_REVISION: ${{ needs.source.outputs.revision }}
+      BRAINTAB_DEPLOY_URL: ${{ vars.BRAINTAB_DEPLOY_URL }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ needs.source.outputs.revision }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+      - name: Build the migrator without hosted credentials
+        run: dotnet publish src/BrainTab.Categories.Api/BrainTab.Categories.Api.csproj -c Release -o "$RUNNER_TEMP/migrator"
+      - name: Install smoke-test dependencies
+        if: inputs.deploy_service
+        run: npm ci --prefix src/BrainTab.Categories.Web
+      - name: Build the PostgreSQL and age backup helper
+        env:
+          POSTGRES_IMAGE: ${{ vars.SUPABASE_POSTGRES_IMAGE || 'postgres:17-alpine' }}
+        run: docker build --build-arg "POSTGRES_IMAGE=$POSTGRES_IMAGE" -f docker/backup/Dockerfile -t categories-backup:release .
+      - name: Prepare optional database CA
+        shell: bash
+        env:
+          SUPABASE_CA_CERT: ${{ secrets.SUPABASE_CA_CERT }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/categories-certs"
+          if [[ -n "$SUPABASE_CA_CERT" ]]; then
+            printf '%s\n' "$SUPABASE_CA_CERT" > "$RUNNER_TEMP/categories-certs/root.crt"
+          fi
+      - name: Export and encrypt the application database before migrations
+        timeout-minutes: 10
+        shell: bash
+        env:
+          SUPABASE_PG_CONNECTION: ${{ secrets.SUPABASE_PG_CONNECTION }}
+          PGPASSWORD: ${{ secrets.SUPABASE_MIGRATION_PASSWORD }}
+          BACKUP_AGE_RECIPIENT: ${{ vars.BACKUP_AGE_RECIPIENT }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/categories-backup"
+          extra=()
+          if [[ -s "$RUNNER_TEMP/categories-certs/root.crt" ]]; then
+            extra=(-e PGSSLROOTCERT=/certs/root.crt)
+          fi
+          docker run --rm --user "$(id -u):$(id -g)" \
+            -e SUPABASE_PG_CONNECTION -e PGPASSWORD -e BACKUP_AGE_RECIPIENT -e DEPLOY_REVISION \
+            "${extra[@]}" -v "$RUNNER_TEMP/categories-certs:/certs:ro" \
+            -v "$RUNNER_TEMP/categories-backup:/backup" categories-backup:release
+      - name: Save the encrypted backup in this repository before changing the database
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: categories-backup-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/categories-backup/categories.dump.age
+            ${{ runner.temp }}/categories-backup/categories.dump.age.sha256
+            ${{ runner.temp }}/categories-backup/backup-info.txt
+          retention-days: 7
+          compression-level: 0
+          if-no-files-found: error
+      - name: Apply database-only permissions before and after EF migrations
+        shell: bash
+        env:
+          BRAINTAB_POSTGRESQL: ${{ secrets.SUPABASE_MIGRATION_CONNECTION }}
+          BRAINTAB_POSTGRES_PASSWORD: ${{ secrets.SUPABASE_MIGRATION_PASSWORD }}
+          SUPABASE_PG_CONNECTION: ${{ secrets.SUPABASE_PG_CONNECTION }}
+          PGPASSWORD: ${{ secrets.SUPABASE_MIGRATION_PASSWORD }}
+          PGSSLMODE: verify-full
+          POSTGRES_IMAGE: ${{ vars.SUPABASE_POSTGRES_IMAGE || 'postgres:17-alpine' }}
+        run: |
+          set -euo pipefail
+          test -n "$BRAINTAB_POSTGRESQL"
+          test -n "$BRAINTAB_POSTGRES_PASSWORD"
+          test -n "$SUPABASE_PG_CONNECTION"
+          extra=()
+          if [[ -s "$RUNNER_TEMP/categories-certs/root.crt" ]]; then
+            extra=(-e PGSSLROOTCERT=/certs/root.crt)
+            export BRAINTAB_POSTGRESQL="$BRAINTAB_POSTGRESQL;Root Certificate=$RUNNER_TEMP/categories-certs/root.crt"
+          fi
+          bootstrap() {
+            docker run --rm -i -e PGPASSWORD -e PGSSLMODE "${extra[@]}" \
+              -v "$RUNNER_TEMP/categories-certs:/certs:ro" "$POSTGRES_IMAGE" \
+              psql --dbname "$SUPABASE_PG_CONNECTION" -v ON_ERROR_STOP=1 < deploy/supabase/bootstrap.sql
+          }
+          bootstrap
+          dotnet "$RUNNER_TEMP/migrator/BrainTab.Categories.Api.dll" migrate
+          bootstrap
+      - name: Deploy the exact verified revision
+        if: inputs.deploy_service
+        run: node scripts/deploy-render.mjs trigger
+        env:
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+      - name: Wait for the expected revision and ready database
+        if: inputs.deploy_service
+        run: node scripts/deploy-render.mjs wait
+      - name: Verify the hosted game through HTTPS and SignalR
+        if: inputs.deploy_service
+        run: node scripts/smoke-render.mjs

@@ -1,5 +1,8 @@
 # BrainTab.Categories.Docker
 
+For the hosted test environment, use the separate combined image in
+[the Render/Supabase runbook](../docs/deployment/render-supabase.md).
+
 The [Visual Studio project](BrainTab.Categories.Docker.dcproj) and the Compose CLI use
 [compose.yaml](compose.yaml). Use Linux containers and Docker Compose with BuildKit
 support for additional build contexts.

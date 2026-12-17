@@ -1,5 +1,11 @@
 # 17. Deployment
 
+For the first single-instance test environment, follow the
+[Render Free and Supabase Free runbook](../../deployment/render-supabase.md).
+It uses one combined React/API container and PostgreSQL, with workers inside the
+API process. The diagram below describes a future deployment with multiple API
+instances and shared coordination, rather than the first test environment.
+
 How the static frontend, API instances, worker, and data stores reach the target environment.
 
 ```mermaid

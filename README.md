@@ -69,6 +69,14 @@ docker compose logs -f api
 docker compose down
 ```
 
+## Test deployment
+
+The [Render Free and Supabase Free runbook](docs/deployment/render-supabase.md)
+describes the combined React/API image, database-only permissions, migration-first
+release workflow, local smoke checks and recovery. The workflow is manually
+triggered from `main` and saves an age-encrypted backup in this repository's
+GitHub Actions artifacts before applying migrations.
+
 ## Development
 
 I use OpenAI Codex and the Superpowers skill in the development workflow, alongside the project's design, implementation, and testing practices.

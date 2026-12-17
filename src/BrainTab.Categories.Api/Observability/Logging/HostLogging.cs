@@ -3,6 +3,7 @@ using Serilog.Core;
 using Serilog.Events;
 using Serilog.Formatting.Compact;
 using Serilog.Parsing;
+using BrainTab.Categories.Api.Deployment;
 
 namespace BrainTab.Categories.Api.Observability.Logging;
 
@@ -15,7 +16,8 @@ internal static class HostLogging
             ?? Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT") ?? Environments.Production,
             migrating ? "migration" : "api");
 
-    private static Logger CreateConsole(string environment, string role, LogEventLevel minimum = LogEventLevel.Information)
+    private static Logger CreateConsole(string environment, string role, LogEventLevel minimum = LogEventLevel.Information,
+        string? revision = null)
         => new LoggerConfiguration()
             .MinimumLevel.Is(minimum)
             .MinimumLevel.Override("Microsoft", LogEventLevel.Warning)
@@ -24,25 +26,27 @@ internal static class HostLogging
             .WriteTo.Sink(new SanitizingSink(environment, role, new LoggerConfiguration()
                 .MinimumLevel.Verbose()
                 .WriteTo.Console(new CompactJsonFormatter())
-                .CreateLogger()))
+                .CreateLogger(), revision))
             .CreateLogger();
 
     public static Logger Configure(WebApplicationBuilder builder)
     {
         var minimum = builder.Configuration.GetValue("Logging:ApplicationLevel", LogEventLevel.Information);
-        var logger = CreateConsole(builder.Environment.EnvironmentName, "api", minimum);
+        var logger = CreateConsole(builder.Environment.EnvironmentName, "api", minimum, DeploymentHosting.Revision(builder.Configuration));
         builder.Logging.ClearProviders();
         builder.Services.AddSerilog(logger, dispose: false);
         return logger;
     }
 
     // Never render the original template, exception text or arbitrary scope properties.
-    internal sealed class SanitizingSink(string environment, string role, ILogEventSink destination) : ILogEventSink, IDisposable
+    internal sealed class SanitizingSink(string environment, string role, ILogEventSink destination, string? revision = null) : ILogEventSink, IDisposable
     {
         private readonly LogEventProperty[] _identity =
         [
             new("serviceName", new ScalarValue("braintab-categories-api")),
             new("serviceVersion", new ScalarValue(typeof(Program).Assembly.GetName().Version?.ToString() ?? "unknown")),
+            new("revision", new ScalarValue(DeploymentHosting.ValidateRevision(revision ?? Environment.GetEnvironmentVariable("BRAINTAB_BUILD_REVISION")
+                ?? Environment.GetEnvironmentVariable("RENDER_GIT_COMMIT")))),
             new("serviceInstanceId", new ScalarValue(InstanceId)),
             new("environment", new ScalarValue(environment.Length is > 0 and <= 48 &&
                 environment.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.') ? environment : "unknown")),

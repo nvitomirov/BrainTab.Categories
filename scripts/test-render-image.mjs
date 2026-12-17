@@ -1,0 +1,61 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { cleanupGame, eventually, smokeGame, verifyPersistedGame, verifyStaticSite } from './smoke-render.mjs';
+
+const image = process.env.BRAINTAB_TEST_IMAGE || 'categories-render:test';
+const revision = process.env.DEPLOY_REVISION || 'a'.repeat(40);
+const prefix = 'categories-render-' + crypto.randomUUID().slice(0, 8);
+const postgres = prefix + '-db';
+const api = prefix + '-api';
+const password = crypto.randomUUID();
+const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8', timeout: 120_000 });
+let origin;
+let state;
+try {
+  console.log('Starting an isolated PostgreSQL database for the deployment image.');
+  docker('network', 'create', prefix);
+  docker('run', '-d', '--name', postgres, '--network', prefix, '--network-alias', 'postgres',
+    '-e', `POSTGRES_PASSWORD=${password}`, 'postgres:17-alpine');
+  await eventually(() => {
+    try { docker('exec', postgres, 'pg_isready', '-U', 'postgres'); return true; } catch { return false; }
+  });
+  const connection = 'Host=postgres;Database=postgres;Username=postgres';
+  const migration = ['run', '--rm', '--network', prefix, '-e', `BRAINTAB_POSTGRESQL=${connection}`,
+    '-e', `BRAINTAB_POSTGRES_PASSWORD=${password}`, image, 'migrate'];
+  docker(...migration);
+  docker(...migration);
+  const sql = 'CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;\n' +
+    readFileSync(new URL('../deploy/supabase/bootstrap.sql', import.meta.url), 'utf8') +
+    `\nALTER ROLE categories_app PASSWORD '${password}';`;
+  execFileSync('docker', ['exec', '-i', postgres, 'psql', '-U', 'postgres', '-v', 'ON_ERROR_STOP=1'],
+    { input: sql, stdio: ['pipe', 'pipe', 'pipe'], timeout: 30_000 });
+  const user = docker('image', 'inspect', image, '--format', '{{.Config.User}}').trim();
+  assert.ok(user && user !== 'root' && user !== '0', 'Deployment image must run as a non-root user');
+  docker('run', '-d', '--name', api, '--network', prefix, '--memory', '512m', '--cpus', '0.5',
+    '-p', '127.0.0.1::8080', '-e', 'BRAINTAB_POSTGRESQL=Host=postgres;Database=postgres;Username=categories_app;Maximum Pool Size=10',
+    '-e', `BRAINTAB_POSTGRES_PASSWORD=${password}`, image);
+  origin = 'http://' + docker('port', api, '8080/tcp').trim();
+  const ready = async () => {
+    try { return (await fetch(origin + '/api/health/ready')).ok; } catch { return false; }
+  };
+  await eventually(ready);
+  await verifyStaticSite(origin, revision);
+  console.log('Checking two independent sessions, round transitions and live notifications.');
+  state = await smokeGame(origin);
+  console.log('Restarting the API and checking persisted identities and room state.');
+  docker('restart', api);
+  origin = 'http://' + docker('port', api, '8080/tcp').trim();
+  await eventually(ready);
+  await verifyPersistedGame(origin, state);
+  console.log('Deployment image passed with 512 MB RAM, including restart and session persistence.');
+} catch (error) {
+  try { console.error(docker('logs', '--tail', '30', api)); } catch { /* The container may not exist yet. */ }
+  throw error;
+} finally {
+  if (state && origin) await cleanupGame(origin, state);
+  for (const container of [api, postgres]) {
+    try { docker('rm', '-f', container); } catch { /* Remove only this run's named containers. */ }
+  }
+  try { docker('network', 'rm', prefix); } catch { /* Already removed or never created. */ }
+}

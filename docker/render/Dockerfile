@@ -1,0 +1,36 @@
+FROM node:24-alpine AS web-build
+WORKDIR /web
+COPY src/BrainTab.Categories.Web/package.json src/BrainTab.Categories.Web/package-lock.json ./
+RUN npm ci
+COPY src/BrainTab.Categories.Web/ ./
+ARG RENDER_GIT_COMMIT=unknown
+ARG BUILD_REVISION=${RENDER_GIT_COMMIT}
+ENV VITE_BUILD_REVISION=${BUILD_REVISION}
+RUN npm run build
+
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS api-build
+WORKDIR /src
+COPY src/BrainTab.Categories.Api/*.csproj ./BrainTab.Categories.Api/
+COPY src/BrainTab.Categories.Application/*.csproj ./BrainTab.Categories.Application/
+COPY src/BrainTab.Categories.Domain/*.csproj ./BrainTab.Categories.Domain/
+COPY src/BrainTab.Categories.Infrastructure/*.csproj ./BrainTab.Categories.Infrastructure/
+RUN dotnet restore BrainTab.Categories.Api/BrainTab.Categories.Api.csproj
+COPY src/BrainTab.Categories.Api/ ./BrainTab.Categories.Api/
+COPY src/BrainTab.Categories.Application/ ./BrainTab.Categories.Application/
+COPY src/BrainTab.Categories.Domain/ ./BrainTab.Categories.Domain/
+COPY src/BrainTab.Categories.Infrastructure/ ./BrainTab.Categories.Infrastructure/
+RUN dotnet publish BrainTab.Categories.Api/BrainTab.Categories.Api.csproj -c Release --no-restore -o /app/publish
+
+FROM mcr.microsoft.com/dotnet/aspnet:10.0
+WORKDIR /app
+COPY --from=api-build /app/publish .
+COPY --from=web-build /web/dist ./wwwroot
+ARG RENDER_GIT_COMMIT=unknown
+ARG BUILD_REVISION=${RENDER_GIT_COMMIT}
+ENV BRAINTAB_BUILD_REVISION=${BUILD_REVISION} \
+    ASPNETCORE_HTTP_PORTS=8080 \
+    ASPNETCORE_ENVIRONMENT=Production \
+    Deployment__RequireDatabase=true
+USER $APP_UID
+EXPOSE 8080
+ENTRYPOINT ["dotnet", "BrainTab.Categories.Api.dll"]

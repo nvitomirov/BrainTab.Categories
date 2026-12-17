@@ -1,0 +1,25 @@
+# Set secrets in Render, never in this file. See docs/deployment/render-supabase.md.
+services:
+  - type: web
+    name: categories-test
+    runtime: docker
+    plan: free
+    region: frankfurt
+    branch: main
+    dockerfilePath: ./docker/render/Dockerfile
+    dockerContext: .
+    autoDeployTrigger: "off"
+    healthCheckPath: /api/health/ready
+    envVars:
+      - key: PORT
+        value: "8080"
+      - key: ASPNETCORE_HTTP_PORTS
+        value: "8080"
+      - key: ASPNETCORE_ENVIRONMENT
+        value: Production
+      - key: Deployment__RequireDatabase
+        value: "true"
+      - key: BRAINTAB_POSTGRESQL
+        sync: false
+      - key: BRAINTAB_POSTGRES_PASSWORD
+        sync: false
