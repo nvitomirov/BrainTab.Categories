@@ -10,23 +10,30 @@ internal sealed class RoundExpirationWorker(
     TimeProvider clock,
     ILogger<RoundExpirationWorker> logger) : BackgroundService
 {
-    private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(1);
-
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         using var worker = logger.BeginScope(new Dictionary<string, object> { ["workerName"] = nameof(RoundExpirationWorker) });
         try
         {
-            using var timer = new PeriodicTimer(PollInterval, clock);
+            var backoff = new PollingBackoff(clock);
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1), clock);
             do
             {
+                TimeSpan interval;
                 try
                 {
-                    await ExpireDueRoundsAsync(stoppingToken);
+                    var foundWork = await ExpireDueRoundsAsync(stoppingToken);
+                    interval = foundWork ? backoff.Reset() : backoff.OnEmpty();
                 }
                 catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
                 {
                     logger.LogError(exception, "Could not scan for expired rounds with {errorCode}", "round_scan_failed");
+                    interval = backoff.Reset();
+                }
+
+                if (timer.Period != interval)
+                {
+                    timer.Period = interval;
                 }
             }
             while (await timer.WaitForNextTickAsync(stoppingToken));
@@ -37,7 +44,7 @@ internal sealed class RoundExpirationWorker(
         }
     }
 
-    private async Task ExpireDueRoundsAsync(CancellationToken cancellationToken)
+    private async Task<bool> ExpireDueRoundsAsync(CancellationToken cancellationToken)
     {
         await using var scope = scopeFactory.CreateAsyncScope();
         var options = scope.ServiceProvider.GetRequiredService<DbContextOptions<CategoriesDbContext>>();
@@ -67,7 +74,7 @@ internal sealed class RoundExpirationWorker(
             var candidate = claimed.SingleOrDefault();
             if (candidate is null)
             {
-                return;
+                return after is not null;
             }
 
             // Advance past a failed round for this scan so later deadlines can still be processed.
