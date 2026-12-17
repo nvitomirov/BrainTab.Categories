@@ -1,0 +1,86 @@
+name: Frontend CI
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/frontend-ci.yml'
+      - 'src/**'
+      - 'docker/**'
+      - '.dockerignore'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: frontend-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: src/BrainTab.Categories.Web
+
+jobs:
+  quality:
+    name: Web quality and production build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: src/BrainTab.Categories.Web/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - name: Unit and component tests
+        id: tests
+        run: npm run test:coverage -- --maxWorkers=2
+      - name: Upload coverage
+        if: ${{ !cancelled() && steps.tests.outcome != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: web-coverage
+          path: src/BrainTab.Categories.Web/coverage/
+          retention-days: 14
+          if-no-files-found: error
+      - run: npm run build
+      - name: Report bundle size
+        shell: bash
+        run: npm run --silent bundle:size | tee -a "$GITHUB_STEP_SUMMARY"
+
+  integration:
+    name: Docker build and Web integration tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      COMPOSE_PROJECT_NAME: categories-ci
+      COMPOSE_DISABLE_ENV_FILE: '1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: src/BrainTab.Categories.Web/package-lock.json
+      - run: npm ci
+      - name: Build and start the isolated stack
+        working-directory: docker
+        run: |
+          export POSTGRES_PASSWORD="$(openssl rand -hex 24)"
+          docker compose up --build --wait --wait-timeout 150 web
+      - name: Test against the live API
+        env:
+          BRAINTAB_LOBBY_TEST_URL: http://127.0.0.1:5188
+        run: npm test -- src/lobby.integration.test.ts
+      - name: Remove the test stack and database
+        if: always()
+        working-directory: docker
+        run: POSTGRES_PASSWORD=unused docker compose down --volumes
