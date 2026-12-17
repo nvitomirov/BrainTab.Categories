@@ -118,6 +118,8 @@ public sealed partial class AnonymousSessionTests
         using var client = CreateClient(app, (await CreateProfileAsync(anonymous, "Ana")).Token);
         using var response = await client.PostAsJsonAsync("/api/rooms", new { commandId = Guid.NewGuid(), configuration = JsonSerializer.Deserialize<JsonElement>(settings) });
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var error = await response.Content.ReadFromJsonAsync<JsonElement>();
+        error.GetProperty("error").GetString().Should().Be("Check the room capacity, round duration and selected columns.");
     }
 
     [Test]

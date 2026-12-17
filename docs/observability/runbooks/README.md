@@ -29,6 +29,8 @@ Record the affected environment, UTC interval, release revision, affected operat
 
 ## Telemetry
 
+For an HTTP 500, use the public request ID to find `RequestFailed` and, when enabled, `HttpRequestCompleted`. Inspect the diagnostic error code and correlate the trace, command and worker IDs. A failure on a started response may retain its original 2xx status. Check the outcome before treating it as a successful response.
+
 1. Compare independent availability checks with scrape targets, Collector health, dropped batches, queue depth and backend storage. A blank panel cannot establish that the game is idle.
 2. Verify exporter configuration, network access, credentials without printing them, retention and disk capacity. Restore the failing component and check for gaps.
 3. Generate a synthetic request and confirm its counter, sanitized log and sampled trace are queryable. Confirm gameplay continued during the outage and record any unrecoverable observation window.

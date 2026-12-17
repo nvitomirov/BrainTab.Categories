@@ -12,7 +12,7 @@ internal static class ApplicationRequestFilter
         }
         catch (ApplicationRequestException exception) when (exception.Failure == ApplicationRequestFailure.Invalid)
         {
-            return Results.BadRequest(new { error = exception.Message });
+            return Results.BadRequest(new { error = exception.PublicMessage });
         }
         catch (ApplicationRequestException exception) when (exception.Failure == ApplicationRequestFailure.Forbidden)
         {
@@ -28,7 +28,7 @@ internal static class ApplicationRequestFilter
         }
         catch (ApplicationRequestException exception) when (exception.Failure == ApplicationRequestFailure.Conflict)
         {
-            return Results.Conflict(new { error = exception.Message });
+            return Results.Conflict(new { error = exception.PublicMessage });
         }
     }
 }

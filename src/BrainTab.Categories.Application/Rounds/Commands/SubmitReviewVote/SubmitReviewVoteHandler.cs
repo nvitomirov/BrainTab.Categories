@@ -15,13 +15,13 @@ public sealed class SubmitReviewVoteHandler(ReviewMembership membership, CastRou
         {
             await castVote.HandleAsync(roundId, columnId, memberId, authorId, isRejection: !accepted, cancellationToken);
         }
-        catch (RoundVoteRejectedException exception)
+        catch (RoundVoteRejectedException)
         {
-            throw new ApplicationRequestException(ApplicationRequestFailure.Conflict, exception.Message);
+            throw new ApplicationRequestException(ApplicationRequestFailure.Conflict, "The vote was rejected under the current review rules.");
         }
-        catch (KeyNotFoundException exception)
+        catch (KeyNotFoundException)
         {
-            throw new ApplicationRequestException(ApplicationRequestFailure.NotFound, exception.Message);
+            throw new ApplicationRequestException(ApplicationRequestFailure.NotFound, "The requested round was not found.");
         }
 
         return memberId;

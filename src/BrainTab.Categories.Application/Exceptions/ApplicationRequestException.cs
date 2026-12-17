@@ -9,8 +9,10 @@ public enum ApplicationRequestFailure
     Forbidden
 }
 
-public sealed class ApplicationRequestException(ApplicationRequestFailure failure, string message)
-    : Exception(message)
+// Use a fixed, client-safe message at the translation boundary.
+public sealed class ApplicationRequestException(ApplicationRequestFailure failure, string publicMessage)
+    : Exception(publicMessage)
 {
     public ApplicationRequestFailure Failure { get; } = failure;
+    public string PublicMessage { get; } = publicMessage;
 }

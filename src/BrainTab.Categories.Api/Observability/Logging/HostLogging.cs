@@ -1,7 +1,6 @@
 using Serilog;
 using Serilog.Core;
 using Serilog.Events;
-using Serilog.Formatting;
 using Serilog.Formatting.Compact;
 using Serilog.Parsing;
 
@@ -22,7 +21,10 @@ internal static class HostLogging
             .MinimumLevel.Override("Microsoft", LogEventLevel.Warning)
             .MinimumLevel.Override("Npgsql", LogEventLevel.Warning)
             .Enrich.FromLogContext()
-            .WriteTo.Console(new SafeConsoleFormatter(environment, role))
+            .WriteTo.Sink(new SanitizingSink(environment, role, new LoggerConfiguration()
+                .MinimumLevel.Verbose()
+                .WriteTo.Console(new CompactJsonFormatter())
+                .CreateLogger()))
             .CreateLogger();
 
     public static Logger Configure(WebApplicationBuilder builder)
@@ -35,7 +37,7 @@ internal static class HostLogging
     }
 
     // Never render the original template, exception text or arbitrary scope properties.
-    private sealed class SafeConsoleFormatter(string environment, string role) : ITextFormatter
+    internal sealed class SanitizingSink(string environment, string role, ILogEventSink destination) : ILogEventSink, IDisposable
     {
         private readonly LogEventProperty[] _identity =
         [
@@ -47,10 +49,14 @@ internal static class HostLogging
             new("processRole", new ScalarValue(role))
         ];
         private static readonly MessageTemplate Template = new MessageTemplateParser().Parse("{eventName}");
-        private readonly CompactJsonFormatter _json = new();
+        public void Dispose() => (destination as IDisposable)?.Dispose();
 
-        public void Format(LogEvent logEvent, TextWriter output)
+        public void Emit(LogEvent logEvent)
         {
+            var eventId = ReadEventId(logEvent.Properties.GetValueOrDefault("EventId"));
+            if (logEvent.Level == LogEventLevel.Error && IsOwnedDatabaseFailure(logEvent, eventId))
+                return;
+
             var safe = new LogEvent(logEvent.Timestamp, logEvent.Level, null, Template, [],
                 logEvent.TraceId ?? default, logEvent.SpanId ?? default);
             foreach (var property in _identity)
@@ -58,9 +64,13 @@ internal static class HostLogging
             var isRequest = logEvent.Properties.GetValueOrDefault("SourceContext") is ScalarValue { Value: string source }
                 && source == typeof(HttpRequestLoggingMiddleware).FullName
                 && logEvent.Properties.GetValueOrDefault("eventName") is ScalarValue { Value: "HttpRequestCompleted" };
+            var isFailure = logEvent.Properties.GetValueOrDefault("SourceContext") is ScalarValue { Value: string owner }
+                && owner == typeof(RequestExceptionMiddleware).FullName;
             foreach (var (key, value) in logEvent.Properties)
             {
                 if (IsCorrelationProperty(key, value))
+                    safe.AddPropertyIfAbsent(new LogEventProperty(key, value));
+                if (isFailure && key == "responseStarted" && value is ScalarValue { Value: bool })
                     safe.AddPropertyIfAbsent(new LogEventProperty(key, value));
                 if (isRequest && (key, value) is
                     ("requestMethod" or "routeTemplate" or "outcome", ScalarValue { Value: string }) or
@@ -68,26 +78,42 @@ internal static class HostLogging
                     ("durationMs", ScalarValue { Value: double }) or
                     ("isSlow", ScalarValue { Value: bool }))
                     safe.AddPropertyIfAbsent(new LogEventProperty(key, value));
-                if (value is ScalarValue { Value: string } && (key == "SourceContext" ||
+                if (value is ScalarValue { Value: string label } && IsLabel(label) && (key == "SourceContext" ||
                     key == "eventName" && logEvent.MessageTemplate.Tokens.OfType<PropertyToken>()
                         .Any(token => token.PropertyName == "eventName")))
                     safe.AddPropertyIfAbsent(new LogEventProperty(key, value));
                 if (key == "RoundId" && value is ScalarValue { Value: Guid round } && round != Guid.Empty)
                     safe.AddPropertyIfAbsent(new LogEventProperty("roundId", value));
-                if (key == "EventId")
-                {
-                    var id = value is StructureValue structure
-                        ? structure.Properties.FirstOrDefault(p => p.Name == "Id")?.Value
-                        : value;
-                    if (id is ScalarValue { Value: int })
-                        safe.AddPropertyIfAbsent(new LogEventProperty("eventId", id));
-                }
             }
 
+            if (eventId.HasValue)
+                safe.AddPropertyIfAbsent(new LogEventProperty("eventId", new ScalarValue(eventId.Value)));
             safe.AddPropertyIfAbsent(new LogEventProperty("eventName", new ScalarValue("Diagnostic")));
             if (logEvent.Exception is { } error)
                 safe.AddPropertyIfAbsent(new LogEventProperty("errorType", new ScalarValue(error.GetType().Name)));
-            _json.Format(safe, output);
+            destination.Emit(safe);
+        }
+
+        private static bool IsLabel(string label) => label.Length is > 0 and <= 180 &&
+            label.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '.' or '+' or '`');
+
+        private static int? ReadEventId(LogEventPropertyValue? value)
+        {
+            if (value is StructureValue structure)
+                value = structure.Properties.FirstOrDefault(p => p.Name == "Id")?.Value;
+            return value is ScalarValue { Value: int id } ? id : null;
+        }
+
+        private static bool IsOwnedDatabaseFailure(LogEvent entry, int? eventId)
+        {
+            var owned = entry.Properties.GetValueOrDefault("requestId") is ScalarValue { Value: Guid requestId } &&
+                requestId != Guid.Empty ||
+                entry.Properties.GetValueOrDefault("workerName") is ScalarValue { Value: "OutboxWorker" or "RoundExpirationWorker" };
+            return owned && (entry.Properties.GetValueOrDefault("SourceContext"), eventId) is
+                (ScalarValue { Value: "Microsoft.EntityFrameworkCore.Query" }, 10100) or
+                (ScalarValue { Value: "Microsoft.EntityFrameworkCore.Update" }, 10000) or
+                (ScalarValue { Value: "Microsoft.EntityFrameworkCore.Database.Command" }, 20102) or
+                (ScalarValue { Value: "Microsoft.EntityFrameworkCore.Database.Connection" }, 20004);
         }
 
         private static bool IsCorrelationProperty(string key, LogEventPropertyValue value)
@@ -100,6 +126,9 @@ internal static class HostLogging
                 ("outboxEventType", "GameStarted" or "PlayerJoined" or "AnswersSubmitted" or "RoundStarted"
                     or "RoundReviewStarted" or "RoundReviewCompleted" or "ResultsReady" or "PlayerReady") => true,
                 ("attemptNumber", int attempt) => attempt > 0,
+                ("errorCode", "internal_error" or "dependency_unavailable" or "operation_timeout" or
+                    "outbox_payload_invalid" or "outbox_publish_failed" or "round_scan_failed" or
+                    "round_transition_failed" or "migration_failed" or "startup_failed") => true,
                 _ => false
             };
     }

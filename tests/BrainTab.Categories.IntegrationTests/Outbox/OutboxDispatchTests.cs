@@ -134,7 +134,7 @@ public class OutboxDispatchTests
             """).SingleAsync();
         retry.AttemptCount.Should().Be(1);
         retry.NextAttemptAt.Should().BeAfter(ProcessedAt);
-        retry.LastError.Should().Be("Publisher timed out.");
+        retry.LastError.Should().Be("operation_timeout");
         (await ReadProcessedAtAsync(firstMessageId)).Should().BeNull();
 
         (await dispatcher.DispatchNextAsync()).Should().BeTrue();
@@ -220,7 +220,7 @@ public class OutboxDispatchTests
             WHERE id = {invalidMessageId}
             """).SingleAsync();
         invalid.InvalidAt.Should().Be(ProcessedAt);
-        invalid.LastError.Should().Contain("RoomId").And.Contain("RoundId");
+        invalid.LastError.Should().Be("outbox_payload_invalid");
         (await ReadProcessedAtAsync(invalidMessageId)).Should().BeNull();
     }
 
