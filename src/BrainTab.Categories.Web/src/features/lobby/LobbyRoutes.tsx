@@ -113,7 +113,7 @@ function Lobby({ expire }: SessionProps) {
   if (!room) return <main role="alert">{roomError(query.error)} <button onClick={home}>{t('common:home')}</button></main>;
   const leave = () => choose('leave');
   return <>
-    <LifecycleControls room={room} action={action} choose={choose} home={() => {
+    <LifecycleControls expire={expire} room={room} action={action} choose={choose} home={() => {
       client.removeQueries({ queryKey: ['room', code] });
       home();
     }} refresh={() => void query.refetch()} />
@@ -125,7 +125,8 @@ function Lobby({ expire }: SessionProps) {
   if (room.phase === 'reviewing' && room.round?.waitingForNext)
     return <p className="text-center">{t('lobby:waitNext')}</p>;
   if (room?.phase === 'results' && room.round?.results)
-    return <LiveResults key={room.round.roundId} refresh={() => void query.refetch()} expire={expire} room={room} round={room.round} results={room.round.results} home={leave} />;
+    return <LiveResults key={room.round.roundId} offline={status === 'offline' || query.isError}
+      refresh={() => void query.refetch()} expire={expire} room={room} round={room.round} results={room.round.results} home={home} />;
   if (room?.phase === 'results') return <main className="lined-paper max-w-md mx-auto rounded-lg p-6">
     <h1 className="font-headline text-headline-lg">{t('review:complete')}</h1>
     <button className="underline mt-4" onClick={leave}>{t('review:home')}</button>

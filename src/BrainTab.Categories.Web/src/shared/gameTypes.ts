@@ -13,46 +13,6 @@ export interface PlayerPublic {
   submittedRound: boolean;
 }
 
-export type AnswerScoreReason =
-  | 'unique'
-  | 'shared'
-  | 'rejected'
-  | 'empty'
-  | 'wrong_letter';
-
-export interface CategoryResultItem {
-  playerId: string;
-  nickname: string;
-  answer: string;
-  normalizedAnswer: string;
-  validLetter: boolean;
-  rejected: boolean;
-  rejectVotes: number;
-  eligibleVoters: number;
-  points: number;
-  reason: AnswerScoreReason;
-  sharedWith: string[];
-}
-
-export interface LeaderboardEntry {
-  playerId: string;
-  nickname: string;
-  avatar: AvatarId;
-  totalScore: number;
-  roundScore: number;
-  rank: number;
-}
-
-export interface RoundResults {
-  roundNumber: number;
-  letter: string;
-  categories: string[];
-  breakdownByPlayer: Record<string, Record<string, CategoryResultItem>>;
-  examplesByCategory: Record<string, string>;
-  leaderboard: LeaderboardEntry[];
-  topWinners: Array<{ playerId: string; nickname: string; totalScore: number }>;
-}
-
 export interface RoomStateView {
   code: string;
   maxSeats: number;
@@ -66,5 +26,4 @@ export interface RoomStateView {
   hostId: string;
   players: PlayerPublic[];
   myAnswers: Record<string, string>;
-  results: RoundResults | null;
 }
