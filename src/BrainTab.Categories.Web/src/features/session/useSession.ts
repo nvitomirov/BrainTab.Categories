@@ -1,3 +1,4 @@
+import { discardDraft } from '../round/draftStorage';
 import { logger } from '../../observability/logger';
 import { t } from '../../i18n';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -21,6 +22,7 @@ export function useSession() {
   const expireVersion = useCallback((version: number) => {
     if (version !== requestVersion.current) return;
     setChecking(false);
+    discardDraft();
     logger.info('session.expired');
     requestVersion.current++;
     setProfile(null);
@@ -45,6 +47,7 @@ export function useSession() {
       setActiveVersion(version);
       setExpiresAt(renewed ? Date.parse(renewed.expiresAt) : null);
       if (renewed) logger.info('session.restored');
+      if (!restored) discardDraft();
       setProfile(renewed?.participant ?? null);
       setStatus(restored ? 'ready' : 'anonymous');
     } catch (cause) {

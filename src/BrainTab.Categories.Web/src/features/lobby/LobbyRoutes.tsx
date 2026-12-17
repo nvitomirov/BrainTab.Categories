@@ -1,3 +1,4 @@
+import { discardDraft } from '../round/draftStorage';
 import { LifecycleControls } from './LifecycleControls';
 import { LiveResults } from '../../screens/LiveResults';
 import { t } from '../../i18n';
@@ -107,6 +108,11 @@ function Lobby({ expire, wake, checking }: RecoveryProps) {
   const room = query.error instanceof ApiError && [403, 404].includes(query.error.status) ? undefined : query.data;
   const connection = useLiveRoom(room, wake);
   const status = checking && connection === 'online' ? 'synchronizing' : connection;
+  useEffect(() => {
+    if (status === 'replaced' || status === 'unavailable' ||
+      (room && room.phase !== 'answering') ||
+      (query.error instanceof ApiError && [403, 404].includes(query.error.status))) discardDraft();
+  }, [status, room?.phase, query.error]);
   const recovering = status !== 'online' || query.isError;
   const home = () => navigate('/');
   if (query.isPending) return <p role="status">{t('lobby:loading')}</p>;
@@ -125,6 +131,7 @@ function Lobby({ expire, wake, checking }: RecoveryProps) {
         : status === 'connecting' ? 'lobby:connecting' : 'lobby:offline')}
     </p>}
     <LifecycleControls expire={expire} room={room} action={action} choose={choose} recovering={recovering} home={() => {
+      discardDraft();
       client.removeQueries({ queryKey: ['room', code] });
       home();
     }} refresh={() => void query.refetch()} />
@@ -143,7 +150,7 @@ function Lobby({ expire, wake, checking }: RecoveryProps) {
     <button className="underline mt-4" onClick={leave}>{t('review:home')}</button>
   </main>;
   if (room?.round && (room.phase === 'answering' || room.phase === 'reviewing')) {
-    return <ActiveGame key={room.round.roundId} room={room} round={room.round}
+    return <ActiveGame key={JSON.stringify([room.roomId, room.round.roundId, room.currentPlayerId])} room={room} round={room.round}
       refresh={() => void query.refetch()} expire={expire} offline={recovering} />;
   }
   if (!room || query.isError || room.phase !== 'lobby') {
