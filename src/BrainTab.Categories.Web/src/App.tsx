@@ -35,7 +35,7 @@ function SessionRoutes() {
 
   return <>
     {session.error && <p role="alert" className="text-error p-3">{session.error}</p>}
-    {(!session.profile || pathname === '/') ? <fieldset disabled={session.status === 'saving'} className="border-0 p-0 m-0 min-w-0">
+    {(!session.profile || pathname === '/') ? <fieldset disabled={session.checking || session.status === 'saving'} className="border-0 p-0 m-0 min-w-0">
       {session.status === 'saving' && <p role="status">{t('profile:saving')}</p>}
       <HomeScreen
         profile={session.profile ?? draft}
@@ -46,6 +46,6 @@ function SessionRoutes() {
         onGoJoin={() => void identify('/join')}
         onJoinInvited={() => void identify('/join')}
       />
-    </fieldset> : <LobbyRoutes key={session.profile.playerId} expire={session.expire} />}
+    </fieldset> : <LobbyRoutes key={session.profile.playerId} expire={session.expire} wake={session.wake} checking={session.checking} />}
   </>;
 }

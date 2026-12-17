@@ -127,10 +127,30 @@ Retry remounts the application and can only recover data already saved by the se
 
 ## Verification
 
+[Frontend CI](../../.github/workflows/frontend-ci.yml) runs on pull requests to
+`main` that change source code, Docker configuration or the workflow itself.
+The quality job uses Node.js 24. Run the same checks from the Web directory.
+
 ```powershell
-npm test
+npm ci
+npm run typecheck
+npm run lint
+npm run test:coverage -- --maxWorkers=2
 npm run build
+npm run bundle:size
 ```
+
+The compiler checks types and unused declarations. ESLint checks JavaScript,
+TypeScript and the Rules of Hooks. Vitest collects V8 coverage for application
+source files, including files that no test imports. Open `coverage/index.html`
+locally or download the `web-coverage` artifact within 14 days. The report
+also includes LCOV and JSON summaries. The workflow summary lists total raw
+and gzip bytes for built JavaScript and CSS, excluding source maps and fonts.
+Coverage and size are reported without enforcing numeric thresholds.
+
+A separate job builds the Web and API images, starts the Compose stack with
+a temporary PostgreSQL volume, runs the Web integration tests against the API
+and removes the stack. Run `npm test` locally for the standard suite.
 
 Vitest covers cookie-based API requests, absent sessions, failures, restoration,
 profile submission and all seven screen fixtures. The production build includes

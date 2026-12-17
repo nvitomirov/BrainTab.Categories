@@ -40,6 +40,7 @@ const snapshot = z.object({
     readyForNext: z.boolean().default(false),
   })),
 }).refine(room => room.invitationPath === '/join/' + room.roomCode &&
+  (room.phase !== 'answering' || Array.isArray(room.round?.myAnswers)) &&
   room.members.some(m => m.playerId === room.currentPlayerId) &&
   room.members.some(m => m.playerId === room.hostPlayerId));
 const command = z.object({ snapshot, mock: z.literal(false) });

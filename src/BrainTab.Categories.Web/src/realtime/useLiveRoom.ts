@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { watchRoom, type ConnectionStatus } from './watchRoom';
 import type { Room } from '../api/rooms';
 
-export function useLiveRoom(room: Room | undefined) {
+export function useLiveRoom(room: Room | undefined, wake: EventTarget) {
   const client = useQueryClient();
   const [connection, setConnection] = useState<{ roomId: string; code: string; status: ConnectionStatus }>();
   const code = room?.roomCode;
@@ -25,7 +25,7 @@ export function useLiveRoom(room: Room | undefined) {
       } catch {
         return false;
       }
-    }, status => setConnection({ roomId: id, code, status }));
-  }, [client, code, id]);
+    }, status => setConnection({ roomId: id, code, status }), wake);
+  }, [client, code, id, wake]);
   return connection && connection.roomId === id && connection.code === code ? connection.status : 'connecting';
 }

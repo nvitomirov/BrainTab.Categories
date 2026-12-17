@@ -18,5 +18,14 @@ export default defineConfig({
       },
     },
   },
-  test: { environment: 'jsdom', clearMocks: true },
+  test: {
+    environment: 'jsdom',
+    clearMocks: true,
+    coverage: {
+      provider: 'v8',
+      include: ['src/**/*.{ts,tsx}'],
+      exclude: ['**/*.test.{ts,tsx}', '**/*.d.ts'],
+      reporter: ['text-summary', 'html', 'json-summary', 'lcovonly'],
+    },
+  },
 });

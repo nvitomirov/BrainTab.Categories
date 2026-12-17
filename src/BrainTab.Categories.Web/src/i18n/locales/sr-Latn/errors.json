@@ -13,6 +13,7 @@
   "ROOM_NOT_FOUND": "Soba nije pronađena.",
   "ROOM_FULL": "Soba je puna.",
   "GAME_STARTED": "Igra je već počela.",
+  "INACTIVE_GAME_TAB": "Ovaj tab nije aktivan. Proveravamo vezu sa sobom.",
   "CONFLICT": "Zahtev nije prihvaćen. Proveri stanje sobe.",
   "UNKNOWN": "Server nije dostupan. Pokušaj ponovo.",
   "RENEW_FAILED": "Obnova sesije nije uspela. Pokušaćemo ponovo za minut.",

@@ -1,3 +1,4 @@
+import { discardDraft } from '../round/draftStorage';
 import { LifecycleControls } from './LifecycleControls';
 import { LiveResults } from '../../screens/LiveResults';
 import { t } from '../../i18n';
@@ -32,27 +33,29 @@ function useExpiry(error: Error | null, expire: () => void) {
   }, [error, expire]);
 }
 
-export function LobbyRoutes({ expire }: SessionProps) {
+type RecoveryProps = SessionProps & { wake: EventTarget; checking: boolean };
+
+export function LobbyRoutes({ expire, wake, checking }: RecoveryProps) {
   const [client] = useState(() => new QueryClient());
   const { pathname } = useLocation();
   return <QueryClientProvider client={client}>
     <Routes>
-      <Route path="/create" element={<RoomForm key={pathname} create expire={expire} />} />
-      <Route path="/join/:code?" element={<RoomForm key={pathname} expire={expire} />} />
-      <Route path="/room/:code" element={<Lobby key={pathname} expire={expire} />} />
+      <Route path="/create" element={<RoomForm checking={checking} key={pathname} create expire={expire} />} />
+      <Route path="/join/:code?" element={<RoomForm checking={checking} key={pathname} expire={expire} />} />
+      <Route path="/room/:code" element={<Lobby key={pathname} expire={expire} wake={wake} checking={checking} />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   </QueryClientProvider>;
 }
 
-function RoomForm({ expire, create }: SessionProps & { create?: boolean }) {
+function RoomForm({ expire, create, checking }: SessionProps & { create?: boolean; checking: boolean }) {
   const { code } = useParams();
   const navigate = useNavigate();
   const client = useQueryClient();
   const command = useMutation({ mutationFn: (run: () => Promise<Room>) => run(), retry: false });
   useExpiry(command.error, expire);
   const submit = (run: () => Promise<Room>) => {
-    if (command.isPending) return;
+    if (checking || command.isPending) return;
     command.mutate(run, {
       onSuccess: room => {
         client.setQueryData(['room', room.roomCode], room);
@@ -61,7 +64,7 @@ function RoomForm({ expire, create }: SessionProps & { create?: boolean }) {
     });
   };
   const common = { onBack: () => navigate('/'), serverError: roomError(command.error) };
-  return <fieldset disabled={command.isPending} className="min-w-0 border-0 p-0 m-0">
+  return <fieldset disabled={checking || command.isPending} className="min-w-0 border-0 p-0 m-0">
     {command.isPending && <p role="status">{t('lobby:connecting')}</p>}
     {create ? <CreateRoomScreen {...common} onCreateRoom={(...args) => submit(() => createRoom(...args))} />
       : <JoinRoomScreen {...common} initialCode={code} onGoCreate={() => navigate('/create')}
@@ -69,7 +72,7 @@ function RoomForm({ expire, create }: SessionProps & { create?: boolean }) {
   </fieldset>;
 }
 
-function Lobby({ expire }: SessionProps) {
+function Lobby({ expire, wake, checking }: RecoveryProps) {
   const code = useParams().code!.toUpperCase();
   const navigate = useNavigate();
   const client = useQueryClient();
@@ -103,10 +106,19 @@ function Lobby({ expire }: SessionProps) {
   useExpiry(query.error, expire);
   const [action, choose] = useState<'leave' | 'finish' | null>(null);
   const room = query.error instanceof ApiError && [403, 404].includes(query.error.status) ? undefined : query.data;
-  const status = useLiveRoom(room);
+  const connection = useLiveRoom(room, wake);
+  const status = checking && connection === 'online' ? 'synchronizing' : connection;
+  useEffect(() => {
+    if (status === 'replaced' || status === 'unavailable' ||
+      (room && room.phase !== 'answering') ||
+      (query.error instanceof ApiError && [403, 404].includes(query.error.status))) discardDraft();
+  }, [status, room?.phase, query.error]);
   const recovering = status !== 'online' || query.isError;
   const home = () => navigate('/');
   if (query.isPending) return <p role="status">{t('lobby:loading')}</p>;
+  if (status === 'unavailable') return <main role="alert">
+    {t('lobby:unavailable')} <button onClick={home}>{t('common:home')}</button>
+  </main>;
   if (status === 'replaced') return <main className="lined-paper mx-auto max-w-md p-6">
     <p>{t('lobby:otherTab')}</p>
     <button className="underline" onClick={() => window.location.reload()}>{t('lobby:resumeHere')}</button>
@@ -119,6 +131,7 @@ function Lobby({ expire }: SessionProps) {
         : status === 'connecting' ? 'lobby:connecting' : 'lobby:offline')}
     </p>}
     <LifecycleControls expire={expire} room={room} action={action} choose={choose} recovering={recovering} home={() => {
+      discardDraft();
       client.removeQueries({ queryKey: ['room', code] });
       home();
     }} refresh={() => void query.refetch()} />
@@ -137,7 +150,7 @@ function Lobby({ expire }: SessionProps) {
     <button className="underline mt-4" onClick={leave}>{t('review:home')}</button>
   </main>;
   if (room?.round && (room.phase === 'answering' || room.phase === 'reviewing')) {
-    return <ActiveGame key={room.round.roundId} room={room} round={room.round}
+    return <ActiveGame key={JSON.stringify([room.roomId, room.round.roundId, room.currentPlayerId])} room={room} round={room.round}
       refresh={() => void query.refetch()} expire={expire} offline={recovering} />;
   }
   if (!room || query.isError || room.phase !== 'lobby') {
