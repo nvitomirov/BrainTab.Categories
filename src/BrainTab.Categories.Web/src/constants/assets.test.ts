@@ -24,6 +24,15 @@ it('loads styles, fonts and the frame texture without external requests', () => 
   expect(readFileSync(join('src', texture!)).length).toBeGreaterThan(0);
 });
 
+it('tiles the illustrated background across the page', () => {
+  const html = readFileSync('index.html', 'utf8');
+  expect(html).toMatch(/<body\b[^>]*class="[^"]*\batlas-frame\b/);
+  const css = readFileSync('src/index.css', 'utf8');
+  const frame = css.match(/\.atlas-frame\s*\{([^}]*)\}/)?.[1];
+  expect(frame).toContain('illustrated-background.png');
+  expect(frame).toMatch(/background-repeat:\s*repeat;/);
+});
+
 it('ships local WOFF2 files for Latin text, extended Latin and Material Symbols', () => {
   const path = 'src/fonts.css';
   const css = readFileSync(path, 'utf8');

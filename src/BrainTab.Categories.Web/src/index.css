@@ -145,9 +145,9 @@
 }
 
 .atlas-frame {
-  background-color: #FFFDF7;
-  background-image: url('./assets/textures/atlas-frame.svg');
-  background-size: 280px auto;
+  background-color: #fff;
+  background-image: url('./assets/textures/illustrated-background.png');
+  background-size: 627px auto;
   background-repeat: repeat;
 }
 

@@ -102,9 +102,9 @@ contains the 23 icon names used by the screens. When adding an icon, update the
 sorted `icon_names` list in this link and replace the WOFF2 file with the one
 referenced by the new stylesheet. Keep the weight and fill axes.
 
-[The atlas pattern](src/assets/textures/atlas-frame.svg) is a local replacement
-for the inaccessible background image in the design export. The app does not
-contact Google to load fonts, icons or the pattern.
+The [illustrated background](src/assets/textures/illustrated-background.png)
+repeats horizontally and vertically around the game. The app loads fonts,
+icons and the background locally.
 
 ## Client diagnostics
 
