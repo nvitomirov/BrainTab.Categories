@@ -6,21 +6,29 @@ namespace BrainTab.Categories.Infrastructure.Persistence.Outbox;
 
 internal sealed class OutboxWorker(
     IServiceScopeFactory scopeFactory,
+    TimeProvider clock,
     ILogger<OutboxWorker> logger) : BackgroundService
 {
-    private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(1);
-
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         using var worker = logger.BeginScope(new Dictionary<string, object> { ["workerName"] = nameof(OutboxWorker) });
+        var backoff = new PollingBackoff(clock);
         while (!stoppingToken.IsCancellationRequested)
         {
+            var failed = false;
+            void ReportFailure(Exception error)
+            {
+                failed = true;
+                logger.LogError(error, "Outbox dispatch failed with {errorCode}", "outbox_publish_failed");
+            }
+
             try
             {
                 await using var scope = scopeFactory.CreateAsyncScope();
                 var dispatcher = scope.ServiceProvider.GetRequiredService<OutboxDispatcher>();
                 if (await dispatcher.DispatchNextAsync(stoppingToken, ReportFailure))
                 {
+                    backoff.Reset();
                     continue;
                 }
             }
@@ -33,10 +41,8 @@ internal sealed class OutboxWorker(
                 ReportFailure(exception);
             }
 
-            await Task.Delay(PollInterval, stoppingToken);
+            var delay = failed ? backoff.Reset() : backoff.OnEmpty();
+            await Task.Delay(delay, clock, stoppingToken);
         }
     }
-
-    private void ReportFailure(Exception error)
-        => logger.LogError(error, "Outbox dispatch failed with {errorCode}", "outbox_publish_failed");
 }
