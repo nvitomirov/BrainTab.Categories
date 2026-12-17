@@ -31,6 +31,7 @@ function visit(path: string, ...responses: Response[]) {
 }
 
 afterEach(() => {
+  sessionStorage.removeItem('roundDraft');
   cleanup();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -466,4 +467,176 @@ it('waits for session validation and then room synchronization before accepting 
   expect(button.disabled).toBe(true);
   act(() => status('online'));
   expect(button.disabled).toBe(false);
+});
+
+function answering(answer = '') {
+  return Response.json({ ...active, round: { ...round, endsAt: new Date(Date.now() + 90000),
+    myAnswers: answer ? [{ columnId: 'city', answer }] : [] } });
+}
+
+async function typeDraft(value: string, base = '') {
+  const request = visit('/room/ABC123', answering(base));
+  fireEvent.change(await screen.findByRole('textbox'), { target: { value } });
+  return request;
+}
+
+function saved(_url: string, init: RequestInit) {
+  return Promise.resolve(Response.json({ ...JSON.parse(String(init.body)), mock: false,
+    roomCode: room.roomCode, roundId: round.roundId, columnId: 'city' }));
+}
+
+it.each([['Atina', ''], ['', 'Atina']])('recovers an edit before debounce on reload (%s)', async (value, base) => {
+  const first = await typeDraft(value, base);
+  cleanup();
+  expect(first).toHaveBeenCalledTimes(3);
+  const request = visit('/room/ABC123', answering(base));
+  request.mockImplementationOnce(saved);
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(4));
+  expect(JSON.parse(request.mock.calls[3][1].body).answer).toBe(value);
+  expect((await screen.findByRole<HTMLInputElement>('textbox')).value).toBe(value);
+  await waitFor(() => expect(sessionStorage.getItem('roundDraft')).toBeNull());
+});
+
+it('recognizes a lost save receipt without sending another write', async () => {
+  const first = await typeDraft('Atina');
+  first.mockRejectedValueOnce(new Error('offline'));
+  await screen.findByRole('alert');
+  cleanup();
+  const request = visit('/room/ABC123', answering('Atina'));
+  await screen.findByRole('textbox');
+  expect(request).toHaveBeenCalledTimes(3);
+  expect(sessionStorage.getItem('roundDraft')).toBeNull();
+});
+
+it.each([true, false])('requires a choice for conflicting edits, mine=%s', async mine => {
+  await typeDraft('Atina', 'Ada');
+  cleanup();
+  const request = visit('/room/ABC123', answering('Apatin'));
+  const choice = await screen.findByText(mine ? 'Koristi moj odgovor' : 'Koristi odgovor sa servera');
+  expect(request).toHaveBeenCalledTimes(3);
+  expect(screen.getByText('Završi moj unos').hasAttribute('disabled')).toBe(true);
+  request.mockImplementationOnce(saved);
+  fireEvent.click(choice);
+  await waitFor(() => expect(sessionStorage.getItem('roundDraft')).toBeNull());
+  expect(request).toHaveBeenCalledTimes(mine ? 4 : 3);
+  expect(screen.getByRole<HTMLInputElement>('textbox').value).toBe(mine ? 'Atina' : 'Apatin');
+});
+
+it('recovers the original submit ID but waits for explicit retry', async () => {
+  const first = visit('/room/ABC123', answering());
+  first.mockRejectedValueOnce(new Error('offline'));
+  fireEvent.click(await screen.findByText('Završi moj unos'));
+  await screen.findByRole('alert');
+  cleanup();
+  const next = visit('/room/ABC123', answering());
+  const retry = await screen.findByText('Ponovi predaju');
+  expect(next).toHaveBeenCalledTimes(3);
+  next.mockRejectedValueOnce(new Error('offline'));
+  fireEvent.click(retry);
+  await screen.findByRole('alert');
+  expect(next.mock.calls[3][1].body).toBe(first.mock.calls[3][1].body);
+});
+
+it('saves an offline edit automatically only after room recovery', async () => {
+  const request = visit('/room/ABC123', answering());
+  const input = await screen.findByRole('textbox');
+  const status = vi.mocked(watchRoom).mock.calls.at(-1)![3];
+  act(() => status('offline'));
+  fireEvent.change(input, { target: { value: 'Ada' } });
+  act(() => status('synchronizing'));
+  expect(request).toHaveBeenCalledTimes(3);
+  request.mockImplementationOnce(saved);
+  act(() => status('online'));
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(4));
+  expect(JSON.parse(request.mock.calls[3][1].body).answer).toBe('Ada');
+});
+
+it('retains a newer revision while an earlier save completes', async () => {
+  const request = await typeDraft('Ada');
+  let complete!: () => void;
+  request.mockImplementationOnce((url, init) => new Promise(resolve => {
+    complete = () => resolve(saved(url, init));
+  }));
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(4));
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Atina' } });
+  request.mockRejectedValueOnce(new Error('offline'));
+  await act(async () => { complete(); });
+  await screen.findByRole('alert');
+  const [pending] = JSON.parse(sessionStorage.getItem('roundDraft')!).edits;
+  expect(pending).toMatchObject({ answer: 'Atina', baseAnswer: 'Ada', revision: 2 });
+  expect(pending.id).not.toBe(JSON.parse(request.mock.calls[3][1].body).commandId);
+});
+
+it('verifies a replayed receipt against current private answers', async () => {
+  const first = await typeDraft('Atina');
+  first.mockRejectedValueOnce(new Error('offline'));
+  await screen.findByRole('alert');
+  cleanup();
+  const next = visit('/room/ABC123', answering());
+  next.mockImplementationOnce(saved).mockResolvedValueOnce(answering('Ada'));
+  await screen.findByText('Koristi odgovor sa servera');
+  expect(next.mock.calls[3][1].body).toBe(first.mock.calls[3][1].body);
+  expect(next.mock.calls[4][0]).toBe('/api/rooms/ABC123');
+  expect(sessionStorage.getItem('roundDraft')).toContain('Atina');
+});
+
+it('erases private drafts on tab replacement and ignores late acknowledgements', async () => {
+  const request = await typeDraft('Ada');
+  let complete!: () => void;
+  request.mockImplementationOnce((url, init) => new Promise(resolve => {
+    complete = () => resolve(saved(url, init));
+  }));
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(4));
+  const status = vi.mocked(watchRoom).mock.calls.at(-1)![3];
+  act(() => status('replaced'));
+  expect(sessionStorage.getItem('roundDraft')).toBeNull();
+  await act(async () => { complete(); });
+  expect(sessionStorage.getItem('roundDraft')).toBeNull();
+});
+
+it('drops local data when the server has finalized answers', async () => {
+  await typeDraft('Ada');
+  cleanup();
+  const request = visit('/room/ABC123', Response.json({ ...active, round: { ...round,
+    submittedAt: receipt.submittedAt, myAnswers: [{ columnId: 'city', answer: 'Atina' }] } }));
+  const input = await screen.findByRole<HTMLInputElement>('textbox');
+  expect(input.value).toBe('Atina');
+  expect(input.disabled).toBe(true);
+  expect(sessionStorage.getItem('roundDraft')).toBeNull();
+  expect(request).toHaveBeenCalledTimes(3);
+});
+
+it('never assumes missing private answers mean empty cells', async () => {
+  await typeDraft('Ada');
+  cleanup();
+  const next = visit('/room/ABC123', Response.json({ ...active, round: { ...round, myAnswers: null } }));
+  await screen.findByRole('alert');
+  expect(next).toHaveBeenCalledTimes(3);
+  expect(sessionStorage.getItem('roundDraft')).toContain('Ada');
+});
+
+it('clears expired drafts without replaying them', async () => {
+  await typeDraft('Ada');
+  cleanup();
+  const next = visit('/room/ABC123', Response.json({ ...active, round: { ...round, endsAt: new Date(0) } }));
+  const input = await screen.findByRole<HTMLInputElement>('textbox');
+  expect(input.disabled).toBe(true);
+  expect(sessionStorage.getItem('roundDraft')).toBeNull();
+  expect(next).toHaveBeenCalledTimes(3);
+});
+
+it('removes pending answers on session expiry', async () => {
+  const request = await typeDraft('Ada');
+  request.mockResolvedValueOnce(new Response(null, { status: 401 }));
+  await waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/istekla/i));
+  expect(sessionStorage.getItem('roundDraft')).toBeNull();
+});
+
+it('saves normally when browser storage cannot be written', async () => {
+  vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('quota'); });
+  const request = await typeDraft('Ada');
+  request.mockImplementationOnce(saved);
+  await screen.findByText(/Pregledač ne može/);
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(4));
+  expect(screen.getByRole<HTMLInputElement>('textbox').value).toBe('Ada');
 });

@@ -14,6 +14,9 @@ interface RoundScreenProps {
   sending?: boolean;
   retry?: boolean;
   error?: string;
+  notice?: string;
+  conflicts?: Map<string, string>;
+  onResolve?: (category: string, mine: boolean) => void;
   connectionStatus: ConnectionStatus;
   autosaveState: 'idle' | 'saving' | 'saved' | 'error';
   clockOffsetMs: number;
@@ -23,7 +26,7 @@ interface RoundScreenProps {
 
 export const RoundScreen: React.FC<RoundScreenProps> = ({
   room,
-  playerId, labels, sending, retry, error,
+  playerId, labels, sending, retry, error, notice, conflicts, onResolve,
   connectionStatus,
   autosaveState,
   clockOffsetMs,
@@ -94,6 +97,21 @@ export const RoundScreen: React.FC<RoundScreenProps> = ({
         </span>
       </div>
 
+      {notice && !locked && <p role="status">{notice}</p>}
+      {Array.from(conflicts ?? []).map(([category, server]) => (
+        <section key={category} className="rounded-md bg-warning-container text-on-warning-container p-4 space-y-2">
+          <p role="alert">{labels?.[category] ?? category} — {t('game:conflict')}</p>
+          <p>{t('game:localValue')} <bdi>{room.myAnswers[category] || t('game:emptyValue')}</bdi></p>
+          <p>{t('game:serverValue')} <bdi>{server || t('game:emptyValue')}</bdi></p>
+          <div className="flex flex-wrap gap-3">
+            {[true, false].map(mine => <button key={String(mine)} type="button"
+              className="rounded-full border px-4 py-2 disabled:opacity-60"
+              disabled={locked || connectionStatus !== 'connected'} onClick={() => onResolve?.(category, mine)}>
+              {t(mine ? 'game:useMine' : 'game:useServer')}
+            </button>)}
+          </div>
+        </section>
+      ))}
       <main className="grid grid-cols-1 md:grid-cols-2 gap-2 md:gap-4 flex-1 items-start">
         {room.categories.map((category) => {
           const val = room.myAnswers[category] ?? '';
@@ -115,7 +133,7 @@ export const RoundScreen: React.FC<RoundScreenProps> = ({
                 maxLength={60}
                 value={val}
                 onChange={(e) => onUpdateAnswer(category, e.target.value)}
-                disabled={locked || retry}
+                disabled={locked || retry || conflicts?.has(category)}
                 placeholder={t('game:placeholder', { letter: room.letter })}
                 className="w-full rounded-md bg-surface-container-low border border-outline-variant px-4 py-2.5 font-body text-body-lg text-on-surface focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
               />
@@ -131,7 +149,7 @@ export const RoundScreen: React.FC<RoundScreenProps> = ({
               : secondsLeft === 0 ? t('game:expired')
               : t('game:autosave')}
           </span>
-          <button type="button" disabled={connectionStatus !== 'connected' || !!sending || !!submitted || (locked && !retry)} onClick={onFinishEarly}
+          <button type="button" disabled={connectionStatus !== 'connected' || !!conflicts?.size || locked} onClick={onFinishEarly}
             className="rounded-full border border-outline-variant px-5 py-2.5 font-label text-label-lg bg-pastel-mint text-on-pastel-mint disabled:opacity-60 cursor-pointer">
             {submitted ? t('game:finished') : sending ? t('game:sending') : retry ? t('game:retrySubmit') : t('game:submit')}
           </button>
