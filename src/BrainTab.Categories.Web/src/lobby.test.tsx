@@ -17,6 +17,10 @@ const room = {
 };
 
 function visit(path: string, ...responses: Response[]) {
+  vi.mocked(watchRoom).mockImplementation((_code, _id, _refresh, status) => {
+    status('online');
+    return () => {};
+  });
   window.history.replaceState(null, '', path);
   const request = vi.fn().mockResolvedValueOnce(Response.json(profile))
     .mockResolvedValueOnce(Response.json({ participant: profile, expiresAt: new Date(Date.now() + 86400000), mock: false }));
@@ -303,10 +307,17 @@ it('restores a private decision on reconnect after a rejected vote', async () =>
   const [, , refresh, status] = vi.mocked(watchRoom).mock.calls.at(-1)!;
   act(() => status('offline'));
   await screen.findByText('Obnavljamo vezu…');
+  act(() => status('synchronizing'));
+  await screen.findByText('Osvežavamo stanje igre…');
+  const accept = screen.getByRole<HTMLButtonElement>('button', { name: 'Prihvati' });
+  expect(accept.disabled).toBe(true);
+  fireEvent.click(accept);
+  expect(request).toHaveBeenCalledTimes(5);
   const restored = JSON.parse(JSON.stringify(confirmed));
   restored.round.review.answers[1].myVote = true;
   request.mockResolvedValueOnce(Response.json(restored));
-  await act(async () => { status('online'); await refresh(); });
+  await act(async () => { await refresh(); status('online'); });
+  expect(accept.disabled).toBe(false);
   await waitFor(() => expect(screen.getByRole('button', { name: 'Prihvati' }).getAttribute('aria-pressed')).toBe('true'));
   expect(screen.queryByRole('alert')).toBeNull();
 });
@@ -339,6 +350,20 @@ it('shows the selected player, examples only when supplied and actual rejection 
   expect(screen.getAllByText('0 bodova').length).toBe(3);
   expect(screen.getByText(/1\/1 odbilo/)).toBeTruthy();
   expect(screen.queryByText(/Primer za slovo/)).toBeNull();
+});
+
+it('blocks readiness until the room is synchronized', async () => {
+  const request = visit('/room/ABC123', Response.json(resultsRoom()));
+  const button = await screen.findByRole<HTMLButtonElement>('button', { name: 'Spreman za sledeću rundu' });
+  const [, , , status] = vi.mocked(watchRoom).mock.calls.at(-1)!;
+  for (const phase of ['offline', 'synchronizing'] as const) {
+    act(() => status(phase));
+    expect(button.disabled).toBe(true);
+    fireEvent.click(button);
+    expect(request.mock.calls.some(([url]) => url.endsWith('/continue'))).toBe(false);
+  }
+  act(() => status('online'));
+  expect(button.disabled).toBe(false);
 });
 
 it('locks confirmed readiness even when an older snapshot is returned and resumes on the next event', async () => {

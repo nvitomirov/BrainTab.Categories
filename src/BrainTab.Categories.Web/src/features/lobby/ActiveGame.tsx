@@ -32,6 +32,7 @@ export function ActiveGame({ room, round, offline, refresh, expire }: Props) {
   const writes = useRef<Promise<void> | null>(null);
   const submission = useRef<string | null>(null);
   const busy = useRef(false);
+  const online = useRef(!offline);
   const submitted = confirmed || !!round.submittedAt ||
     room.members.some(m => m.playerId === room.currentPlayerId && m.submittedRound);
   const expiredColumn = useRef<string | null>(null);
@@ -46,8 +47,12 @@ export function ActiveGame({ room, round, offline, refresh, expire }: Props) {
 
   useEffect(() => () => clearTimeout(timer.current), []);
   useEffect(() => {
-    if (locked) clearTimeout(timer.current);
-  }, [locked]);
+    online.current = !offline;
+    if (locked || offline) {
+      clearTimeout(timer.current);
+      if (!writes.current) setSaving(false);
+    }
+  }, [locked, offline]);
 
   function failed(reason: unknown, message: RoundError) {
     if (reason instanceof ApiError && reason.status === 401) return expire();
@@ -68,6 +73,7 @@ export function ActiveGame({ room, round, offline, refresh, expire }: Props) {
     setSaving(true);
     const drain = async () => {
       while (pending.current.size) {
+        if (!online.current) throw new Error('Room recovery in progress');
         const [column, edit] = pending.current.entries().next().value!;
         await saveAnswer(room.roomCode, round.roundId, column, edit.answer, edit.id);
         if (pending.current.get(column) === edit) pending.current.delete(column);
@@ -84,6 +90,7 @@ export function ActiveGame({ room, round, offline, refresh, expire }: Props) {
     if (locked || busy.current || submission.current) return;
     setDraft(previous => ({ ...previous, [column]: answer }));
     pending.current.set(column, { answer, id: crypto.randomUUID() });
+    if (offline) return;
     setError('');
     setSaving(true);
     clearTimeout(timer.current);
@@ -93,12 +100,13 @@ export function ActiveGame({ room, round, offline, refresh, expire }: Props) {
   }
 
   async function finish() {
-    if (submitted || busy.current || (locked && !submission.current)) return;
+    if (offline || submitted || busy.current || (locked && !submission.current)) return;
     busy.current = true;
     setSending(true);
     setError('');
     try {
       await flush();
+      if (!online.current) return;
       if (submission.current) logger.info('round.submit_retry');
       submission.current ??= crypto.randomUUID();
       await submitAnswers(room.roomCode, round.roundId, submission.current);
@@ -124,7 +132,7 @@ export function ActiveGame({ room, round, offline, refresh, expire }: Props) {
       formatted={formatted} offline={offline} closed={!secondsLeft}>
       {[...own, ...others].map(item => <ReviewAnswer key={JSON.stringify([review.column.id, item.answerId])}
         room={room} roundId={round.roundId} columnId={review.column.id} item={item}
-        closed={!secondsLeft} expire={expire} refresh={refresh} />)}
+        closed={offline || !secondsLeft} expire={expire} refresh={refresh} />)}
       {!review.answers.length && <p>{t('review:none')}</p>}
     </VotingScreen>;
   }
@@ -141,6 +149,7 @@ export function ActiveGame({ room, round, offline, refresh, expire }: Props) {
   }} labels={Object.fromEntries(columns.map(c => [c.id, c.name]))}
     playerId={room.currentPlayerId} sending={sending} retry={!!submission.current && !submitted && !sending}
     error={error && t(`errors:${error}`)} connectionStatus={offline ? 'reconnecting' : 'connected'}
-    autosaveState={error ? 'error' : saving ? 'saving' : 'saved'} clockOffsetMs={room.clockOffsetMs ?? 0}
+    autosaveState={error ? 'error' : saving ? 'saving' : pending.current.size ? 'idle' : 'saved'}
+    clockOffsetMs={room.clockOffsetMs ?? 0}
     onUpdateAnswer={change} onFinishEarly={() => void finish()} />;
 }

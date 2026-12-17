@@ -104,7 +104,7 @@ export function ResultsScreen({ code, roundNumber, letter, playerId, players, me
         </p> : me && <>
           {failed && <p className="text-error" role="alert">{t('results:retry')}</p>}
           <button type="button" className="rounded-full bg-pastel-mint text-on-pastel-mint border border-outline-variant px-5 py-3 disabled:opacity-60"
-            disabled={pending} onClick={onConfirm}>{pending ? t('results:pending') : t('results:next')}</button>
+            disabled={offline || pending} onClick={onConfirm}>{pending ? t('results:pending') : t('results:next')}</button>
         </>}
       </footer>
     </div>

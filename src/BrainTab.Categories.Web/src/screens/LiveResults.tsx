@@ -31,7 +31,7 @@ export function LiveResults({ room, round, results, home, expire, refresh, offli
   const me = members.find(member => member.playerId === room.currentPlayerId);
 
   async function confirm() {
-    if (busy.current || !me?.isActive || me.readyForNext) return;
+    if (offline || busy.current || !me?.isActive || me.readyForNext) return;
     busy.current = true;
     if (state === 'failed') logger.info('round.confirm_retry');
     setState('pending');

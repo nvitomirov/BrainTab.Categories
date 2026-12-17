@@ -104,6 +104,7 @@ function Lobby({ expire }: SessionProps) {
   const [action, choose] = useState<'leave' | 'finish' | null>(null);
   const room = query.error instanceof ApiError && [403, 404].includes(query.error.status) ? undefined : query.data;
   const status = useLiveRoom(room);
+  const recovering = status !== 'online' || query.isError;
   const home = () => navigate('/');
   if (query.isPending) return <p role="status">{t('lobby:loading')}</p>;
   if (status === 'replaced') return <main className="lined-paper mx-auto max-w-md p-6">
@@ -113,7 +114,11 @@ function Lobby({ expire }: SessionProps) {
   if (!room) return <main role="alert">{roomError(query.error)} <button onClick={home}>{t('common:home')}</button></main>;
   const leave = () => choose('leave');
   return <>
-    <LifecycleControls expire={expire} room={room} action={action} choose={choose} home={() => {
+    {status !== 'online' && <p role="status" className="text-center">
+      {t(status === 'synchronizing' ? 'lobby:synchronizing'
+        : status === 'connecting' ? 'lobby:connecting' : 'lobby:offline')}
+    </p>}
+    <LifecycleControls expire={expire} room={room} action={action} choose={choose} recovering={recovering} home={() => {
       client.removeQueries({ queryKey: ['room', code] });
       home();
     }} refresh={() => void query.refetch()} />
@@ -125,15 +130,15 @@ function Lobby({ expire }: SessionProps) {
   if (room.phase === 'reviewing' && room.round?.waitingForNext)
     return <p className="text-center">{t('lobby:waitNext')}</p>;
   if (room?.phase === 'results' && room.round?.results)
-    return <LiveResults key={room.round.roundId} offline={status === 'offline' || query.isError}
-      refresh={() => void query.refetch()} expire={expire} room={room} round={room.round} results={room.round.results} home={home} />;
+    return <LiveResults key={room.round.roundId} offline={recovering}
+      refresh={() => void query.refetch()} expire={expire} room={room} round={room.round} results={room.round.results} home={leave} />;
   if (room?.phase === 'results') return <main className="lined-paper max-w-md mx-auto rounded-lg p-6">
     <h1 className="font-headline text-headline-lg">{t('review:complete')}</h1>
     <button className="underline mt-4" onClick={leave}>{t('review:home')}</button>
   </main>;
   if (room?.round && (room.phase === 'answering' || room.phase === 'reviewing')) {
     return <ActiveGame key={room.round.roundId} room={room} round={room.round}
-      refresh={() => void query.refetch()} expire={expire} offline={status === 'offline' || query.isError} />;
+      refresh={() => void query.refetch()} expire={expire} offline={recovering} />;
   }
   if (!room || query.isError || room.phase !== 'lobby') {
     return <main className="lined-paper max-w-md mx-auto p-6 rounded-lg">
@@ -143,11 +148,8 @@ function Lobby({ expire }: SessionProps) {
     </main>;
   }
   return <>
-    {status === 'offline' && <p role="status" className="text-center">
-      {t('lobby:offline')}
-    </p>}
     {start.error && <p role="alert">{roomError(start.error)}</p>}
-    <WaitingRoomScreen onStartRound={room.members.filter(m => m.isActive).length >= 2 && !start.isPending ? () => start.mutate() : undefined}
+    <WaitingRoomScreen onStartRound={!recovering && room.members.filter(m => m.isActive).length >= 2 && !start.isPending ? () => start.mutate() : undefined}
       playerId={room.currentPlayerId} onLeave={leave} room={{
       code: room.roomCode, invitationPath: room.invitationPath, hostId: room.hostPlayerId,
       maxSeats: room.configuration.playerCapacity, roundDurationSec: room.configuration.roundDurationSeconds,
