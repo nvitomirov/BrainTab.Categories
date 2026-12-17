@@ -190,8 +190,11 @@ After the initial migration-only workflow succeeds:
    Leave automatic deployments **off**.
 4. Set `BRAINTAB_POSTGRESQL` to the runtime connection string below and
    `BRAINTAB_POSTGRES_PASSWORD` to the runtime role's password, not the migration password.
-5. If a CA is required, add a Render secret file named `supabase-ca.crt` and add
-   `Root Certificate=/etc/secrets/supabase-ca.crt` to the runtime connection string.
+5. For the shared Supabase pooler, include
+   `Root Certificate=/app/supabase-ca.crt` in the runtime connection string.
+   The image downloads the public Supabase root at build time and verifies its SHA-256.
+   When the issuer changes, verify the replacement, update the Dockerfile and image
+   test together, and rotate `SUPABASE_CA_CERT` in GitHub before deploying.
 6. Confirm `PORT=8080`, `ASPNETCORE_HTTP_PORTS=8080`,
    `ASPNETCORE_ENVIRONMENT=Production` and `Deployment__RequireDatabase=true`.
 7. Copy the deploy hook into the GitHub environment secret. Set
@@ -200,7 +203,7 @@ After the initial migration-only workflow succeeds:
 Runtime connection example:
 
 ```text
-Host=<copied-session-pooler-host>;Port=5432;Database=postgres;Username=categories_app.<project-ref>;SSL Mode=VerifyFull;Maximum Pool Size=10;Timeout=10;Command Timeout=30
+Host=<copied-session-pooler-host>;Port=5432;Database=postgres;Username=categories_app.<project-ref>;SSL Mode=VerifyFull;Maximum Pool Size=10;Timeout=10;Command Timeout=30;Root Certificate=/app/supabase-ca.crt
 ```
 
 Render provides `RENDER_GIT_COMMIT` at build time. The Dockerfile embeds it in the

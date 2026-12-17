@@ -26,8 +26,10 @@ internal static class DeploymentHosting
             OnPrepareResponse = context =>
             {
                 var name = context.File.Name;
-                var separator = name.LastIndexOf('-');
                 var extension = name.LastIndexOf('.');
+                // Vite's eight-character hash can itself contain a dash.
+                var separator = extension >= 9 && name[extension - 9] == '-'
+                    ? extension - 9 : name.LastIndexOf('-');
                 var versioned = context.Context.Request.Path.StartsWithSegments("/assets") &&
                     separator >= 0 && extension > separator + 6 &&
                     name[(separator + 1)..extension].All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-');
