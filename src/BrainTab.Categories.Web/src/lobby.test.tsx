@@ -193,7 +193,7 @@ it('restores a private vote, allows changing it and closes review on refresh', a
   const request = visit('/room/ABC123', Response.json({ ...active, phase: 'reviewing', round: { ...round, review } }));
   const reject = await screen.findByRole('button', { name: 'Odbij' });
   expect(reject.getAttribute('aria-pressed')).toBe('true');
-  request.mockImplementationOnce(async (url, init) => Response.json({ ...JSON.parse(init.body),
+  request.mockImplementationOnce(async (_url, init) => Response.json({ ...JSON.parse(init.body),
     roundId: round.roundId, roomCode: room.roomCode, answerId: 'm2', voterId: 'm1', mock: false }));
   const accept = screen.getByRole('button', { name: 'Prihvati' });
   fireEvent.click(accept);

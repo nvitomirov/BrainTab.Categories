@@ -13,7 +13,7 @@ it('resolves every declared key in the default locale', () => {
   }
 });
 
-// This guard must fail compilation if unknown keys ever become valid.
+// eslint-disable-next-line no-constant-condition -- Compile-time check only. Unknown keys must fail compilation.
 if (false) {
   // @ts-expect-error Unknown key in a known namespace.
   i18n.t('common:missingTranslation');
