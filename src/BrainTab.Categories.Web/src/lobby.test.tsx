@@ -434,3 +434,36 @@ it('retries leaving with the same command ID after losing the receipt', async ()
   expect(request.mock.calls[5][0]).toBe('/api/rooms/ABC123/leave');
   expect(request.mock.calls[5][1].body).toEqual(request.mock.calls[3][1].body);
 });
+
+it('blocks creation until the session check completes', async () => {
+  const request = visit('/create');
+  const create = await screen.findByText('Napravi sobu');
+  let finish!: (response: Response) => void;
+  request.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  act(() => { window.dispatchEvent(new Event('online')); });
+  expect(create.closest('fieldset')?.disabled).toBe(true);
+  await act(async () => { finish(Response.json({
+    participant: profile, expiresAt: new Date(Date.now() + 86400000), mock: false,
+  })); });
+  expect(create.closest('fieldset')?.disabled).toBe(false);
+});
+
+it('waits for session validation and then room synchronization before accepting readiness', async () => {
+  const request = visit('/room/ABC123', Response.json(resultsRoom()));
+  const button = await screen.findByRole<HTMLButtonElement>('button', { name: 'Spreman za sledeću rundu' });
+  const [, , , status, wake] = vi.mocked(watchRoom).mock.calls.at(-1)!;
+  const resume = vi.fn(() => status('synchronizing'));
+  wake!.addEventListener('resume', resume);
+  let finish!: (response: Response) => void;
+  request.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  act(() => { window.dispatchEvent(new Event('online')); });
+  expect(button.disabled).toBe(true);
+  expect(resume).not.toHaveBeenCalled();
+  await act(async () => { finish(Response.json({
+    participant: profile, expiresAt: new Date(Date.now() + 86400000), mock: false,
+  })); });
+  expect(resume).toHaveBeenCalledOnce();
+  expect(button.disabled).toBe(true);
+  act(() => status('online'));
+  expect(button.disabled).toBe(false);
+});

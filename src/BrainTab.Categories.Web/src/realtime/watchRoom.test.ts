@@ -1,3 +1,4 @@
+import { saveAnswer } from '../api/rooms';
 import { logger } from '../observability/logger';
 import { afterEach, expect, it, vi } from 'vitest';
 import { watchRoom } from './watchRoom';
@@ -68,8 +69,9 @@ function setup() {
   vi.spyOn(HubConnectionBuilder.prototype, 'build').mockReturnValue(connection);
   const refresh = vi.fn();
   const status = vi.fn();
-  const dispose = watchRoom('ABC123', 'r1', refresh, status);
-  return { start, stop, invoke, on, reconnecting, reconnected, refresh, status, dispose };
+  const wake = new EventTarget();
+  const dispose = watchRoom('ABC123', 'r1', refresh, status, wake);
+  return { wake, start, stop, invoke, on, reconnecting, reconnected, refresh, status, dispose };
 }
 
 it('subscribes before the first refresh, filters events and resubscribes after disconnection', async () => {
@@ -130,4 +132,56 @@ it('stops the replaced tab and prevents it from resuming the session', async () 
   await reconnected.mock.calls[0][0]();
   expect(invoke.mock.calls.length).toBe(calls);
   dispose();
+});
+
+it.each(['online', 'replaced', 'unavailable'])('checks ownership after a negative heartbeat: %s', async expected => {
+  vi.useFakeTimers();
+  const { invoke, status, dispose } = setup();
+  try {
+    await vi.advanceTimersByTimeAsync(0);
+    invoke.mockResolvedValueOnce(false).mockResolvedValueOnce(expected === 'online'
+      ? { subscribed: true } : { [expected]: true });
+    await vi.advanceTimersByTimeAsync(15000);
+    expect(invoke).toHaveBeenLastCalledWith('Resume', 'ABC123', expect.any(String));
+    expect(status).toHaveBeenLastCalledWith(expected);
+    if (expected !== 'online') {
+      await vi.advanceTimersByTimeAsync(60000);
+      expect(invoke).toHaveBeenCalledTimes(3);
+    }
+  } finally { dispose(); }
+});
+
+it('checks only inactive tab conflicts and never repeats a write or takes over', async () => {
+  const { invoke, status, dispose } = setup();
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json({}, { status: 409 }))
+    .mockResolvedValueOnce(Response.json({ code: 'INACTIVE_GAME_TAB' }, { status: 409 }));
+  vi.stubGlobal('fetch', fetch);
+  try {
+    await vi.waitFor(() => expect(status).toHaveBeenCalledWith('online'));
+    const write = () => saveAnswer('ABC123', 'r', 'city', 'A', 'id');
+    await expect(write()).rejects.toMatchObject({ code: 'CONFLICT' });
+    expect(invoke).toHaveBeenCalledTimes(1);
+    invoke.mockResolvedValueOnce({ replaced: true });
+    await expect(write()).rejects.toMatchObject({ code: 'INACTIVE_GAME_TAB' });
+    await vi.waitFor(() => expect(status).toHaveBeenLastCalledWith('replaced'));
+    expect(invoke).toHaveBeenLastCalledWith('Resume', 'ABC123', expect.any(String));
+    expect(fetch).toHaveBeenCalledTimes(2);
+  } finally { vi.unstubAllGlobals(); dispose(); }
+});
+
+it('resumes once after session validation and waits for the personalized snapshot', async () => {
+  const { wake, status, refresh, invoke, dispose } = setup();
+  try {
+    await vi.waitFor(() => expect(status).toHaveBeenLastCalledWith('online'));
+    let finish!: (ok: boolean) => void;
+    refresh.mockReturnValueOnce(new Promise<boolean>(resolve => { finish = resolve; }));
+    wake.dispatchEvent(new Event('resume'));
+    wake.dispatchEvent(new Event('resume'));
+    await vi.waitFor(() => expect(refresh).toHaveBeenCalledTimes(2));
+    expect(status).toHaveBeenLastCalledWith('synchronizing');
+    expect(invoke).toHaveBeenCalledTimes(2);
+    expect(invoke).toHaveBeenLastCalledWith('Resume', 'ABC123', expect.any(String));
+    finish(true);
+    await vi.waitFor(() => expect(status).toHaveBeenLastCalledWith('online'));
+  } finally { dispose(); }
 });

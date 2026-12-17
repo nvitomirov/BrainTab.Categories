@@ -16,7 +16,7 @@ public sealed class ActiveGameTabMiddleware(RequestDelegate next)
             Guid? tab = Guid.TryParse(http.Request.Headers["X-Game-Tab"], out var tabId) ? tabId : null;
             if (!await lifecycle.MayWriteAsync(participant, code.ToUpperInvariant(), tab, http.RequestAborted))
             {
-                await Results.Conflict(new { error = "This tab is no longer active." }).ExecuteAsync(http);
+                await Results.Conflict(new { code = "INACTIVE_GAME_TAB", error = "This tab is no longer active." }).ExecuteAsync(http);
                 return;
             }
         }

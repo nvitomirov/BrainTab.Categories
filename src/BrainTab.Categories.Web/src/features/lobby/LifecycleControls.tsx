@@ -36,6 +36,7 @@ export function LifecycleControls({ room, action, choose, home, refresh, recover
       else refresh();
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) return expire();
+      if (error instanceof ApiError && error.code === 'INACTIVE_GAME_TAB') return;
       setFailed(true);
       refresh();
     } finally {

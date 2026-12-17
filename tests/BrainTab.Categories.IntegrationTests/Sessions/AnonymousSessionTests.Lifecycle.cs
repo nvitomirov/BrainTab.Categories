@@ -68,6 +68,8 @@ public sealed partial class AnonymousSessionTests
         var snapshot = await guest.GetFromJsonAsync<JsonElement>(game.Room);
         snapshot.GetProperty("members")[0].GetProperty("status").GetString().Should().Be("disconnected");
         clock.Now = clock.Now.AddSeconds(61);
+        var denied = await second.InvokeAsync<JsonElement>("Resume", game.Code, active);
+        denied.GetProperty("unavailable").GetBoolean().Should().BeTrue();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         while ((await guest.GetFromJsonAsync<JsonElement>(game.Room, timeout.Token)).GetProperty("hostPlayerId").GetGuid() != game.GuestId)
             await Task.Delay(200, timeout.Token);

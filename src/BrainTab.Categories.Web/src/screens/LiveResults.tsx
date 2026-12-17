@@ -42,6 +42,7 @@ export function LiveResults({ room, round, results, home, expire, refresh, offli
     } catch (error) {
       if (!mounted.current) return;
       if (error instanceof ApiError && error.status === 401) return expire();
+      if (error instanceof ApiError && error.code === 'INACTIVE_GAME_TAB') return setState('idle');
       setState('failed');
     } finally {
       busy.current = false;
