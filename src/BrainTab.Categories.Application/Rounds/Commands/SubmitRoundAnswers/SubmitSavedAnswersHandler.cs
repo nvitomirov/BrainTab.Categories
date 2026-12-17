@@ -40,9 +40,9 @@ public sealed class SubmitSavedAnswersHandler(ICurrentParticipant current, ISubm
                 var (first, review) = round.SubmitSavedAnswers(memberId, now);
                 return new SubmittedAnswers(now, first, review);
             }
-            catch (InvalidOperationException exception)
+            catch (InvalidOperationException)
             {
-                throw new ApplicationRequestException(ApplicationRequestFailure.Conflict, exception.Message);
+                throw new ApplicationRequestException(ApplicationRequestFailure.Conflict, "Answers cannot be submitted in the current round state.");
             }
         }, cancellationToken);
     }

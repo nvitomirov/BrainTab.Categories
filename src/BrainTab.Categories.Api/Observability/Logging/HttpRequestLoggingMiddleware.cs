@@ -11,7 +11,9 @@ internal sealed partial class HttpRequestLoggingMiddleware(
 
     public async Task InvokeAsync(HttpContext context)
     {
-        using var requestScope = logger.BeginScope(new Dictionary<string, object> { ["requestId"] = Guid.NewGuid() });
+        var identity = new RequestLogIdentity(Guid.NewGuid());
+        context.Features.Set(identity);
+        using var requestScope = logger.BeginScope(new Dictionary<string, object> { ["requestId"] = identity.Id });
         var route = (context.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText;
         if (!_settings.Enabled || route == "/hubs/game")
         {
@@ -40,14 +42,20 @@ internal sealed partial class HttpRequestLoggingMiddleware(
         }
         finally
         {
-            int? status = result == Execution.Completed || context.Response.HasStarted ? context.Response.StatusCode : null;
-            using var scope = BeginCompletionScope(context, status, result);
+            var returned = result == Execution.Completed;
+            var termination = context.Features.Get<RequestTermination>();
+            if (termination is not null)
+                result = termination.Cancelled ? Execution.Cancelled : Execution.Failed;
+            int? status = context.Response.HasStarted ||
+                (returned && result != Execution.Cancelled && termination?.NoResponse != true)
+                ? context.Response.StatusCode : null;
+            using var scope = BeginCompletionScope(logger, context, status, result == Execution.Failed);
             Record(method, route, swagger, status, result, clock.GetElapsedTime(start).TotalMilliseconds);
         }
     }
 
     // The endpoint scope ends before the response is written. Restore its approved fields for completion.
-    private IDisposable? BeginCompletionScope(HttpContext context, int? status, Execution result)
+    internal static IDisposable? BeginCompletionScope(ILogger logger, HttpContext context, int? status, bool failed)
     {
         var operation = context.Features.Get<OperationContext>();
         var command = context.Features.Get<CommandFields>();
@@ -63,9 +71,9 @@ internal sealed partial class HttpRequestLoggingMiddleware(
             {
                 true => "Replayed",
                 false => "Executed",
-                _ when result == Execution.Failed || status >= 500 => "Failed",
+                _ when failed || status >= 500 => "Failed",
                 _ when status >= 400 => "Rejected",
-                _ when result == Execution.Completed && command.Name == GameCommand.SubmitVote => "Executed",
+                _ when status is >= 200 and < 300 && command.Name == GameCommand.SubmitVote => "Executed",
                 _ => null
             };
             if (outcome is not null) fields["commandOutcome"] = outcome;

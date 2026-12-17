@@ -39,13 +39,13 @@ public sealed class SaveAnswerHandler(ICurrentParticipant current, ISaveAnswerSt
             {
                 round.SaveAnswer(memberId, new RoundAnswer(columnId, command.Answer), now);
             }
-            catch (ArgumentException exception)
+            catch (ArgumentException)
             {
-                throw new ApplicationRequestException(ApplicationRequestFailure.Invalid, exception.Message);
+                throw new ApplicationRequestException(ApplicationRequestFailure.Invalid, "The answer does not match a column in this round.");
             }
-            catch (InvalidOperationException exception)
+            catch (InvalidOperationException)
             {
-                throw new ApplicationRequestException(ApplicationRequestFailure.Conflict, exception.Message);
+                throw new ApplicationRequestException(ApplicationRequestFailure.Conflict, "The answer cannot be saved in the current round state.");
             }
 
             return new SavedAnswerResult(commandId, command.RoomCode, roundId, columnId, memberId,

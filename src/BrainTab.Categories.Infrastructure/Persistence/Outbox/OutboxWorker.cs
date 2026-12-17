@@ -38,5 +38,5 @@ internal sealed class OutboxWorker(
     }
 
     private void ReportFailure(Exception error)
-        => logger.LogError(error, "Outbox dispatch failed. The pending message will be retried.");
+        => logger.LogError(error, "Outbox dispatch failed with {errorCode}", "outbox_publish_failed");
 }

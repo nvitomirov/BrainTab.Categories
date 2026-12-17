@@ -52,7 +52,8 @@ try
 }
 catch (Exception error) when (error is not HostAbortedException)
 {
-    bootstrap.Fatal(error, "Lifecycle {eventName}", migrating ? "MigrationFailed" : "StartupFailed");
+    bootstrap.Fatal(error, "Lifecycle {eventName} {errorCode}", migrating ? "MigrationFailed" : "StartupFailed",
+        migrating ? "migration_failed" : "startup_failed");
     return 1;
 }
 
@@ -137,6 +138,7 @@ static WebApplication BuildApi(WebApplicationBuilder builder, string? postgres)
     var app = builder.Build();
     app.UseRouting();
     app.UseMiddleware<HttpRequestLoggingMiddleware>();
+    app.UseMiddleware<RequestExceptionMiddleware>();
     app.UseAuthentication();
     app.UseAuthorization();
     app.UseMiddleware<ActiveGameTabMiddleware>();

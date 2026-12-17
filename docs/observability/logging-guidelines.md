@@ -61,6 +61,14 @@ Phase 3 ignores `X-Correlation-ID`. Use W3C `traceparent` for trace propagation 
 
 Before adoption, document the issuing authority, trust boundary, propagation destinations, response behavior and retention. Accept a single nonempty UUID only from an authenticated trusted gateway. Generate a fresh value at the boundary for untrusted, missing, duplicate or malformed input if the contract requires a reference. Never echo raw input. Keep the external reference separate from trace identity, authorization and idempotency. Test spoofing, concurrent isolation, retries and log redaction before enabling forwarding.
 
+## Exception ownership
+
+Unexpected HTTP failures produce one `RequestFailed` diagnostic event. The HTTP completion event uses the same `requestId` and records the status, duration and outcome. Count failures using completion events when HTTP request logging is enabled. The diagnostic event continues to work when completion logging is disabled.
+
+Before the response starts, the API returns HTTP 500 with a generic problem document, the public code `internal_error` and a server-generated request ID. After the response starts, the API aborts the stream and keeps the status already sent. Confirmed request cancellation or host shutdown cancellation does not produce a server error diagnostic. An internal timeout uses the diagnostic code `operation_timeout`. Expected business rejections retain their status and response shape. Some validation and conflict descriptions use fixed public wording.
+
+The logging sink sanitizes events before handing them off to the output sink. Keep this boundary in front of any future output. It removes raw exception objects, rendered messages, payloads and arbitrary scope properties. Store controlled diagnostics for Outbox retries and invalid payloads using `operation_timeout` and `outbox_payload_invalid`. Older `LastError` values may contain exception text. Treat them as sensitive and keep them out of support exports.
+
 ## Example event
 
 This is a logical event after normalization. Compact JSON, Seq and OTLP may encode built-in fields differently. Keep custom field names in lower camel case. Use a stable `eventName` separate from the numeric logging event ID. Reserve `outboxMessageId` for the durable message identifier.

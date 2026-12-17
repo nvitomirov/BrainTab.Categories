@@ -62,6 +62,9 @@ public sealed class OutboxDispatcher(
             await database.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
 
+            if (message.LastError is { } code)
+                logger?.LogWarning("Outbox dispatch recorded {errorCode}", code);
+
             return true;
         }
         catch (Exception error) when (reportFailure is not null && !cancellationToken.IsCancellationRequested)
@@ -82,17 +85,17 @@ public sealed class OutboxDispatcher(
         {
             await _handlers[message.EventType].HandleAsync(message.Id, message.Payload, cancellationToken);
         }
-        catch (TimeoutException exception)
+        catch (TimeoutException)
         {
             message.NextAttemptAt = clock.GetUtcNow().Add(OutboxRetryPolicy.GetDelay(message.AttemptCount));
-            message.LastError = exception.Message;
+            message.LastError = "operation_timeout";
             return;
         }
-        catch (InvalidOutboxMessageException exception)
+        catch (InvalidOutboxMessageException)
         {
             message.InvalidAt = clock.GetUtcNow();
             message.NextAttemptAt = null;
-            message.LastError = exception.Message;
+            message.LastError = "outbox_payload_invalid";
             return;
         }
 

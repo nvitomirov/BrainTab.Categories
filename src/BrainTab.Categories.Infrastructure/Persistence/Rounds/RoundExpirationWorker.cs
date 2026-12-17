@@ -26,7 +26,7 @@ internal sealed class RoundExpirationWorker(
                 }
                 catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
                 {
-                    logger.LogError(exception, "Could not scan for expired rounds. The scan will be retried.");
+                    logger.LogError(exception, "Could not scan for expired rounds with {errorCode}", "round_scan_failed");
                 }
             }
             while (await timer.WaitForNextTickAsync(stoppingToken));
@@ -83,7 +83,7 @@ internal sealed class RoundExpirationWorker(
             }
             catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
             {
-                logger.LogError(exception, "Could not expire round {RoundId}. The round will be retried.", candidate.Id);
+                logger.LogError(exception, "Could not expire round {RoundId} with {errorCode}", candidate.Id, "round_transition_failed");
             }
         }
     }

@@ -27,9 +27,9 @@ public sealed partial class RoomStore
             {
                 await games.SaveStartedGameAsync(room, game, version, cancellationToken);
             }
-            catch (GameStartConflictException exception)
+            catch (GameStartConflictException)
             {
-                throw new ApplicationRequestException(ApplicationRequestFailure.Conflict, exception.Message);
+                throw new ApplicationRequestException(ApplicationRequestFailure.Conflict, "The room changed before the game could start.");
             }
 
             return await ReadViewAsync(room, version + 1, participantId, cancellationToken);
@@ -111,9 +111,9 @@ public sealed partial class RoomStore
         {
             joined = room.Join(participantId);
         }
-        catch (InvalidOperationException exception)
+        catch (InvalidOperationException)
         {
-            throw new ApplicationRequestException(ApplicationRequestFailure.Conflict, exception.Message);
+            throw new ApplicationRequestException(ApplicationRequestFailure.Conflict, "This room cannot accept another player.");
         }
 
         if (joined)
