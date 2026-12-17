@@ -56,6 +56,7 @@ export function ActiveGame({ room, round, offline, refresh, expire }: Props) {
 
   function failed(reason: unknown, message: RoundError) {
     if (reason instanceof ApiError && reason.status === 401) return expire();
+    if (reason instanceof ApiError && reason.code === 'INACTIVE_GAME_TAB') return;
     if (reason instanceof ApiError && reason.status === 409) {
       submission.current = null;
       refresh();

@@ -18,12 +18,13 @@ export const gameTab = resolveGameTab();
 
 export type ErrorCode = 'SESSION_EXPIRED' | 'NETWORK_ERROR' | 'INVALID_RESPONSE' | 'INVALID_CODE'
   | 'NICKNAME_REQUIRED' | 'ROOM_INVALID' | 'NOT_MEMBER' | 'ROOM_NOT_FOUND'
-  | 'ROOM_FULL' | 'GAME_STARTED' | 'CONFLICT' | 'UNKNOWN';
+  | 'ROOM_FULL' | 'GAME_STARTED' | 'INACTIVE_GAME_TAB' | 'CONFLICT' | 'UNKNOWN';
 
 function classify(status: number, data?: { code?: string; error?: string }): ErrorCode {
   if (status === 401) return 'SESSION_EXPIRED';
   if (status === 409) {
     // Compatibility with the current room API until it supplies machine-readable codes.
+    if (data?.code === 'INACTIVE_GAME_TAB' || data?.error === 'This tab is no longer active.') return 'INACTIVE_GAME_TAB';
     if (data?.code === 'ROOM_FULL' || data?.error === 'The room is full.') return 'ROOM_FULL';
     if (data?.code === 'GAME_STARTED' || data?.error === 'The game has already started.') return 'GAME_STARTED';
     return 'CONFLICT';
@@ -37,8 +38,19 @@ export class ApiError extends Error {
   }
 }
 
+// Capture the room listener at dispatch so a late response cannot resume a new visit.
+const inactiveTabs = new Map<string, () => void>();
+export function onInactiveTab(code: string, resume: () => void) {
+  inactiveTabs.set(code, resume);
+  return () => {
+    if (inactiveTabs.get(code) === resume) inactiveTabs.delete(code);
+  };
+}
+
 export async function request<T>(operation: Operation, path: string, schema: ZodType<T>,
   options: RequestInit = {}, onServerDate?: (date: string | null, elapsedMs: number) => void): Promise<T> {
+  const room = /^\/rooms\/([A-Z0-9]{6})\//.exec(path)?.[1];
+  const resume = room ? inactiveTabs.get(room) : undefined;
   const start = performance.now();
   let status = 0;
   let failure: ErrorCode | undefined;
@@ -55,6 +67,7 @@ export async function request<T>(operation: Operation, path: string, schema: Zod
     return result.data;
   } catch (error) {
     failure = error instanceof ApiError ? error.code : 'UNKNOWN';
+    if (failure === 'INACTIVE_GAME_TAB') resume?.();
     throw error;
   } finally {
     recordRequest(operation, start, status, failure, options.signal?.aborted);

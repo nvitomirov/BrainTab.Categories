@@ -53,6 +53,7 @@ export function ReviewAnswer({ room, roundId, columnId, item, closed, expire, re
     } catch (reason) {
       if (!currentColumn(client.getQueryData<Room>(['room', room.roomCode]))) return;
       if (reason instanceof ApiError && reason.status === 401) return expire();
+      if (reason instanceof ApiError && reason.code === 'INACTIVE_GAME_TAB') return;
       setError(reason instanceof ApiError && reason.status === 409
         ? 'closed' : 'unconfirmed');
       refresh();

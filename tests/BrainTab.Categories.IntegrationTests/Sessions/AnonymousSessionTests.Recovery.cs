@@ -91,6 +91,8 @@ public sealed partial class AnonymousSessionTests
         host.DefaultRequestHeaders.Add("X-Game-Tab", stale.ToString());
         using var write = await host.PutAsJsonAsync(game.Answers + "/city", new { commandId = Guid.NewGuid(), answer = "Niš" });
         write.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        var conflict = await write.Content.ReadFromJsonAsync<JsonElement>();
+        conflict.GetProperty("code").GetString().Should().Be("INACTIVE_GAME_TAB");
     }
 
     [Test]

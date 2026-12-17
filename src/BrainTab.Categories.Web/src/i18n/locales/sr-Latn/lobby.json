@@ -6,6 +6,7 @@
   "confirmAction": "Potvrdi",
   "cancelAction": "Odustani",
   "finished": "Igra je završena",
+  "unavailable": "Povratak u ovu sobu više nije moguć.",
   "otherTab": "Igra je otvorena u drugom tabu.",
   "resumeHere": "Nastavi ovde",
   "lostConnection": "{{name}} nema vezu · još {{seconds}} s za povratak",

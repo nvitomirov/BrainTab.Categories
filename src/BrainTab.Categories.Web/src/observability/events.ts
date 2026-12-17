@@ -9,6 +9,8 @@ export type Operation = typeof operations[number];
 export const events = [
   'app.render_failed', 'app.uncaught_error', 'app.unhandled_rejection',
   'http.request_completed', 'http.invalid_response',
+  'session.resume_started', 'session.resume_completed', 'session.resume_failed',
+  'room.tab_replaced', 'room.lease_recovered',
   'session.created', 'session.restored', 'session.expired', 'session.renewed',
   'session.renew_failed', 'session.load_failed', 'session.create_failed',
   'room.leave_failed', 'room.finish_failed', 'room.created', 'room.joined', 'room.loaded', 'room.create_failed', 'room.join_failed', 'room.load_failed',
