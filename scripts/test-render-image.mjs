@@ -13,12 +13,15 @@ const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8', tim
 let origin;
 let state;
 try {
+  const ca = docker('run', '--rm', '--entrypoint', 'sha256sum', image, '/app/supabase-ca.crt');
+  assert.equal(ca.split(' ')[0], '700723581420dd1ac98fd7e9ac529f0ef210eadcaf87fc868a3ad7d114c2f3b7',
+    'The application user must be able to read the verified Supabase root certificate');
   console.log('Starting an isolated PostgreSQL database for the deployment image.');
   docker('network', 'create', prefix);
   docker('run', '-d', '--name', postgres, '--network', prefix, '--network-alias', 'postgres',
     '-e', `POSTGRES_PASSWORD=${password}`, 'postgres:17-alpine');
   await eventually(() => {
-    try { docker('exec', postgres, 'pg_isready', '-U', 'postgres'); return true; } catch { return false; }
+    try { docker('exec', postgres, 'pg_isready', '-h', '127.0.0.1', '-U', 'postgres'); return true; } catch { return false; }
   });
   const connection = 'Host=postgres;Database=postgres;Username=postgres';
   const migration = ['run', '--rm', '--network', prefix, '-e', `BRAINTAB_POSTGRESQL=${connection}`,

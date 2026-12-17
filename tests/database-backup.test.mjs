@@ -28,7 +28,7 @@ test('encrypted database backups restore correctly and fail closed', { timeout: 
     let ready = false;
     for (let attempt = 0; attempt < 60; attempt++) {
       try {
-        docker('exec', db, 'pg_isready', '-U', 'postgres');
+        docker('exec', db, 'pg_isready', '-h', '127.0.0.1', '-U', 'postgres');
         ready = true;
         break;
       } catch { await new Promise(resolve => setTimeout(resolve, 500)); }

@@ -31,6 +31,7 @@ ENV BRAINTAB_BUILD_REVISION=${BUILD_REVISION} \
     ASPNETCORE_HTTP_PORTS=8080 \
     ASPNETCORE_ENVIRONMENT=Production \
     Deployment__RequireDatabase=true
+ADD --checksum=sha256:700723581420dd1ac98fd7e9ac529f0ef210eadcaf87fc868a3ad7d114c2f3b7 --chmod=0444 https://supabase-downloads.s3-ap-southeast-1.amazonaws.com/prod/ssl/prod-ca-2021.crt /app/supabase-ca.crt
 USER $APP_UID
 EXPOSE 8080
 ENTRYPOINT ["dotnet", "BrainTab.Categories.Api.dll"]

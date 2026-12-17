@@ -18,6 +18,7 @@ public sealed class DeploymentHostingTests
         Directory.CreateDirectory(Path.Combine(_webRoot, "assets"));
         File.WriteAllText(Path.Combine(_webRoot, "index.html"), "<html>Categories deployment</html>");
         File.WriteAllText(Path.Combine(_webRoot, "assets", "app-abc123.js"), "console.log('categories');");
+        File.WriteAllText(Path.Combine(_webRoot, "assets", "index-Beepe-li.js"), "export default 1;");
         File.WriteAllText(Path.Combine(_webRoot, "assets", "app-abc123.css"), "body { color: green; }");
     }
 
@@ -44,13 +45,14 @@ public sealed class DeploymentHostingTests
         Assert.That(response.Headers.CacheControl?.NoCache, Is.True);
     }
 
-    [TestCase("js", "javascript")]
-    [TestCase("css", "text/css")]
-    public async Task ServesVersionedAssetsWithLongLivedCaching(string extension, string contentType)
+    [TestCase("index-Beepe-li.js", "javascript")]
+    [TestCase("app-abc123.js", "javascript")]
+    [TestCase("app-abc123.css", "text/css")]
+    public async Task ServesVersionedAssetsWithLongLivedCaching(string filename, string contentType)
     {
         using var app = CreateApp();
         using var client = app.CreateClient();
-        using var response = await client.GetAsync($"/assets/app-abc123.{extension}");
+        using var response = await client.GetAsync($"/assets/{filename}");
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
         Assert.That(response.Content.Headers.ContentType?.MediaType, Does.Contain(contentType));
         Assert.That(response.Headers.CacheControl?.MaxAge, Is.EqualTo(TimeSpan.FromDays(365)));
