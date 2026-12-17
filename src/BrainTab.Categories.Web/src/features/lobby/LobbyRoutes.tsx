@@ -113,7 +113,7 @@ function Lobby({ expire }: SessionProps) {
   if (!room) return <main role="alert">{roomError(query.error)} <button onClick={home}>{t('common:home')}</button></main>;
   const leave = () => choose('leave');
   return <>
-    <LifecycleControls room={room} action={action} choose={choose} home={() => {
+    <LifecycleControls expire={expire} room={room} action={action} choose={choose} home={() => {
       client.removeQueries({ queryKey: ['room', code] });
       home();
     }} refresh={() => void query.refetch()} />
