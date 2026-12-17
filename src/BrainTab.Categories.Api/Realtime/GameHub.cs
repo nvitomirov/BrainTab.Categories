@@ -25,6 +25,11 @@ public sealed class GameHub(IRoomLifecycle lifecycle, LifecycleSettings settings
         {
             change = await lifecycle.ConnectAsync(participant, code, Context.ConnectionId, tab, takeover, Context.ConnectionAborted);
         }
+        catch (ApplicationRequestException error) when (!takeover && tab.HasValue &&
+            error.Failure is ApplicationRequestFailure.Forbidden or ApplicationRequestFailure.NotFound)
+        {
+            return new { subscribed = false, unavailable = true };
+        }
         catch (ApplicationRequestException)
         {
             throw new HubException(denied);

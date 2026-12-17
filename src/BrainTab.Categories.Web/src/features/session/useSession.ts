@@ -1,3 +1,4 @@
+import { discardDraft } from '../round/draftStorage';
 import { logger } from '../../observability/logger';
 import { t } from '../../i18n';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -14,7 +15,14 @@ export function useSession() {
   const saving = useRef(false);
 
   const [expiresAt, setExpiresAt] = useState<number | null>(null);
-  const expire = useCallback(() => {
+  const [wake] = useState(() => new EventTarget());
+  const [checking, setChecking] = useState(false);
+  const [activeVersion, setActiveVersion] = useState(0);
+
+  const expireVersion = useCallback((version: number) => {
+    if (version !== requestVersion.current) return;
+    setChecking(false);
+    discardDraft();
     logger.info('session.expired');
     requestVersion.current++;
     setProfile(null);
@@ -22,6 +30,9 @@ export function useSession() {
     setError('SESSION_EXPIRED');
     setExpiresAt(null);
   }, []);
+
+  // A late command from a previous session must not expire the current player.
+  const expire = useCallback(() => expireVersion(activeVersion), [activeVersion, expireVersion]);
 
   const reload = useCallback(async () => {
     const version = ++requestVersion.current;
@@ -32,17 +43,20 @@ export function useSession() {
       if (version !== requestVersion.current) return;
       const renewed = restored ? await renewSession() : null;
       if (version !== requestVersion.current) return;
+      if (renewed && renewed.participant.playerId !== restored?.playerId) return expireVersion(version);
+      setActiveVersion(version);
       setExpiresAt(renewed ? Date.parse(renewed.expiresAt) : null);
       if (renewed) logger.info('session.restored');
+      if (!restored) discardDraft();
       setProfile(renewed?.participant ?? null);
       setStatus(restored ? 'ready' : 'anonymous');
     } catch (cause) {
       if (version !== requestVersion.current) return;
       setError(cause instanceof ApiError ? cause.code : 'UNKNOWN');
-      if (cause instanceof ApiError && cause.status === 401) return expire();
+      if (cause instanceof ApiError && cause.status === 401) return expireVersion(version);
       setStatus('error');
     }
-  }, [expire]);
+  }, [expireVersion]);
 
   useEffect(() => {
     if (status !== 'ready') return;
@@ -50,27 +64,65 @@ export function useSession() {
     const day = 86_400_000;
     const delay = expiresAt ? Math.max(1000, (expiresAt - Date.now()) / 2) : day;
     let cancelled = false;
+    let pending = false;
+    let recovering = false;
+    let lastCheck = Date.now();
+    let timer = window.setTimeout(refresh, Math.min(day, delay));
+    const current = () => !cancelled && activeVersion === requestVersion.current;
+
+    function onWake(event: Event) {
+      if (!current() || document.hidden) return;
+      if (event.type !== 'online' && !('persisted' in event && event.persisted)
+        && Date.now() - lastCheck < 15_000 && !pending) return;
+      if (!recovering) {
+        recovering = true;
+        setChecking(true);
+        logger.info('session.resume_started');
+      }
+      void refresh();
+    }
+
     async function refresh() {
+      if (!current() || pending) return;
+      pending = true;
+      window.clearTimeout(timer);
+      lastCheck = Date.now();
       try {
         const renewed = await renewSession();
-        if (cancelled) return;
+        if (!current()) return;
         if (renewed.participant.playerId !== profile?.playerId) return expire();
         setProfile(renewed.participant);
         setExpiresAt(Date.parse(renewed.expiresAt));
         setError(null);
+        if (recovering) {
+          wake.dispatchEvent(new Event('resume'));
+          setChecking(false);
+          logger.info('session.resume_completed');
+        }
       } catch (cause) {
-        if (cancelled) return;
+        if (!current()) return;
         if (cause instanceof ApiError && cause.status === 401) return expire();
+        if (recovering) logger.warn('session.resume_failed');
         setError('RENEW_FAILED');
         timer = window.setTimeout(refresh, 60_000);
+      } finally {
+        pending = false;
       }
     }
-    let timer = window.setTimeout(refresh, Math.min(day, delay));
+
+    document.addEventListener('visibilitychange', onWake);
+    window.addEventListener('focus', onWake);
+    window.addEventListener('pageshow', onWake);
+    window.addEventListener('online', onWake);
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onWake);
+      window.removeEventListener('focus', onWake);
+      window.removeEventListener('pageshow', onWake);
+      window.removeEventListener('online', onWake);
     };
-  }, [expiresAt, status, profile, expire]);
+  }, [expiresAt, status, profile, expire, activeVersion, wake]);
 
   useEffect(() => {
     void reload();
@@ -87,6 +139,7 @@ export function useSession() {
     try {
       const created = await createProfile(draft);
       if (version !== requestVersion.current) return null;
+      setActiveVersion(version);
       setProfile(created);
       setStatus('ready');
       return created;
@@ -100,5 +153,5 @@ export function useSession() {
     }
   };
 
-  return { profile, status, error: error && t(`errors:${error}`), reload, save, expire };
+  return { profile, status, wake, checking, error: error && t(`errors:${error}`), reload, save, expire };
 }

@@ -6,7 +6,11 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "test": "vitest run"
+    "typecheck": "tsc --noEmit --noUnusedLocals --noUnusedParameters",
+    "lint": "eslint . --max-warnings=0",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage --exclude src/lobby.integration.test.ts",
+    "bundle:size": "node scripts/bundle-size.mjs"
   },
   "dependencies": {
     "@microsoft/signalr": "^10.0.11",
@@ -20,12 +24,18 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@babel/core": "^8.1.8",
+    "@babel/eslint-parser": "^8.1.8",
+    "@eslint/js": "^10.0.1",
     "@tailwindcss/vite": "^4.3.3",
     "@testing-library/react": "^16.3.0",
     "@types/node": "^22.14.0",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.1.1",
+    "@vitest/coverage-v8": "^4.1.12",
+    "eslint": "^10.17.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
     "jsdom": "^27.0.0",
     "tailwindcss": "^4.3.3",
     "typescript": "^7.0.2",
