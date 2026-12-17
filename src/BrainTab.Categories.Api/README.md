@@ -1,5 +1,13 @@
 # Categories web API
 
+For a hosted test deployment, see the
+[Render Free and Supabase Free runbook](../../docs/deployment/render-supabase.md).
+The combined image also serves React routes and static assets. `/api/health/ready`
+returns 200 only when the database is reachable and expected EF migrations are
+applied, otherwise 503. Both health endpoints include a validated image revision
+and bypass session lookup. They never run migrations. `Deployment__RequireDatabase=true`
+rejects startup when PostgreSQL configuration is missing.
+
 This ASP.NET Core API serves a multiplayer geography quiz. Profiles, anonymous sessions, lobby creation, membership, game start, draft saves, submissions, room reads, review reads, votes, results, continuation, departure and host termination use PostgreSQL. Resync still serves sample responses.
 
 Run it with `dotnet run --project src/BrainTab.Categories.Api`. The API disables caching. The example room code is `GEOG42`, the sample round ID is `round-001`, and the sample players are Ana, Marko, and Iva.

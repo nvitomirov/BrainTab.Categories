@@ -21,6 +21,13 @@ jobs:
           dotnet-version: '10.0.x'
       - run: dotnet test BrainTab.Categories.sln --configuration Release
 
+  deployment-checks:
+    name: Frontend and deployment checks
+    uses: ./.github/workflows/verify.yml
+    with:
+      revision: ${{ github.sha }}
+      run_dotnet: false
+
   secret-scan:
     name: Secret scan
     runs-on: ubuntu-latest

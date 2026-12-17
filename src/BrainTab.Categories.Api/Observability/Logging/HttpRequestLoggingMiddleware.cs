@@ -15,6 +15,7 @@ internal sealed partial class HttpRequestLoggingMiddleware(
         context.Features.Set(identity);
         using var requestScope = logger.BeginScope(new Dictionary<string, object> { ["requestId"] = identity.Id });
         var route = (context.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText;
+        if (route == "{*path:nonfile}") route = null;
         if (!_settings.Enabled || route == "/hubs/game")
         {
             await next(context);
@@ -84,7 +85,7 @@ internal sealed partial class HttpRequestLoggingMiddleware(
     private void Record(string method, string? route, bool swagger, int? status,
         Execution result, double elapsed)
     {
-        if (result == Execution.Completed && status < 400 && ((route == "/api/health" && !_settings.LogSuccessfulHealthChecks)
+        if (result == Execution.Completed && status < 400 && ((route is "/api/health" or "/api/health/ready" && !_settings.LogSuccessfulHealthChecks)
             || (swagger && !_settings.LogSuccessfulSwaggerRequests)))
             return;
 

@@ -3,6 +3,7 @@ using System.Text.Encodings.Web;
 using BrainTab.Categories.Application.Participants;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.Extensions.Options;
+using Microsoft.AspNetCore.Authorization;
 
 namespace BrainTab.Categories.Api.Authentication;
 
@@ -15,6 +16,9 @@ internal sealed class AnonymousSessionAuthenticationHandler(
 
     protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
     {
+        // Health probes are independent of the caller's session and of authentication database access.
+        if (Context.GetEndpoint()?.Metadata.GetMetadata<IAllowAnonymous>() is not null)
+            return AuthenticateResult.NoResult();
         var token = Request.Cookies[CookieName];
         var sessions = Context.RequestServices.GetService<ParticipantSessionService>();
         if (token is null || sessions is null)

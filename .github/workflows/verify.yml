@@ -1,0 +1,78 @@
+name: Verify deployment source
+
+on:
+  workflow_call:
+    inputs:
+      revision:
+        description: Exact source commit to verify
+        type: string
+        required: true
+      run_dotnet:
+        description: Run .NET checks (PRs retain their existing required Unit tests job)
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  dotnet:
+    if: inputs.run_dotnet
+    name: .NET and PostgreSQL integration tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ inputs.revision }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet test BrainTab.Categories.sln --configuration Release
+
+  web:
+    name: Frontend tests and production build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: src/BrainTab.Categories.Web
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ inputs.revision }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: src/BrainTab.Categories.Web/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+
+  image:
+    name: Deployment image and smoke checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DEPLOY_REVISION: ${{ inputs.revision }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ inputs.revision }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+      - run: npm ci --prefix src/BrainTab.Categories.Web
+      - run: node --test tests/visual-studio.test.mjs tests/docker-compose.test.mjs tests/render-deploy.test.mjs
+      - name: Build and test encrypted backup and restore with a disposable database
+        run: |
+          docker build -f docker/backup/Dockerfile -t categories-backup:test .
+          node --test tests/database-backup.test.mjs
+      - name: Build the release image
+        run: docker build --build-arg "BUILD_REVISION=$DEPLOY_REVISION" -f docker/render/Dockerfile -t categories-render:test .
+      - name: Test a migrated database, live game and restart at 512 MB
+        run: node scripts/test-render-image.mjs

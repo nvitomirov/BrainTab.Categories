@@ -1,0 +1,6 @@
+**
+!scripts/
+!scripts/backup-database.sh
+!docker/
+!docker/backup/
+!docker/backup/Dockerfile

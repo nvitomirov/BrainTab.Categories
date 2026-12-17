@@ -29,6 +29,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.OpenApi;
 using Npgsql;
+using BrainTab.Categories.Api.Deployment;
 
 var migrating = args is ["migrate"];
 using var bootstrap = HostLogging.CreateBootstrap(migrating);
@@ -43,6 +44,7 @@ try
         return 0;
     }
 
+    DeploymentHosting.RequireDatabase(builder.Configuration, postgres);
     using var logger = HostLogging.Configure(builder);
     var app = BuildApi(builder, postgres);
     app.Lifetime.ApplicationStarted.Register(() => logger.Information("Lifecycle {eventName}", "HostStarted"));
@@ -136,6 +138,7 @@ static WebApplication BuildApi(WebApplicationBuilder builder, string? postgres)
     builder.Services.AddHttpRequestLogging();
     builder.Services.AddScoped<OperationContext>();
     var app = builder.Build();
+    app.UseFrontendFiles();
     app.UseRouting();
     app.UseMiddleware<HttpRequestLoggingMiddleware>();
     app.UseMiddleware<RequestExceptionMiddleware>();
@@ -152,9 +155,15 @@ static WebApplication BuildApi(WebApplicationBuilder builder, string? postgres)
 
     var api = app.MapGroup("/api").WithTags("Game API");
     api.AddEndpointFilter<CommandCorrelationFilter>();
-    api.MapGet("/health", () => Results.Ok(new { status = "ok", mock = true }))
+    api.MapGet("/health", () => Results.Ok(new { status = "ok", mock = true, revision = DeploymentHosting.Revision(app.Configuration) }))
+        .AllowAnonymous()
         .WithSummary("Check API health")
         .WithDescription("Returns the service health status.");
+    api.MapGet("/health/ready", DeploymentHosting.ReadinessAsync)
+        .AllowAnonymous()
+        .WithSummary("Check database and migration readiness")
+        .WithDescription("Returns readiness and the deployed revision without exposing database diagnostics.")
+        .Produces(200).Produces(503);
 
     api.MapGet("/profile", ParticipantEndpoints.GetAsync)
         .WithSummary("Get the participant profile")
@@ -235,6 +244,7 @@ static WebApplication BuildApi(WebApplicationBuilder builder, string? postgres)
 
     app.MapHub<GameHub>("/hubs/game", options => options.CloseOnAuthenticationExpiration = true)
         .RequireAuthorization();
+    app.MapFrontend();
     return app;
 }
 
