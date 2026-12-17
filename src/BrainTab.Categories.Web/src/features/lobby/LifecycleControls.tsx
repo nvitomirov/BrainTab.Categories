@@ -1,3 +1,4 @@
+import { ApiError } from '../../api/http';
 import { useEffect, useState } from 'react';
 import { changeMembership, type Room } from '../../api/rooms';
 import { t } from '../../i18n';
@@ -8,10 +9,11 @@ type Props = {
   action: 'finish' | 'leave' | null;
   choose: (action: Props['action']) => void;
   home: () => void;
+  expire: () => void;
   refresh: () => void;
 };
 
-export function LifecycleControls({ room, action, choose, home, refresh, recovering }: Props) {
+export function LifecycleControls({ room, action, choose, home, refresh, recovering, expire }: Props) {
   const [now, setNow] = useState(Date.now);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -32,7 +34,8 @@ export function LifecycleControls({ room, action, choose, home, refresh, recover
       choose(null);
       if (action === 'leave') home();
       else refresh();
-    } catch {
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) return expire();
       setFailed(true);
       refresh();
     } finally {
@@ -43,7 +46,7 @@ export function LifecycleControls({ room, action, choose, home, refresh, recover
     <div className="flex gap-5 justify-end text-sm">
       {room.hostPlayerId === room.currentPlayerId && ['answering', 'reviewing', 'results'].includes(room.phase) &&
         <button className="underline text-error" onClick={() => choose('finish')}>{t('lobby:finishGame')}</button>}
-      <button className="underline" onClick={() => choose('leave')}>{t('results:leave')}</button>
+      <button className="underline" onClick={() => choose('leave')}>{t('lobby:leave')}</button>
     </div>
     <div aria-live="polite">
       {room.members.map(m => m.status === 'disconnected' && m.reconnectDeadline

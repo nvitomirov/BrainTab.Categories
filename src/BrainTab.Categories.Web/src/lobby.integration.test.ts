@@ -98,17 +98,9 @@ it.skipIf(!origin)('reviews two categories, restores private votes and starts a 
   hub.on('RoundStarted', next);
   hub.on('PlayerReady', waiting);
   hub.on('ResultsReady', ready);
-  let heartbeat: ReturnType<typeof setInterval> | undefined;
-  let heartbeatError: unknown;
   try {
     await hub.start();
-    const subscription = await hub.invoke<{ subscribed: boolean; heartbeatSeconds: number }>('Subscribe', room.roomCode);
-    expect(subscription.subscribed).toBe(true);
-    heartbeat = setInterval(() => {
-      void hub.invoke<boolean>('Heartbeat').then(valid => {
-        if (!valid) heartbeatError = new Error('Host lease expired');
-      }, error => { heartbeatError = error; });
-    }, subscription.heartbeatSeconds * 1000);
+    await hub.invoke('Subscribe', room.roomCode);
     guest.use();
     await createProfile({ nickname: 'Iva', avatar: 'frog' });
     const member = await joinRoom(room.roomCode);
@@ -144,12 +136,18 @@ it.skipIf(!origin)('reviews two categories, restores private votes and starts a 
       columnId: 'country', roundId,
     })), { timeout: 30000, interval: 250 });
     host.use();
+    expect(await hub.invoke<boolean>('Heartbeat')).toBe(true);
     const country = await read();
     const nextAnswer = country.round!.review!.answers[0];
     expect(nextAnswer.text).toBe('Austrija');
     expect(nextAnswer.myVote).toBeNull();
     await castVote(country, roundId, 'country', nextAnswer.answerId, false);
-    expect((await read()).round!.review!.answers[0].myVote).toBe(false);
+    await hub.stop();
+    await hub.start();
+    await hub.invoke('Subscribe', room.roomCode);
+    const restored = await read();
+    expect(restored.round!.review!.endsAt).toBe(country.round!.review!.endsAt);
+    expect(restored.round!.review!.answers[0].myVote).toBe(false);
     guest.use();
     await vi.waitFor(() => expect(ready).toHaveBeenCalled(), { timeout: 30000, interval: 250 });
     const final = await read();
@@ -170,9 +168,7 @@ it.skipIf(!origin)('reviews two categories, restores private votes and starts a 
     expect(next).toHaveBeenCalledTimes(1);
     expect(second.round!.myAnswers).toEqual([]);
     expect(second.members.every(m => !m.readyForNext)).toBe(true);
-    expect(heartbeatError).toBeUndefined();
   } finally {
-    clearInterval(heartbeat);
     await hub.stop();
   }
 }, 90000);

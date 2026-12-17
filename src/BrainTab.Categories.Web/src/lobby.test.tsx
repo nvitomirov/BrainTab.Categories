@@ -411,3 +411,26 @@ it('preserves the room route on session expiry while confirming readiness', asyn
   expect(window.location.pathname).toBe('/room/ABC123');
   expect(request).toHaveBeenCalledTimes(4);
 });
+
+it('ends the session immediately when a lifecycle command returns 401', async () => {
+  const request = visit('/room/ABC123', Response.json(active), new Response(null, { status: 401 }));
+  fireEvent.click(await screen.findByText('Prekini igru'));
+  fireEvent.click(screen.getByText('Potvrdi'));
+  await waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/istekla/i));
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+  expect(request).toHaveBeenCalledTimes(4);
+});
+
+it('retries leaving with the same command ID after losing the receipt', async () => {
+  const request = visit('/room/ABC123', Response.json(active));
+  fireEvent.click(await screen.findByRole('button', { name: 'Napusti sobu' }));
+  request.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(Response.json(active));
+  fireEvent.click(screen.getByText('Potvrdi'));
+  await screen.findByRole('alert');
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(5));
+  request.mockResolvedValueOnce(Response.json({ left: true, mock: false }));
+  fireEvent.click(screen.getByText('Potvrdi'));
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+  expect(request.mock.calls[5][0]).toBe('/api/rooms/ABC123/leave');
+  expect(request.mock.calls[5][1].body).toEqual(request.mock.calls[3][1].body);
+});

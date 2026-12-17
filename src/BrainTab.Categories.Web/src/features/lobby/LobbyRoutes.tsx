@@ -118,7 +118,7 @@ function Lobby({ expire }: SessionProps) {
       {t(status === 'synchronizing' ? 'lobby:synchronizing'
         : status === 'connecting' ? 'lobby:connecting' : 'lobby:offline')}
     </p>}
-    <LifecycleControls room={room} action={action} choose={choose} recovering={recovering} home={() => {
+    <LifecycleControls expire={expire} room={room} action={action} choose={choose} recovering={recovering} home={() => {
       client.removeQueries({ queryKey: ['room', code] });
       home();
     }} refresh={() => void query.refetch()} />
