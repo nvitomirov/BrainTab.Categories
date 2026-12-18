@@ -6,6 +6,21 @@
 - When changing existing documentation, keep links and references valid and translate any affected non-English text.
 - Preserve technical identifiers, code, proper names, and explicitly specified game content when translation would change their meaning.
 
+## Trello backlog
+
+- Before starting any task, including documentation and maintenance, search the entire `BrainTab.Categories` Trello board for the same work. Reuse a matching card even if it has moved out of `Backlog`. If none exists, create one in `Backlog` before implementation.
+- Write card titles and descriptions in Serbian using the Latin alphabet. Keep technical identifiers unchanged. Repository documentation remains in English.
+- Use `BE-XX — <action and outcome>` or `FE-XX — <action and outcome>`. Find the next unused number in the relevant sequence across the board, including archived cards. Number BE and FE independently, with at least two digits.
+- Apply `BackEnd` or `FrontEnd` according to scope. For shared work, use one card with the primary area's prefix and both labels. Add `BUG` for defects.
+- Include the following sections in this order. Use one proposed priority and write concrete, testable acceptance criteria.
+
+| Card field | Required content |
+| --- | --- |
+| **Predloženi prioritet** | One of `P0`, `P1` or `P2` |
+| **Problem** | Describe the problem and its impact. |
+| **Kriterijumi prihvatanja** | List expected behavior, edge cases and the tests or checks that demonstrate completion. |
+| **Dokumentacija i implementacija** | Link relevant documentation, source files and the PR when available. |
+
 ## Plan approval and test-driven development
 
 - Before editing repository files, present a plan that describes the proposed changes, the affected areas, and how the changes will be tested. Wait for the user's explicit approval before editing. Read-only investigation may be used to prepare the plan.
