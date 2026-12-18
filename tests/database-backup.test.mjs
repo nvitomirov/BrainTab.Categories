@@ -1,8 +1,14 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import { setTimeout as delay } from 'node:timers/promises';
+import { createHash } from 'node:crypto';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 
-test('encrypted database backups restore correctly and fail closed', { timeout: 180_000 }, async t => {
+test('encrypted database backups restore correctly and fail closed', { timeout: 360_000 }, async t => {
   const image = process.env.BRAINTAB_BACKUP_TEST_IMAGE || 'categories-backup:test';
   const prefix = 'categories-backup-' + crypto.randomUUID().slice(0, 8);
   const db = prefix + '-db';
@@ -90,8 +96,118 @@ test('encrypted database backups restore correctly and fail closed', { timeout: 
       assert.notEqual(result.status, 0);
       assert.match(result.stderr, /no identity matched|failed to decrypt/i);
     });
+
+    await t.test('the recovery drill verifies a migrated application snapshot and cleans up', async t => {
+      const dir = mkdtempSync(join(tmpdir(), 'categories-drill-'));
+      const dump = join(dir, 'categories.dump.age');
+      const checksum = dump + '.sha256';
+      const identity = join(dir, 'identity.txt');
+      const helperId = docker('image', 'inspect', '--format', '{{.Id}}', image).trim();
+      const args = (key, id) => ['scripts/restore-database.mjs', dir, key, 'test', id];
+      const drill = (key = identity, id = helperId) => {
+        const result = spawnSync(process.execPath, args(key, id),
+          { encoding: 'utf8', timeout: 90_000, env: { ...process.env, DATABASE_URL: 'invalid-target',
+            BRAINTAB_BACKUP_TEST_IMAGE: 'untrusted:must-not-run' } });
+        assert.ifError(result.error);
+        assert.doesNotMatch(result.stdout + result.stderr, /AGE-SECRET-KEY|private-test-player|identity\.txt/);
+        const filter = 'label=categories.drill=' + result.pid;
+        assert.equal(docker('ps', '-aq', '--filter', filter).trim(), '');
+        assert.equal(docker('volume', 'ls', '-q', '--filter', filter).trim(), '');
+        return result;
+      };
+      const rejects = (pattern, key) => {
+        const result = drill(key);
+        assert.equal(result.status, 1);
+        assert.match(result.stderr, pattern);
+        assert.equal(result.stdout, '');
+      };
+      const copyBackup = folder => docker('cp', prefix + '-files:/backup/' + folder + '/.', dir);
+      try {
+        docker('create', '--name', prefix + '-files', '-v', keys + ':/keys:ro', '-v', output + ':/backup:ro', image);
+        for (const key of ['identity.txt', 'wrong-key.txt']) docker('cp', prefix + '-files:/keys/' + key, dir);
+        copyBackup('valid');
+        await t.test('requires a locally verified immutable helper before mounting the identity', () => {
+          for (const id of ['categories-backup:test', 'sha256:' + '0'.repeat(64)]) {
+            const result = drill(identity, id);
+            assert.equal(result.status, 1);
+            assert.match(result.stderr, /helper image/);
+          }
+        });
+        for (const signal of ['SIGINT', 'SIGTERM']) {
+          await t.test(signal + ' removes the running database and socket volume', async () => {
+            // Windows child.kill() unconditionally terminates Node. Deliver the same
+            // event through stdin there and exercise real OS signals on Linux CI.
+            const windows = process.platform === 'win32';
+            const preload = windows ? ['--import', 'data:text/javascript,' + encodeURIComponent(
+              "process.stdin.once('data', data => { process.stdin.pause(); process.emit(data.toString()); });")] : [];
+            const child = spawn(process.execPath, [...preload, ...args(identity, helperId)],
+              { timeout: 60_000, stdio: 'pipe' });
+            const closed = once(child, 'close');
+            const filter = 'label=categories.drill=' + child.pid;
+            const resources = () => docker('ps', '-aq', '--filter', filter).trim();
+            const volumes = () => docker('volume', 'ls', '-q', '--filter', filter).trim();
+            try {
+              let running;
+              for (let attempt = 0; attempt < 100 && child.exitCode === null; attempt++) {
+                running = docker('ps', '-q', '--filter', filter, '--filter', 'ancestor=postgres:17-alpine').trim();
+                if (running) break;
+                await delay(100);
+              }
+              assert.ok(running, 'the database must have started before interruption');
+              if (windows) child.stdin.end(signal);
+              else child.kill(signal);
+              const [code] = await closed;
+              assert.equal(resources(), '');
+              assert.equal(volumes(), '');
+              assert.equal(code, signal === 'SIGINT' ? 130 : 143);
+            } finally {
+              if (child.exitCode === null && !child.signalCode) child.kill('SIGKILL');
+              await closed;
+              const ids = resources();
+              if (ids) docker('rm', '-fv', ...ids.split(/\s+/));
+              const names = volumes();
+              if (names) docker('volume', 'rm', ...names.split(/\s+/));
+            }
+          });
+        }
+        const bytes = readFileSync(dump);
+        writeFileSync(dump, bytes.subarray(0, -20));
+        rejects(/SHA-256/);
+        writeFileSync(checksum, createHash('sha256').update(readFileSync(dump)).digest('hex') + '  categories.dump.age\n');
+        rejects(/decrypt|archive/);
+        copyBackup('valid');
+        rejects(/decrypt/, join(dir, 'wrong-key.txt'));
+        rejects(/migration/);
+
+        // AddRoundLetter ends with raw SQL without a terminator. EF executes separate
+        // commands, but psql needs a boundary before the migration history insert.
+        const sql = docker('run', '--rm', '--network', 'none', 'categories-recovery:test', 'fixture-sql')
+          .replace(/DROP DEFAULT\s+(?=INSERT INTO "__EFMigrationsHistory")/g, 'DROP DEFAULT;\n');
+        const execute = input => execFileSync('docker', ['exec', '-i', db, 'psql', '-U', 'postgres',
+          '-v', 'ON_ERROR_STOP=1'], { input, stdio: 'pipe' });
+        execute(sql + "\nINSERT INTO participants(id, nickname) VALUES (gen_random_uuid(), 'private-test-player');");
+        assert.equal(backup('migrated').status, 0);
+        copyBackup('migrated');
+        const result = drill();
+        assert.equal(result.status, 0, result.stderr);
+        const report = JSON.parse(result.stdout);
+        assert.equal(report.targetRevision, revision);
+        assert.equal(report.postgresMajor, 17);
+        assert.equal(report.applicationRead, true);
+        assert.equal(report.cleanup, true);
+        assert.ok(report.recoverySeconds > 0);
+        assert.ok(Date.parse(report.exportCompletedUtc));
+
+        execute('DELETE FROM "__EFMigrationsHistory" WHERE "MigrationId" = (SELECT min("MigrationId") FROM "__EFMigrationsHistory");');
+        assert.equal(backup('incompatible').status, 0);
+        copyBackup('incompatible');
+        rejects(/migration/);
+      } finally {
+        try { docker('rm', '-v', prefix + '-files'); } finally { rmSync(dir, { recursive: true, force: true }); }
+      }
+    });
   } finally {
-    try { docker('rm', '-f', db); } catch { /* Only this test's container. */ }
+    try { docker('rm', '-fv', db); } catch { /* Only this test's container. */ }
     for (const volume of [socket, output, keys]) {
       try { docker('volume', 'rm', volume); } catch { /* Only this test's disposable data and keys. */ }
     }

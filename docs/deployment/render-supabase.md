@@ -152,31 +152,12 @@ Artifact access follows repository permissions. Seven days is short-term recover
 storage, not long-term archival; download a retained encrypted copy before expiry
 when longer retention is needed. Artifacts also consume GitHub Actions storage.
 
-To inspect and restore a downloaded artifact, extract its ZIP in a private local
-directory, check the encrypted file's checksum against `categories.dump.age.sha256`,
-and decrypt it with the corresponding offline identity. In PowerShell, for example:
-
-```powershell
-Get-FileHash .\categories.dump.age -Algorithm SHA256
-age --decrypt -i $backupIdentity -o C:\private\categories-restored.dump .\categories.dump.age
-pg_restore --list C:\private\categories-restored.dump
-```
-
-Verify the checksum before decryption. The revision in `backup-info.txt` identifies
-the intended deployment whose migrations have **not yet run** in this snapshot;
-use the restored EF migration history and previous release SHA to choose a compatible
-application version. Restore into a new disposable local database
-first, with a matching PostgreSQL major version. For example, using an interactive
-password prompt and a database created only for this recovery test:
-
-```text
-pg_restore --exit-on-error --clean --if-exists --no-owner --no-privileges -h localhost -U postgres -d categories_recovery -W C:\private\categories-restored.dump
-```
-
-`--clean` changes the target application's schema: do not point this command at
-a shared or live database. Verify expected rows and EF migration history, then
-reapply runtime grants when preparing the recovered service. Keep the decrypted
-dump private and remove it after recovery verification.
+Follow the [isolated database recovery drill](database-recovery.md) to verify the
+artifact, decrypt it directly into a disposable PostgreSQL instance and test
+application reads with the runtime grants. The revision in `backup-info.txt`
+identifies the intended deployment. Its migrations had **not yet run** when
+the export started. Use the previous deployment and restored EF history to
+select the application revision.
 
 ## Create the Render service
 
