@@ -81,4 +81,6 @@ GitHub Actions artifacts before applying migrations.
 
 I use OpenAI Codex and the Superpowers skill in the development workflow, alongside the project's design, implementation, and testing practices.
 
+The [versioning plan](docs/versioning/README.md) describes independent backend and frontend versions starting at 0.1.0 and one coordinated Docker deployment through GitHub Actions.
+
 The [project documentation](docs/01-interesting-geography-quiz/00-index.md) covers the architecture, game flow, testing strategy, and implementation plan. The [API README](src/BrainTab.Categories.Api/README.md) describes the available endpoints.
