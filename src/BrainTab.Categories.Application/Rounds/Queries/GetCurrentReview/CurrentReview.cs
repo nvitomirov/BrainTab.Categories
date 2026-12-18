@@ -18,9 +18,11 @@ public sealed record CurrentReview(
                 var author = submission.MemberId;
                 var text = submission.Answers.FirstOrDefault(answer => answer.CategoryKey == review.CategoryKey)?.Text;
                 var vote = myVotes.GetValueOrDefault(author);
-                var empty = string.IsNullOrWhiteSpace(text);
-                return new CurrentReviewAnswer(author, empty ? string.Empty : text,
-                    votingOpen && !empty && author != memberId && vote is null, vote);
+                if (string.IsNullOrWhiteSpace(text))
+                    return new CurrentReviewAnswer(author, string.Empty, false, vote);
+
+                return new CurrentReviewAnswer(author, text,
+                    votingOpen && author != memberId && vote is null, vote);
             }).ToArray();
 
         return new CurrentReview(new CurrentReviewColumn(review.CategoryKey, label ?? review.CategoryKey), review.ReviewEndsAt, answers);
