@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import { setTimeout as delay } from 'node:timers/promises';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -95,14 +97,17 @@ test('encrypted database backups restore correctly and fail closed', { timeout: 
       assert.match(result.stderr, /no identity matched|failed to decrypt/i);
     });
 
-    await t.test('the recovery drill verifies a migrated application snapshot and cleans up', () => {
+    await t.test('the recovery drill verifies a migrated application snapshot and cleans up', async t => {
       const dir = mkdtempSync(join(tmpdir(), 'categories-drill-'));
       const dump = join(dir, 'categories.dump.age');
       const checksum = dump + '.sha256';
       const identity = join(dir, 'identity.txt');
-      const drill = (key = identity) => {
-        const result = spawnSync(process.execPath, ['scripts/restore-database.mjs', dir, key],
-          { encoding: 'utf8', timeout: 90_000, env: { ...process.env, DATABASE_URL: 'invalid-target' } });
+      const helperId = docker('image', 'inspect', '--format', '{{.Id}}', image).trim();
+      const args = (key, id) => ['scripts/restore-database.mjs', dir, key, 'test', id];
+      const drill = (key = identity, id = helperId) => {
+        const result = spawnSync(process.execPath, args(key, id),
+          { encoding: 'utf8', timeout: 90_000, env: { ...process.env, DATABASE_URL: 'invalid-target',
+            BRAINTAB_BACKUP_TEST_IMAGE: 'untrusted:must-not-run' } });
         assert.ifError(result.error);
         assert.doesNotMatch(result.stdout + result.stderr, /AGE-SECRET-KEY|private-test-player|identity\.txt/);
         const filter = 'label=categories.drill=' + result.pid;
@@ -121,6 +126,50 @@ test('encrypted database backups restore correctly and fail closed', { timeout: 
         docker('create', '--name', prefix + '-files', '-v', keys + ':/keys:ro', '-v', output + ':/backup:ro', image);
         for (const key of ['identity.txt', 'wrong-key.txt']) docker('cp', prefix + '-files:/keys/' + key, dir);
         copyBackup('valid');
+        await t.test('requires a locally verified immutable helper before mounting the identity', () => {
+          for (const id of ['categories-backup:test', 'sha256:' + '0'.repeat(64)]) {
+            const result = drill(identity, id);
+            assert.equal(result.status, 1);
+            assert.match(result.stderr, /helper image/);
+          }
+        });
+        for (const signal of ['SIGINT', 'SIGTERM']) {
+          await t.test(signal + ' removes the running database and socket volume', async () => {
+            // Windows child.kill() unconditionally terminates Node. Deliver the same
+            // event through stdin there and exercise real OS signals on Linux CI.
+            const windows = process.platform === 'win32';
+            const preload = windows ? ['--import', 'data:text/javascript,' + encodeURIComponent(
+              "process.stdin.once('data', data => { process.stdin.pause(); process.emit(data.toString()); });")] : [];
+            const child = spawn(process.execPath, [...preload, ...args(identity, helperId)],
+              { timeout: 60_000, stdio: 'pipe' });
+            const closed = once(child, 'close');
+            const filter = 'label=categories.drill=' + child.pid;
+            const resources = () => docker('ps', '-aq', '--filter', filter).trim();
+            const volumes = () => docker('volume', 'ls', '-q', '--filter', filter).trim();
+            try {
+              let running;
+              for (let attempt = 0; attempt < 100 && child.exitCode === null; attempt++) {
+                running = docker('ps', '-q', '--filter', filter, '--filter', 'ancestor=postgres:17-alpine').trim();
+                if (running) break;
+                await delay(100);
+              }
+              assert.ok(running, 'the database must have started before interruption');
+              if (windows) child.stdin.end(signal);
+              else child.kill(signal);
+              const [code] = await closed;
+              assert.equal(resources(), '');
+              assert.equal(volumes(), '');
+              assert.equal(code, signal === 'SIGINT' ? 130 : 143);
+            } finally {
+              if (child.exitCode === null && !child.signalCode) child.kill('SIGKILL');
+              await closed;
+              const ids = resources();
+              if (ids) docker('rm', '-fv', ...ids.split(/\s+/));
+              const names = volumes();
+              if (names) docker('volume', 'rm', ...names.split(/\s+/));
+            }
+          });
+        }
         const bytes = readFileSync(dump);
         writeFileSync(dump, bytes.subarray(0, -20));
         rejects(/SHA-256/);

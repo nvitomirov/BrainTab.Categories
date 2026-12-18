@@ -32,13 +32,19 @@ $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 if ($revision -cnotmatch '^[a-f0-9]{40}$') { throw 'Expected a full revision' }
 docker pull postgres:17-alpine
-git -c core.autocrlf=false archive --format=tar HEAD docker/backup scripts/backup-database.sh | docker build -f docker/backup/Dockerfile -t categories-backup:test -
+$helperId = git -c core.autocrlf=false archive --format=tar HEAD docker/backup scripts/backup-database.sh | docker build --quiet -f docker/backup/Dockerfile -
+if ($helperId -cnotmatch '^sha256:[0-9a-f]{64}$') { throw 'Expected a local helper image ID' }
 $source = (New-Item -ItemType Directory -Path (Join-Path $env:TEMP ([guid]::NewGuid()))).FullName
 git archive --format=tar $revision src/BrainTab.Categories.Application src/BrainTab.Categories.Infrastructure src/BrainTab.Categories.Domain | tar -xf - -C $source
 New-Item -ItemType Directory -Path "$source/docker" | Out-Null
 Copy-Item -LiteralPath docker/recovery -Destination "$source/docker" -Recurse
 docker build -f "$source/docker/recovery/Dockerfile" -t "categories-recovery:$revision" $source
 ```
+
+Review the helper Dockerfile and build it from a trusted checkout. Keep the full
+image ID printed by that build. The drill checks the ID against Docker before
+mounting the key and uses that ID for both decryption steps. A tag or a test
+environment variable cannot select a different image.
 
 The probe links the selected backend's EF model. It never starts the web host,
 background jobs or a migrator. Review the image build and use a trusted local
@@ -47,10 +53,10 @@ Docker context. Remove the temporary source directory after the build.
 ## Run and interpret the check
 
 Set `$folder` to the extracted directory and `$identity` to the path of the
-offline identity. Pass paths only. The script accepts no database URL.
+offline identity. Pass the key path only. The script accepts no database URL.
 
 ```powershell
-node scripts/restore-database.mjs $folder $identity $revision
+node scripts/restore-database.mjs $folder $identity $revision $helperId
 ```
 
 The script verifies the ciphertext checksum and export metadata, authenticates
@@ -68,7 +74,11 @@ readable. Empty initial exports cannot demonstrate recovery of user data.
 A zero exit code and JSON report confirm the checks and cleanup. On any failure,
 stop and investigate the reported stage. Check the selected commit, source
 major, available memory and application data. Never migrate a restored snapshot
-to make a failed compatibility check pass. For forced interruption, inspect
+to make a failed compatibility check pass.
+
+On Ctrl+C (SIGINT) or SIGTERM, allow the script to finish cleanup. It exits
+with code 130 or 143 respectively. Forced termination, a host crash or Docker
+failure can prevent cleanup. If interrupted forcibly or cleanup fails, inspect
 `docker ps -a --filter label=categories.drill` and
 `docker volume ls --filter label=categories.drill`. Remove only resources with
 the interrupted drill's unique name. Delete temporary downloads after verification.
@@ -104,9 +114,11 @@ records. The drill cannot establish an exact loss count or prove full data parit
 ## Synthetic verification
 
 CI builds both helper images from the checkout and runs only generated fixtures.
-To reproduce locally with the PostgreSQL 17 and backup images already available:
+Only the synthetic test harness reads `BRAINTAB_BACKUP_TEST_IMAGE`. To reproduce
+locally with PostgreSQL 17 and the helper built above:
 
 ```powershell
+$env:BRAINTAB_BACKUP_TEST_IMAGE = $helperId
 docker build -f docker/recovery/Dockerfile -t categories-recovery:test .
 node --test tests/database-backup.test.mjs
 ```
