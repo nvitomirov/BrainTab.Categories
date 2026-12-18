@@ -2,7 +2,7 @@
 
 [Plan index](README.md) · [Workflow design](github-actions.md)
 
-Only phase 0 is part of the documentation change. Implement later phases in reviewed PRs. For each behavior, first observe the expected test failure, then implement the smallest change and rerun the relevant suite. Use disposable databases and fake deployment endpoints in PRs.
+Phases 0 and 1 cover the design and local version tooling. Implement later phases in reviewed PRs. For each behavior, first observe the expected test failure, then implement the smallest change and rerun the relevant suite. Use disposable databases and fake deployment endpoints in PRs.
 
 ## Phase 0 — Design
 
@@ -11,9 +11,9 @@ Only phase 0 is part of the documentation change. Implement later phases in revi
 
 ## Phase 1 — Version inputs and calculation (P0)
 
-- [ ] Add the bootstrap manifest, BE file, FE lockfile checks and strict parser. Test invalid, missing, duplicate and inconsistent inputs.
-- [ ] Turn every [example row](versioning-strategy.md) into a fixture. Test multiple fixes, mixed impacts, breaking changes before and after 1.0, documentation-only changes, reverts, multi-digit ordering and explicit 1.0 approval.
-- [ ] Confirm repeated preparation produces an identical diff. An unchanged component keeps its previous number.
+- [x] Add the bootstrap manifest, BE file, FE lockfile checks and strict parser. Test invalid, missing, duplicate and inconsistent inputs.
+- [x] Turn every [example row](versioning-strategy.md) into a fixture. Test multiple fixes, mixed impacts, breaking changes before and after 1.0, documentation-only changes, reverts, multi-digit ordering and explicit 1.0 approval.
+- [x] Confirm repeated preparation produces an identical diff. An unchanged component keeps its previous number.
 
 ## Phase 2 — Build and diagnostics (P0)
 
