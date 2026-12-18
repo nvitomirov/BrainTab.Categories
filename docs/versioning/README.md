@@ -1,6 +1,6 @@
 # Categories versioning and release plan
 
-**Status** — Approved design for implementation. Only the documentation is being added in this phase. Follow the [current deployment runbook](../deployment/render-supabase.md) until the release workflows exist.
+**Status** — Phase 1 implements [version validation and calculation](versioning-strategy.md#local-version-commands). Publication, build integration and tag-based deployment are planned. The initial values do not mark a published release. Follow the [current deployment runbook](../deployment/render-supabase.md) until the release workflows exist.
 
 The backend (BE) and frontend (FE) each start at **0.1.0** and advance independently. A single product release **v0.1.0** identifies the first tested combination. Every deployment builds both components from one commit into one Docker image. ASP.NET Core serves the Vite output, API and SignalR hub and runs the workers in one Render web service.
 

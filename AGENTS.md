@@ -1,8 +1,25 @@
 # Repository instructions
 
+## Documentation
+
 - Write all documentation in English, including Markdown prose, headings, tables, diagrams, captions, and documentation file and directory names.
 - When changing existing documentation, keep links and references valid and translate any affected non-English text.
 - Preserve technical identifiers, code, proper names, and explicitly specified game content when translation would change their meaning.
+
+## Trello backlog
+
+- Before starting any task, including documentation and maintenance, search the entire `BrainTab.Categories` Trello board for the same work. Reuse a matching card even if it has moved out of `Backlog`. If none exists, create one in `Backlog` before implementation.
+- Write card titles and descriptions in Serbian using the Latin alphabet. Keep technical identifiers unchanged. Repository documentation remains in English.
+- Use `BE-XX — <action and outcome>` or `FE-XX — <action and outcome>`. Find the next unused number in the relevant sequence across the board, including archived cards. Number BE and FE independently, with at least two digits.
+- Apply `BackEnd` or `FrontEnd` according to scope. For shared work, use one card with the primary area's prefix and both labels. Add `BUG` for defects.
+- Include the following sections in this order. Use one proposed priority and write concrete, testable acceptance criteria.
+
+| Card field | Required content |
+| --- | --- |
+| **Predloženi prioritet** | One of `P0`, `P1` or `P2` |
+| **Problem** | Describe the problem and its impact. |
+| **Kriterijumi prihvatanja** | List expected behavior, edge cases and the tests or checks that demonstrate completion. |
+| **Dokumentacija i implementacija** | Link relevant documentation, source files and the PR when available. |
 
 ## Plan approval and test-driven development
 
@@ -17,8 +34,26 @@
 - Describe the change, not the author or tool. Never use `codex/` or another agent name as a branch prefix.
 - Example: `docs/english-documentation`.
 
+## Semantic versioning and pull requests
+
+- Follow the [Categories versioning rules](docs/versioning/versioning-strategy.md). Use Conventional Commits for PR titles and squash commits, for example `fix(be): restore a player session` or `feat(fe): filter round results`. Preserve `!` and `BREAKING CHANGE:` footers.
+- Classify backend and frontend impacts independently against the last published product tag. Use `patch` for compatible fixes and performance improvements, `minor` for new capabilities and deprecations, and `breaking` for incompatible contracts. Use `none` for changes with no shipped effect.
+- For mixed, shared or ambiguous changes, include reviewed `Backend-Impact:` and `Frontend-Impact:` trailers and explain any `none` on runtime changes. Use `Product-Impact: patch` for packaging-only fixes. Resolve unclear impacts before preparing a release.
+- Apply the highest impact once per component and once to the joint product release. Preserve unchanged component versions. A breaking change bumps MINOR before 1.0 and MAJOR thereafter, evaluated separately for each target. Require explicit approval for each promotion to 1.0.0.
+- Leave version files unchanged in routine PRs. During release preparation, use the [version commands](docs/versioning/versioning-strategy.md#local-version-commands) to keep the manifest, backend version, frontend package and lockfile aligned. Publish one immutable product tag for the pair and deploy both together in one Docker image.
+- When changing version inputs or release tooling, run `node scripts/version.mjs check` and `node --test tests/version.test.mjs` from the repository root.
+
 ## Application handler structure
 
 - Place state-changing handlers under `<Feature>/Commands/<Operation>/` and read-only handlers under `<Feature>/Queries/<Operation>/`.
 - Keep operation-specific request and result types with their handler. Match namespaces to the folder structure.
 - Keep shared helpers such as `Rounds/Reviews/ReviewMembership.cs` outside individual operation folders.
+
+## AI agent boundaries
+
+- The agent may create a branch for its work and commit only the changes it makes to that branch.
+- The agent may update its branch from `main` and run the project's tests.
+- Leave pre-existing uncommitted changes untouched unless the user explicitly asks to work on them.
+- Do not commit directly to `main`, push changes, or merge a branch into `main` without an explicit user instruction.
+- Do not use a browser, including browser automation.
+- Do not use computer-control tools to interact with the user's desktop, windows, applications, keyboard, or mouse.
