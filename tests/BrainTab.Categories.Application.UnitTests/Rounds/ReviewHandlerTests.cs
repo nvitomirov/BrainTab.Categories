@@ -38,6 +38,16 @@ public sealed class ReviewHandlerTests
     }
 
     [Test]
+    public void GetCurrent_MissingAnswerIsEmptyAndCannotReceiveVotes()
+    {
+        var (room, round, guest) = PrepareRound(guestAnswersCity: false);
+        var review = round.GetCurrentReview()!;
+        var current = CurrentReview.FromRound(round, review, room.HostMemberId, "City", review.ReviewStartedAt);
+        current.Answers.Single(answer => answer.AuthorId == guest.Id)
+            .Should().Be(new CurrentReviewAnswer(guest.Id, string.Empty, false));
+    }
+
+    [Test]
     public async Task GetCurrent_RejectsAnOutsiderBeforeLoadingAnswers()
     {
         var (room, round, _) = PrepareRound();
@@ -87,7 +97,7 @@ public sealed class ReviewHandlerTests
         store.UpdateCount.Should().Be(0);
     }
 
-    private static (Room Room, Round Round, RoomMember Guest) PrepareRound()
+    private static (Room Room, Round Round, RoomMember Guest) PrepareRound(bool guestAnswersCity = true)
     {
         var configuration = RoomConfiguration.Create(columns: [new("city", "City"), new("country", "Country")]);
         var room = Room.Create(Guid.NewGuid(), "K7M4PX", configuration);
@@ -95,7 +105,7 @@ public sealed class ReviewHandlerTests
         var guest = room.Members[1];
         var round = Round.Start(room, new DateTimeOffset(2026, 12, 11, 12, 0, 0, TimeSpan.Zero));
         round.SaveDraft(room.HostMemberId, [new("city", "Niš"), new("country", "Serbia")], round.StartedAt);
-        round.SaveDraft(guest.Id, [new("city", "Novi Sad")], round.StartedAt);
+        round.SaveDraft(guest.Id, guestAnswersCity ? [new("city", "Novi Sad")] : [new("country", "Serbia")], round.StartedAt);
         round.Expire(round.EndsAt);
         return (room, round, guest);
     }
