@@ -74,7 +74,7 @@ public sealed partial class AnonymousSessionTests
         review.GetProperty("roundId").GetGuid().Should().Be(game.RoundId);
         review.GetProperty("roomVersion").GetInt32().Should().Be(5);
         review.GetProperty("columnId").GetString().Should().Be("city");
-        review.GetProperty("reviewEndsAt").GetDateTimeOffset().Should().BeCloseTo(clock.Now.AddSeconds(20), TimeSpan.FromMilliseconds(1));
+        review.GetProperty("reviewEndsAt").GetDateTimeOffset().Should().BeCloseTo(clock.Now.AddSeconds(15), TimeSpan.FromMilliseconds(1));
         review.GetRawText().Should().NotContain("Private");
         leaked.Reader.TryRead(out _).Should().BeFalse();
     }

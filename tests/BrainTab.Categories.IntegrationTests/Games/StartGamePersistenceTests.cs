@@ -373,28 +373,27 @@ public class StartGamePersistenceTests
     }
 
     [Test]
-    public async Task CastVote_PersistsOneVotePerVoterAndAnswerAcrossRetries()
+    public async Task CastVote_ConcurrentLastVotesAdvanceExactlyOneCategory()
     {
         var room = await SaveLobbyAsync();
         var round = (await StartAsync(room)).FirstRound;
         var store = new RoundStore(_options);
         await new SaveRoundDraftHandler(store, new FixedClock(StartedAt))
             .HandleAsync(round.Id, room.HostMemberId, [new("country", "Serbia")]);
+        var guestId = room.Members.Single(member => member.Id != room.HostMemberId).Id;
+        await new SaveRoundDraftHandler(store, new FixedClock(StartedAt))
+            .HandleAsync(round.Id, guestId, [new("country", "Spain")]);
         var review = await new ExpireRoundHandler(store, new FixedClock(round.EndsAt)).HandleAsync(round.Id);
-        var voterId = room.Members.Single(member => member.Id != room.HostMemberId).Id;
         var vote = new CastRoundVoteHandler(store, new FixedClock(review!.ReviewStartedAt));
 
         await Task.WhenAll(
-            vote.HandleAsync(round.Id, "country", voterId, room.HostMemberId, isRejection: true),
-            vote.HandleAsync(round.Id, "country", voterId, room.HostMemberId, isRejection: true));
+            vote.HandleAsync(round.Id, "country", guestId, room.HostMemberId, isRejection: true),
+            vote.HandleAsync(round.Id, "country", room.HostMemberId, guestId, isRejection: false));
 
-        (await ReloadRoundAsync(round.Id)).Votes.Should().ContainSingle().Which.IsRejection.Should().BeTrue();
-        await vote.HandleAsync(round.Id, "country", voterId, room.HostMemberId, isRejection: false);
-        var saved = (await ReloadRoundAsync(round.Id)).Votes.Should().ContainSingle().Which;
-        saved.CategoryKey.Should().Be("country");
-        saved.AuthorId.Should().Be(room.HostMemberId);
-        saved.VoterId.Should().Be(voterId);
-        saved.IsRejection.Should().BeFalse();
+        var saved = await ReloadRoundAsync(round.Id);
+        saved.Votes.Should().HaveCount(2);
+        saved.Votes.Single(v => v.VoterId == guestId).IsRejection.Should().BeTrue();
+        saved.GetCurrentReview()!.CategoryKey.Should().Be("city");
     }
 
     [Test]

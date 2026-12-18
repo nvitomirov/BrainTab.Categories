@@ -112,7 +112,7 @@ public class RoundTests
         var review = round.Expire(round.EndsAt)!;
 
         review.CategoryKey.Should().Be("country");
-        review.ReviewEndsAt.Should().Be(round.EndsAt.AddSeconds(20));
+        review.ReviewEndsAt.Should().Be(round.EndsAt.AddSeconds(15));
         round.Phase.Should().Be(RoundPhase.Reviewing);
         round.GetSubmission(ana).Answers.Should().Equal(anaAnswers);
         round.GetSubmission(marko).Answers.Should().Equal(markoDraft);
@@ -131,7 +131,7 @@ public class RoundTests
         var review = round.SubmitAnswers(marko, [new("country", "Sweden")], submittedAt)!;
 
         round.Phase.Should().Be(RoundPhase.Reviewing);
-        review.ReviewEndsAt.Should().Be(submittedAt.AddSeconds(20));
+        review.ReviewEndsAt.Should().Be(submittedAt.AddSeconds(15));
         round.Expire(round.EndsAt).Should().BeNull();
     }
 
@@ -201,9 +201,40 @@ public class RoundTests
         round.IsAnswerRejected("country", authorId).Should().BeFalse();
         round.CastVote("country", voters[2], authorId, true, round.EndsAt);
         round.IsAnswerRejected("country", authorId).Should().BeTrue();
-        round.CastVote("country", voters[2], authorId, false, round.EndsAt);
-        round.IsAnswerRejected("country", authorId).Should().BeFalse();
+        Assert.Throws<RoundVoteRejectedException>(() => round.CastVote("country", voters[2], authorId, false, round.EndsAt));
         round.Votes.Should().HaveCount(3);
+    }
+
+    [Test]
+    public void Review_WaitsForLastVoteThenShowsEmptyCityForThreeSeconds()
+    {
+        var (round, ana, marko) = StartRound();
+        round.SaveDraft(ana, [new("country", "Serbia")], round.StartedAt);
+        round.SaveDraft(marko, [new("country", "Spain")], round.StartedAt);
+        var now = round.Expire(round.EndsAt)!.ReviewStartedAt;
+        round.CastVote("country", marko, ana, false, now);
+        round.AdvanceReview(now).Should().BeNull();
+        round.CastVote("country", ana, marko, true, now);
+        round.AdvanceReview(now)!.CategoryKey.Should().Be("city");
+        round.ReviewEndsAt.Should().Be(now.AddSeconds(3));
+        round.AdvanceReview(now.AddSeconds(2));
+        round.ReviewCompletedAt.Should().BeNull();
+        round.AdvanceReview(now.AddSeconds(3));
+        round.ReviewCompletedAt.Should().Be(now.AddSeconds(3));
+    }
+
+    [Test]
+    public void Review_TimeoutThenLastVoteCompletesRoundWithoutWaitingForBlankAnswer()
+    {
+        var (round, ana, marko) = StartRound();
+        round.SaveDraft(ana, [new("country", "Serbia"), new("city", "Sofia")], round.StartedAt);
+        var first = round.Expire(round.EndsAt)!;
+        var now = first.ReviewEndsAt;
+        var city = round.AdvanceReview(now)!;
+        city.ReviewEndsAt.Should().Be(now.AddSeconds(15));
+        round.CastVote("city", marko, ana, false, now);
+        round.AdvanceReview(now);
+        round.ReviewCompletedAt.Should().Be(now);
     }
 
     private static (Round Round, Guid Ana, Guid Marko) StartRound()

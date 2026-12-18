@@ -99,7 +99,7 @@ public sealed partial class AnonymousSessionTests
         result.GetProperty("isFirstSubmission").GetBoolean().Should().BeFalse();
         result.GetProperty("stateVersion").GetInt32().Should().Be(5);
         var review = await guest.GetFromJsonAsync<JsonElement>(game.Room);
-        review.GetProperty("round").GetProperty("reviewEndsAt").GetDateTimeOffset().Should().Be(clock.Now.AddSeconds(20));
+        review.GetProperty("round").GetProperty("reviewEndsAt").GetDateTimeOffset().Should().Be(clock.Now.AddSeconds(15));
         clock.Now = StartedAt.AddSeconds(91);
         using var replay = await returning.PostAsJsonAsync(path, body);
         (await replay.Content.ReadAsStringAsync()).Should().Be(original);

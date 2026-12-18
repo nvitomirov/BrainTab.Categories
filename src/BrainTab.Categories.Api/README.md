@@ -28,7 +28,7 @@ The browser sends the cookie when reading the profile or using the persisted rev
 
 ## Rooms
 
-Use the session cookie from `POST /api/profile` for all room commands and reads. To create a lobby, send `POST /api/rooms` with an optional configuration. Defaults are four players, 90 seconds for entry, 20 seconds per review category, and seven columns. Choose 2–8 players and 30–300 seconds for entry. Custom columns need unique IDs and non-empty names.
+Use the session cookie from `POST /api/profile` for all room commands and reads. To create a lobby, send `POST /api/rooms` with an optional configuration. Defaults are four players, 90 seconds for entry, 15 seconds per review category, and seven columns. Choose 2–8 players and 30–300 seconds for entry. Custom columns need unique IDs and non-empty names.
 
 Share the returned `snapshot.invitationPath` or six-character `snapshot.roomCode`. A second session joins through `POST /api/rooms/{code}/join`. Codes are case-insensitive. Joining again keeps the same membership and version, including when the room is full or play has started. A new membership increments the version and records a pending `PlayerJoined` outbox event in the same transaction.
 
@@ -74,11 +74,11 @@ Refresh the room over HTTP to see each member's `submittedRound` flag and the ca
 
 ## Persisted reviews
 
-With PostgreSQL configured, `GET /api/rooms/{code}/rounds/{roundId}/reviews/current` returns the active category, its deadline, and its filled answers to members of the round. Before review starts and after it ends, it returns HTTP 409. Each answer includes the ID to use when voting and a `canVote` flag. The flag is false for the player's own answer and for all answers after the deadline. Author nicknames and state versions remain to be connected to the review response.
+With PostgreSQL configured, `GET /api/rooms/{code}/rounds/{roundId}/reviews/current` returns the active category, its deadline, and all participants’ answers, including empty entries to members of the round. Before review starts and after it ends, it returns HTTP 409. Each answer includes the ID to use when voting and a `canVote` flag. The flag is false for empty, own or already rated answers and after the deadline. Author nicknames and state versions remain to be connected to the review response.
 
-Apply `TrackReviewDeadlines` before deploying the worker. The migration copies existing category deadlines from stored review JSON. The worker opens the next category in configured order, including empty categories. Each gets its full configured interval (20 seconds by default) starting when the worker opens it. A delayed worker advances one category at a time.
+Apply `ShortenCategoryReview` before deploying. Existing rounds retain their saved review duration. Review advances on the last required vote or after 15 seconds. A category with no filled answers is shown for 3 seconds without voting.
 
-Every transition increments the room version once. Each new category publishes `RoundReviewStarted`. After the final deadline, `RoundReviewCompleted` carries `eventId`, `roomId`, `roundId` and `roomVersion`. Refreshing the room returns `phase: "results"` with the stored scores in `round.results`.
+Every transition increments the room version once. Each new category publishes `RoundReviewStarted`. After the final category, `RoundReviewCompleted` carries `eventId`, `roomId`, `roundId` and `roomVersion`. Refreshing the room returns `phase: "results"` with the stored scores in `round.results`.
 
 ### Round results
 
@@ -94,7 +94,7 @@ The room snapshot exposes `members[].readyForNext`. A new confirmation emits `Pl
 
 ### Persisted review votes
 
-The room snapshot and current review expose only the caller's `myVote` on each answer. Values are `true` for acceptance, `false` for rejection and `null` for no vote. A player can revise a vote until the category deadline. Votes do not change the public room version.
+The room snapshot and current review expose only the caller's `myVote` on each answer. Values are `true` for acceptance, `false` for rejection and `null` for no vote. Votes are final. Only a vote that advances the review changes the public room version.
 
 The vote route accepts the stored round UUID, an `answerId` returned by the review GET route, and the active column key in the request body. For example, send `{"commandId":"19d2769b-3669-4dca-82a5-a4b63131bf8d","accepted":false,"columnId":"city"}` to reject an answer. Both routes resolve the player from the authenticated principal's name identifier claim, which must be the participant UUID. They use the round's saved membership to check access.
 

@@ -32,15 +32,15 @@ export function ActiveGame({ room, round, offline, refresh, expire }: Props) {
   if (review) {
     const columns = room.configuration.columns;
     const position = columns.findIndex(column => column.id === review.column.id) + 1;
+    const empty = review.answers.every(answer => !answer.text.trim());
     const own = review.answers.filter(item => item.authorId === room.currentPlayerId);
     const others = review.answers.filter(item => item.authorId !== room.currentPlayerId);
     return <VotingScreen letter={round.letter} category={review.column.name} position={position}
-      total={columns.length} duration={room.configuration.reviewDurationSeconds}
+      total={columns.length} duration={empty ? 3 : room.configuration.reviewDurationSeconds}
       formatted={formatted} offline={offline} closed={!secondsLeft}>
-      {[...own, ...others].map(item => <ReviewAnswer key={JSON.stringify([review.column.id, item.answerId])}
+      {empty ? <p>{t('review:none')}</p> : [...own, ...others].map(item => <ReviewAnswer key={JSON.stringify([review.column.id, item.answerId])}
         room={room} roundId={round.roundId} columnId={review.column.id} item={item}
         closed={offline || !secondsLeft} expire={expire} refresh={refresh} />)}
-      {!review.answers.length && <p>{t('review:none')}</p>}
     </VotingScreen>;
   }
 

@@ -13,7 +13,5 @@ public sealed class RoundVote
     public string CategoryKey { get; }
     public Guid VoterId { get; }
     public Guid AuthorId { get; }
-    public bool IsRejection { get; private set; }
-
-    internal void SetDecision(bool isRejection) => IsRejection = isRejection;
+    public bool IsRejection { get; }
 }

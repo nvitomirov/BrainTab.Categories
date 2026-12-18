@@ -38,6 +38,11 @@ public sealed partial class AnonymousSessionTests
         ((int)early.StatusCode).Should().Be(409);
         using var save = await guest.PutAsJsonAsync(path + "/answers/river", new { commandId = Guid.NewGuid(), answer = "Dunav" });
         save.EnsureSuccessStatusCode();
+        if (verifyVote)
+        {
+            using var second = await host.PutAsJsonAsync(path + "/answers/river", new { commandId = Guid.NewGuid(), answer = "Sava" });
+            second.EnsureSuccessStatusCode();
+        }
         await using var live = GameConnection(app, token);
         var ready = Channel.CreateUnbounded<JsonElement>();
         live.On<JsonElement>("ResultsReady", e => ready.Writer.TryWrite(e));
@@ -61,17 +66,17 @@ public sealed partial class AnonymousSessionTests
         {
             using var returning = CreateClient(app, token);
             var snapshot = await returning.GetFromJsonAsync<JsonElement>(room);
-            snapshot.GetProperty("round").GetProperty("review").GetProperty("answers")[0].GetProperty("myVote").GetBoolean().Should().BeFalse();
+            snapshot.GetProperty("round").GetProperty("review").GetProperty("answers").EnumerateArray().Single(a => a.GetProperty("authorId").GetGuid() == author).GetProperty("myVote").GetBoolean().Should().BeFalse();
             var other = await guest.GetFromJsonAsync<JsonElement>(path + "/reviews/current");
-            other.GetProperty("answers")[0].GetProperty("myVote").ValueKind.Should().Be(JsonValueKind.Null);
+            other.GetProperty("answers").EnumerateArray().Single(a => a.GetProperty("authorId").GetGuid() == author).GetProperty("myVote").ValueKind.Should().Be(JsonValueKind.Null);
             return;
         }
 
-        clock.Now = first.GetProperty("reviewEndsAt").GetDateTimeOffset();
+        first.GetProperty("reviewEndsAt").GetDateTimeOffset().Should().BeCloseTo(clock.Now.AddSeconds(15), TimeSpan.FromMilliseconds(1));
         var next = await events.Reader.ReadAsync(timeout.Token);
         next.GetProperty("columnId").GetString().Should().Be("city");
         next.GetProperty("roomVersion").GetInt32().Should().Be(6);
-        next.GetProperty("reviewEndsAt").GetDateTimeOffset().Should().BeCloseTo(clock.Now.AddSeconds(20), TimeSpan.FromMilliseconds(1));
+        next.GetProperty("reviewEndsAt").GetDateTimeOffset().Should().BeCloseTo(clock.Now.AddSeconds(3), TimeSpan.FromMilliseconds(1));
         using var late = await host.PostAsJsonAsync(votes, new { commandId = Guid.NewGuid(), columnId = "river", accepted = true });
         ((int)late.StatusCode).Should().Be(409);
         clock.Now = next.GetProperty("reviewEndsAt").GetDateTimeOffset();

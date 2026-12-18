@@ -209,7 +209,7 @@ public sealed partial class AnonymousSessionTests
         forbidden.StatusCode.Should().Be(HttpStatusCode.NotFound);
         using var guest = CreateClient(app, guestToken);
         var review = await guest.GetFromJsonAsync<JsonElement>($"{route}/current");
-        var answerId = review.GetProperty("answers")[0].GetProperty("answerId").GetGuid();
+        var answerId = review.GetProperty("answers").EnumerateArray().Single(answer => answer.GetProperty("canVote").GetBoolean()).GetProperty("answerId").GetGuid();
         using var vote = await guest.PostAsJsonAsync($"{route}/{answerId}/votes", new { commandId = Guid.NewGuid(), accepted = true, columnId = "city" });
         vote.StatusCode.Should().Be(HttpStatusCode.OK);
         var saved = await rounds.LoadAsync(round.Id);
