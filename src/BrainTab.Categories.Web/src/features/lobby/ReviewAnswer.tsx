@@ -36,7 +36,7 @@ export function ReviewAnswer({ room, roundId, columnId, item, closed, expire, re
     const review = room.round?.review;
     if (!review || !currentColumn(client.getQueryData<Room>(['room', room.roomCode]))) return;
     const deadline = Date.parse(review.endsAt);
-    if (busy.current || own || !item.canVote || closed || Date.now() + (room.clockOffsetMs ?? 0) >= deadline) return;
+    if (busy.current || own || item.myVote != null || !item.canVote || closed || Date.now() + (room.clockOffsetMs ?? 0) >= deadline) return;
     busy.current = true;
     setPending(true);
     setError('');
@@ -65,6 +65,6 @@ export function ReviewAnswer({ room, roundId, columnId, item, closed, expire, re
 
   return <VotingCard nickname={item.authorNickname ?? member?.nickname ?? t('review:unknown')}
     avatar={avatar} text={item.text} own={own} vote={item.myVote}
-    disabled={closed || !item.canVote || pending} error={error && t(`review:${error}`)}
+    disabled={closed || item.myVote != null || !item.canVote || pending} error={error && t(`review:${error}`)}
     onVote={accepted => void vote(accepted)} />;
 }

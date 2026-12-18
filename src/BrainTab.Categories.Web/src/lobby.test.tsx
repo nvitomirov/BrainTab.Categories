@@ -12,7 +12,7 @@ const guest = { playerId: 'm2', nickname: 'Iva', avatar: null, isHost: false, is
 const room = {
   roomId: 'r1', roomCode: 'ABC123', invitationPath: '/join/ABC123', stateVersion: 1, phase: 'lobby',
   currentPlayerId: 'm1', hostPlayerId: 'm1', members: [host], mock: false, round: null,
-  configuration: { playerCapacity: 4, roundDurationSeconds: 90, reviewDurationSeconds: 20,
+  configuration: { playerCapacity: 4, roundDurationSeconds: 90, reviewDurationSeconds: 15,
     columns: [{ id: 'city', name: 'Grad' }] },
 };
 
@@ -183,8 +183,7 @@ it('reuses the submit UUID after an ambiguous network failure', async () => {
   expect(events.mock.calls.filter(([event]) => event === 'round.submit_retry')).toHaveLength(1);
 });
 
-it('restores a private vote, allows changing it and closes review on refresh', async () => {
-  const events = vi.spyOn(logger, 'info');
+it('restores a private vote, locks it and closes review on refresh', async () => {
   const review = { column: { id: 'city', name: 'Grad' }, endsAt: new Date(Date.now() + 20000).toISOString(),
     answers: [
       { answerId: 'm1', authorId: 'm1', authorNickname: 'Ana', text: 'Atina', canVote: false, myVote: null },
@@ -193,17 +192,7 @@ it('restores a private vote, allows changing it and closes review on refresh', a
   const request = visit('/room/ABC123', Response.json({ ...active, phase: 'reviewing', round: { ...round, review } }));
   const reject = await screen.findByRole('button', { name: 'Odbij' });
   expect(reject.getAttribute('aria-pressed')).toBe('true');
-  request.mockImplementationOnce(async (_url, init) => Response.json({ ...JSON.parse(init.body),
-    roundId: round.roundId, roomCode: room.roomCode, answerId: 'm2', voterId: 'm1', mock: false }));
-  const accept = screen.getByRole('button', { name: 'Prihvati' });
-  fireEvent.click(accept);
-  await waitFor(() => expect(accept.getAttribute('aria-pressed')).toBe('true'));
-  const [url, init] = request.mock.calls[3];
-  expect(url).toContain('/rooms/ABC123/rounds/round-1/reviews/m2/votes');
-  expect(JSON.parse(init.body)).toEqual({ columnId: 'city', accepted: true, commandId: expect.any(String) });
-  const votes = events.mock.calls.filter(([event]) => event === 'review.voted');
-  expect(votes).toHaveLength(1);
-  expect(JSON.stringify(votes)).not.toMatch(/ABC123|Apatin|accepted|commandId|answerId/);
+  expect(reject).toHaveProperty("disabled", true);
   request.mockResolvedValueOnce(Response.json({ ...active, stateVersion: 4, phase: 'results' }));
   await act(async () => { vi.mocked(watchRoom).mock.calls.at(-1)![2](4); });
   await screen.findByText('Provera je završena');
@@ -254,7 +243,7 @@ function reviewing(index = 0, canVote = true, endsAt = Date.now() + 20000) {
 it('renders configured review progress, avatars and neutral ineligible votes without host controls', async () => {
   visit('/room/ABC123', Response.json(reviewing(1, false)));
   await screen.findByText('Kategorija 2 / 2');
-  expect(screen.getByText('Glasanje (20s)')).toBeTruthy();
+  expect(screen.getByText('Glasanje (15s)')).toBeTruthy();
   expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('2');
   expect(screen.getByAltText('Ana avatar')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Rezultati' })).toBeNull();
@@ -318,7 +307,7 @@ it('restores a private decision on reconnect after a rejected vote', async () =>
   restored.round.review.answers[1].myVote = true;
   request.mockResolvedValueOnce(Response.json(restored));
   await act(async () => { await refresh(); status('online'); });
-  expect(accept.disabled).toBe(false);
+  expect(accept.disabled).toBe(true);
   await waitFor(() => expect(screen.getByRole('button', { name: 'Prihvati' }).getAttribute('aria-pressed')).toBe('true'));
   expect(screen.queryByRole('alert')).toBeNull();
 });
@@ -639,4 +628,13 @@ it('saves normally when browser storage cannot be written', async () => {
   await screen.findByText(/Pregledač ne može/);
   await waitFor(() => expect(request).toHaveBeenCalledTimes(4));
   expect(screen.getByRole<HTMLInputElement>('textbox').value).toBe('Ada');
+});
+
+it('shows an empty question for three seconds without voting controls', async () => {
+  const snapshot = reviewing(0, false, Date.now() + 3000);
+  snapshot.round.review.answers.forEach(answer => { answer.text = ''; });
+  visit('/room/ABC123', Response.json(snapshot));
+  await screen.findByText('Niko nije dao odgovor');
+  expect(screen.getByText('Glasanje (3s)')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Prihvati' })).toBeNull();
 });

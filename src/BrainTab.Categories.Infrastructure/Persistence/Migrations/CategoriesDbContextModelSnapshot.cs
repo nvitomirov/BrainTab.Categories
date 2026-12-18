@@ -179,7 +179,7 @@ namespace BrainTab.Categories.Infrastructure.Persistence.Migrations
                     b.Property<long>("ReviewDurationTicks")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("bigint")
-                        .HasDefaultValue(200000000L)
+                        .HasDefaultValue(150000000L)
                         .HasColumnName("review_duration_ticks");
 
                     b.Property<DateTimeOffset?>("ReviewEndsAt")

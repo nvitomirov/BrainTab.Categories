@@ -120,25 +120,35 @@ it.skipIf(!origin)('reviews two categories, restores private votes and starts a 
     host.use();
     const read = () => getRoom(room.roomCode, AbortSignal.timeout(5000));
     expect((await read()).round!.myAnswers).toEqual([]);
+    await saveAnswer(room.roomCode, roundId, 'city', 'Amsterdam', crypto.randomUUID());
+    await saveAnswer(room.roomCode, roundId, 'country', 'Argentina', crypto.randomUUID());
     const last = await submitAnswers(room.roomCode, roundId, crypto.randomUUID());
     expect(last.phase).toBe('reviewing');
     await vi.waitFor(() => expect(reviewing).toHaveBeenCalledWith(expect.objectContaining({
       columnId: 'city', roundId, roomVersion: last.stateVersion,
     })), { timeout: 10000 });
     const snapshot = await read();
-    const answer = snapshot.round!.review!.answers[0];
+    function answerBy(view: typeof snapshot, authorId: string) {
+      const answer = view.round!.review!.answers.find(item => item.authorId === authorId);
+      if (!answer) throw new Error(`Missing answer for player ${authorId}`);
+      return answer;
+    }
+    const answer = answerBy(snapshot, member.currentPlayerId);
     expect(answer.text).toBe('Atina');
     await castVote(snapshot, roundId, 'city', answer.answerId, true);
-    expect((await read()).round!.review!.answers[0].myVote).toBe(true);
+    expect(answerBy(await read(), member.currentPlayerId).myVote).toBe(true);
     guest.use();
-    expect((await read()).round!.review!.answers[0].myVote).toBeNull();
+    const guestCity = await read();
+    expect(answerBy(guestCity, member.currentPlayerId).myVote).toBeNull();
+    await castVote(guestCity, roundId, 'city', answerBy(guestCity, active.currentPlayerId).answerId, false);
+    expect((await read()).round!.review!.column.id).toBe('country');
     await vi.waitFor(() => expect(reviewing).toHaveBeenCalledWith(expect.objectContaining({
       columnId: 'country', roundId,
     })), { timeout: 30000, interval: 250 });
     host.use();
     expect(await hub.invoke<boolean>('Heartbeat')).toBe(true);
     const country = await read();
-    const nextAnswer = country.round!.review!.answers[0];
+    const nextAnswer = answerBy(country, member.currentPlayerId);
     expect(nextAnswer.text).toBe('Austrija');
     expect(nextAnswer.myVote).toBeNull();
     await castVote(country, roundId, 'country', nextAnswer.answerId, false);
@@ -147,8 +157,12 @@ it.skipIf(!origin)('reviews two categories, restores private votes and starts a 
     await hub.invoke('Subscribe', room.roomCode);
     const restored = await read();
     expect(restored.round!.review!.endsAt).toBe(country.round!.review!.endsAt);
-    expect(restored.round!.review!.answers[0].myVote).toBe(false);
+    expect(answerBy(restored, member.currentPlayerId).myVote).toBe(false);
     guest.use();
+    const guestCountry = await read();
+    expect(answerBy(guestCountry, member.currentPlayerId).myVote).toBeNull();
+    await castVote(guestCountry, roundId, 'country', answerBy(guestCountry, active.currentPlayerId).answerId, false);
+    expect((await read()).phase).toBe('results');
     await vi.waitFor(() => expect(ready).toHaveBeenCalled(), { timeout: 30000, interval: 250 });
     const final = await read();
     expect(final.phase).toBe('results');

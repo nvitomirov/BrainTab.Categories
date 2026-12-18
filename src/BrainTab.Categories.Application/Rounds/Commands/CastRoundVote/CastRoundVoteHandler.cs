@@ -13,7 +13,8 @@ public sealed class CastRoundVoteHandler(IRoundStore store, TimeProvider clock)
         CancellationToken cancellationToken = default)
         => store.UpdateAsync(roundId, round =>
         {
-            round.CastVote(categoryKey, voterId, authorId, isRejection, clock.GetUtcNow());
-            return null;
+            var now = clock.GetUtcNow();
+            round.CastVote(categoryKey, voterId, authorId, isRejection, now);
+            return round.AdvanceReview(now);
         }, cancellationToken);
 }

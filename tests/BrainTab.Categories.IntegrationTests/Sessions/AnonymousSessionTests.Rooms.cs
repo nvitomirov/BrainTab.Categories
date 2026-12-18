@@ -49,7 +49,7 @@ public sealed partial class AnonymousSessionTests
         var settings = room.GetProperty("configuration");
         settings.GetProperty("playerCapacity").GetInt32().Should().Be(2);
         settings.GetProperty("roundDurationSeconds").GetInt32().Should().Be(45);
-        settings.GetProperty("reviewDurationSeconds").GetInt32().Should().Be(20);
+        settings.GetProperty("reviewDurationSeconds").GetInt32().Should().Be(15);
         settings.GetProperty("columns").EnumerateArray().Select(c => c.GetProperty("name").GetString())
             .Should().Equal("Reka", "Grad");
         var members = room.GetProperty("members");

@@ -1,6 +1,6 @@
 # 13. Entering answers and starting review
 
-The API saves each private answer under a PostgreSQL round lock. The last submission or the expiration worker opens the first review. The diagram also shows planned progression through later categories.
+The API saves each private answer under a PostgreSQL round lock. The last submission or the expiration worker opens the first review. The diagram also shows progression through later categories.
 
 ```mermaid
 sequenceDiagram
@@ -34,8 +34,8 @@ sequenceDiagram
     Hub-->>Browser: Refresh room snapshot
 
     loop Each category in room<br/>order
-        Worker->>DB: Opens category with a<br/>20-second deadline
-        Worker->>Hub: Publishes active category<br/>and deadline
+        Domain->>DB: Opens category for up to 15 seconds<br/>or 3 seconds if empty
+        Outbox->>Hub: Publishes active category<br/>and deadline
         Hub-->>Browser: Active category changed
         Browser->>API: Fetches all players'<br/>answers in active category
         API-->>Browser: Answers and review<br/>deadline
@@ -44,12 +44,12 @@ sequenceDiagram
             Player->>Browser: Accepts or rejects another<br/>player's answer
             Browser->>API: Sends vote
             API->>Domain: Checks eligibility,<br/>category, and deadline
-            Domain->>DB: Stores vote
+            Domain->>DB: Stores final decision and advances<br/>if all votes are in
             DB-->>API: Vote saved
             API-->>Browser: Confirms vote
         end
 
-        Worker->>DB: Ends category review at<br/>deadline
+        Worker->>DB: Advances at deadline if still active
     end
 ```
 

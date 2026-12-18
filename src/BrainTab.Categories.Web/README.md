@@ -9,9 +9,8 @@ During answering, the client queues cell edits by column ID and waits for every
 save acknowledgement before submitting. An unsuccessful save keeps the draft
 editable. An ambiguous submit failure keeps the inputs locked and retries with
 the same UUID. Refreshing restores the server snapshot, including submission
-status. The active category shows a countdown and each participant's filled answer.
-Players can accept or reject other players' answers and change their vote until
-the server deadline. The room snapshot restores their own choices on reconnect.
+status. The active category shows a countdown and each participant's answer or an empty marker.
+Players can rate each other player's filled answer once. Review advances on the last required vote or after 15 seconds. A category with no filled answers is shown for 3 seconds without voting. The room snapshot restores their own choices on reconnect.
 The results screen restores the ranking and tied winners from the room snapshot.
 Select a player to inspect their answers, rejection counts and points per category.
 Confirm readiness once to join the next round. The room shows outstanding confirmations

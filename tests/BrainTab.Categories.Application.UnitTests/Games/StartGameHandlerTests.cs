@@ -35,7 +35,7 @@ public class StartGameHandlerTests
 
         var review = result.FirstRound.Expire(result.FirstRound.EndsAt)!;
         review.CategoryKey.Should().Be(configuration.Columns[0].Key);
-        review.ReviewEndsAt.Should().Be(result.FirstRound.EndsAt + configuration.ReviewDurationPerCategory);
+        review.ReviewEndsAt.Should().Be(result.FirstRound.EndsAt.AddSeconds(3));
         result.Event.Should().Be(new GameStarted(room.Id));
         var saved = store.SavedGames.Should().ContainSingle().Which;
         saved.Room.Should().BeSameAs(room);

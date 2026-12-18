@@ -92,7 +92,7 @@ export function VotingCard({ nickname, avatar, text, own, vote, disabled, error,
       </span>
     </header>
     <h2 className="font-headline text-headline-md break-words">{text || t('review:empty')}</h2>
-    {own ? <p>{t('review:voting')}</p> : <footer className="flex flex-wrap gap-2">
+    {!text ? null : own ? <p>{t('review:voting')}</p> : <footer className="flex flex-wrap gap-2">
       {[true, false].map(accepted => {
         const selected = vote === accepted;
         const color = !selected ? 'bg-surface-container-low text-on-surface'

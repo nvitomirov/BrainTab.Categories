@@ -25,11 +25,11 @@ public class RoomConfigurationTests
     }
 
     [Test]
-    public void Create_SetsTwentySecondsForReviewingEachCategory()
+    public void Create_SetsFifteenSecondsForReviewingEachCategory()
     {
         var configuration = RoomConfiguration.Create();
 
-        configuration.ReviewDurationPerCategory.Should().Be(TimeSpan.FromSeconds(20));
+        configuration.ReviewDurationPerCategory.Should().Be(TimeSpan.FromSeconds(15));
     }
 
     [Test]

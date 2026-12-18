@@ -11,7 +11,7 @@ public sealed class RoomConfiguration
     private static readonly TimeSpan MinimumRoundDuration = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan MaximumRoundDuration = TimeSpan.FromMinutes(5);
 
-    public static TimeSpan DefaultReviewDurationPerCategory { get; } = TimeSpan.FromSeconds(20);
+    public static TimeSpan DefaultReviewDurationPerCategory { get; } = TimeSpan.FromSeconds(15);
 
     public static IReadOnlyList<RoomColumn> DefaultColumns { get; } = Array.AsReadOnly<RoomColumn>(
     [

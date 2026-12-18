@@ -142,9 +142,19 @@ public sealed class Round
     public RoundReviewStarted? Expire(DateTimeOffset now)
         => Phase == RoundPhase.Answering && now >= EndsAt ? StartReview(now) : null;
 
+    private int FilledAnswers(string categoryKey) => _submissions.Count(submission =>
+        submission.Answers.Any(answer => answer.CategoryKey == categoryKey && !string.IsNullOrWhiteSpace(answer.Text)));
+
+    private bool HasEveryoneVoted(string categoryKey)
+    {
+        var required = FilledAnswers(categoryKey) * (_submissions.Count - 1);
+        return required > 0 && _votes.Count(vote => vote.CategoryKey == categoryKey) == required;
+    }
+
     public RoundReviewStarted? AdvanceReview(DateTimeOffset now)
     {
-        if (GetCurrentReview() is not { } active || now < active.ReviewEndsAt)
+        if (GetCurrentReview() is not { } active ||
+            (now < active.ReviewEndsAt && !HasEveryoneVoted(active.CategoryKey)))
             return null;
 
         var position = _categories.Single(category => category.Key == active.CategoryKey).Position;
@@ -188,13 +198,10 @@ public sealed class Round
 
         var vote = _votes.Find(vote =>
             vote.CategoryKey == categoryKey && vote.VoterId == voterId && vote.AuthorId == authorId);
-        if (vote is null)
-        {
-            _votes.Add(new RoundVote(categoryKey, voterId, authorId, isRejection));
-            return;
-        }
+        if (vote is not null)
+            throw new RoundVoteRejectedException("This answer has already been rated.");
 
-        vote.SetDecision(isRejection);
+        _votes.Add(new RoundVote(categoryKey, voterId, authorId, isRejection));
     }
 
     public bool IsAnswerRejected(string categoryKey, Guid authorId)
@@ -242,7 +249,8 @@ public sealed class Round
 
     private RoundReviewStarted StartReview(DateTimeOffset now, string categoryKey)
     {
-        _review = new RoundReviewStarted(RoomId, Id, categoryKey, now, now + ReviewDuration);
+        var duration = FilledAnswers(categoryKey) == 0 ? TimeSpan.FromSeconds(3) : ReviewDuration;
+        _review = new RoundReviewStarted(RoomId, Id, categoryKey, now, now + duration);
         ReviewEndsAt = _review.ReviewEndsAt;
         return _review;
     }
