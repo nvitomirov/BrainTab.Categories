@@ -4,7 +4,7 @@
 
 ## Canonical inputs
 
-| Planned file | Owner and purpose |
+| File or planned artifact | Owner and purpose |
 | --- | --- |
 | `src/VERSION.backend` | One plain SemVer string for API, Application, Domain, Infrastructure, background workers and EF migrations. |
 | `src/BrainTab.Categories.Web/package.json` | The existing `version` is authoritative for the browser application. Update both root version fields in `package-lock.json` with it. |
@@ -22,6 +22,42 @@ Initial manifest at the repository root:
 ```
 
 Use plain version strings in files. Prefix only product Git tags with `v`. Find any pair with `git show v0.1.0:release-manifest.json` after publication. The manifest cannot contain its own commit hash. Store the resolved SHA in the release record and deployment evidence. Do not create separate component tags or duplicate the product version in a root VERSION file.
+
+## Local version commands
+
+Run from the repository root with Node.js 24. These checks require neither npm installation nor cloud credentials.
+
+```sh
+node scripts/version.mjs check
+node --test tests/version.test.mjs
+```
+
+`check` validates the [manifest](../../release-manifest.json), [backend version](../../src/VERSION.backend), [frontend package](../../src/BrainTab.Categories.Web/package.json) and both root entries in the [npm lockfile](../../src/BrainTab.Categories.Web/package-lock.json). It prints the validated tuple as JSON and exits nonzero on invalid input. The [verification workflow](../../.github/workflows/verify.yml) runs these checks for PRs and deployments.
+
+For release preparation, create a local input file outside the checkout. This example assumes a published 0.1.0 baseline. Before the first tag, use the [bootstrap procedure](release-process.md) instead of bumping the initial files.
+
+```json
+{
+  "baseline": { "release": "0.1.0", "backend": "0.1.0", "frontend": "0.1.0" },
+  "changes": [
+    { "id": "timer", "backend": "patch" },
+    { "id": "filter", "frontend": "minor" },
+    { "id": "undo-filter", "reverts": "filter" }
+  ]
+}
+```
+
+```sh
+node scripts/version.mjs prepare ../changes.json
+node scripts/version.mjs prepare ../changes.json --write
+git diff
+```
+
+The preview returns product 0.1.1, BE 0.1.1 and FE 0.1.0. Only `--write` updates the checkout. Use a clean release branch. Read the baseline from the last published tag and supply **all** reviewed changes since then. The calculator does not consult Git or authorize publication. If the set of changes grows after preparation, recalculate in a fresh checkout at the baseline versions. Identical retries are safe. A checkout matching neither baseline nor candidate is rejected.
+
+Use unique IDs (commit SHAs in automation) and explicit `backend`, `frontend` or `product` impacts using `none`, `patch`, `minor` or `breaking`. Omitted targets imply `none`. Supply `"product": "none"` for docs-only work or `"product": "patch"` for a packaging fix. A full revert must reference an earlier active change in the list and carry no other impact. Classify partial, nested and previously released reverts manually by their net effect.
+
+For an approved transition only, add a top-level `"promote": ["release", "backend", "frontend"]` listing exactly which 0.x targets enter 1.0.0. Promoting a component counts as breaking for product version calculation unless the product itself is promoted. The flag records a human decision. The future release workflow must verify approval independently.
 
 ## What constitutes a change?
 

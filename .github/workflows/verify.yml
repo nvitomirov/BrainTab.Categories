@@ -66,6 +66,10 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '24'
+      - name: Check component versions and release calculations
+        run: |
+          node scripts/version.mjs check
+          node --test tests/version.test.mjs
       - run: npm ci --prefix src/BrainTab.Categories.Web
       - run: node --test tests/visual-studio.test.mjs tests/docker-compose.test.mjs tests/render-deploy.test.mjs
       - name: Build and test encrypted backup and restore with a disposable database
