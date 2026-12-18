@@ -75,6 +75,7 @@ jobs:
       - name: Build and test encrypted backup and restore with a disposable database
         run: |
           docker build -f docker/backup/Dockerfile -t categories-backup:test .
+          docker build -f docker/recovery/Dockerfile -t categories-recovery:test .
           node --test tests/database-backup.test.mjs
       - name: Build the release image
         run: docker build --build-arg "BUILD_REVISION=$DEPLOY_REVISION" -f docker/render/Dockerfile -t categories-render:test .

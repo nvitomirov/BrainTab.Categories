@@ -1,0 +1,11 @@
+**
+!docker/recovery/Recovery.csproj
+!docker/recovery/Program.cs
+!src/BrainTab.Categories.Application/**/*.cs
+!src/BrainTab.Categories.Domain/**/*.cs
+!src/BrainTab.Categories.Infrastructure/**/*.cs
+!src/BrainTab.Categories.Application/*.csproj
+!src/BrainTab.Categories.Domain/*.csproj
+!src/BrainTab.Categories.Infrastructure/*.csproj
+**/obj
+**/bin

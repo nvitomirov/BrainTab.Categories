@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 
-test('encrypted database backups restore correctly and fail closed', { timeout: 180_000 }, async t => {
+test('encrypted database backups restore correctly and fail closed', { timeout: 360_000 }, async t => {
   const image = process.env.BRAINTAB_BACKUP_TEST_IMAGE || 'categories-backup:test';
   const prefix = 'categories-backup-' + crypto.randomUUID().slice(0, 8);
   const db = prefix + '-db';
@@ -90,8 +94,71 @@ test('encrypted database backups restore correctly and fail closed', { timeout: 
       assert.notEqual(result.status, 0);
       assert.match(result.stderr, /no identity matched|failed to decrypt/i);
     });
+
+    await t.test('the recovery drill verifies a migrated application snapshot and cleans up', () => {
+      const dir = mkdtempSync(join(tmpdir(), 'categories-drill-'));
+      const dump = join(dir, 'categories.dump.age');
+      const checksum = dump + '.sha256';
+      const identity = join(dir, 'identity.txt');
+      const drill = (key = identity) => {
+        const result = spawnSync(process.execPath, ['scripts/restore-database.mjs', dir, key],
+          { encoding: 'utf8', timeout: 90_000, env: { ...process.env, DATABASE_URL: 'invalid-target' } });
+        assert.ifError(result.error);
+        assert.doesNotMatch(result.stdout + result.stderr, /AGE-SECRET-KEY|private-test-player|identity\.txt/);
+        const filter = 'label=categories.drill=' + result.pid;
+        assert.equal(docker('ps', '-aq', '--filter', filter).trim(), '');
+        assert.equal(docker('volume', 'ls', '-q', '--filter', filter).trim(), '');
+        return result;
+      };
+      const rejects = (pattern, key) => {
+        const result = drill(key);
+        assert.equal(result.status, 1);
+        assert.match(result.stderr, pattern);
+        assert.equal(result.stdout, '');
+      };
+      const copyBackup = folder => docker('cp', prefix + '-files:/backup/' + folder + '/.', dir);
+      try {
+        docker('create', '--name', prefix + '-files', '-v', keys + ':/keys:ro', '-v', output + ':/backup:ro', image);
+        for (const key of ['identity.txt', 'wrong-key.txt']) docker('cp', prefix + '-files:/keys/' + key, dir);
+        copyBackup('valid');
+        const bytes = readFileSync(dump);
+        writeFileSync(dump, bytes.subarray(0, -20));
+        rejects(/SHA-256/);
+        writeFileSync(checksum, createHash('sha256').update(readFileSync(dump)).digest('hex') + '  categories.dump.age\n');
+        rejects(/decrypt|archive/);
+        copyBackup('valid');
+        rejects(/decrypt/, join(dir, 'wrong-key.txt'));
+        rejects(/migration/);
+
+        // AddRoundLetter ends with raw SQL without a terminator. EF executes separate
+        // commands, but psql needs a boundary before the migration history insert.
+        const sql = docker('run', '--rm', '--network', 'none', 'categories-recovery:test', 'fixture-sql')
+          .replace(/DROP DEFAULT\s+(?=INSERT INTO "__EFMigrationsHistory")/g, 'DROP DEFAULT;\n');
+        const execute = input => execFileSync('docker', ['exec', '-i', db, 'psql', '-U', 'postgres',
+          '-v', 'ON_ERROR_STOP=1'], { input, stdio: 'pipe' });
+        execute(sql + "\nINSERT INTO participants(id, nickname) VALUES (gen_random_uuid(), 'private-test-player');");
+        assert.equal(backup('migrated').status, 0);
+        copyBackup('migrated');
+        const result = drill();
+        assert.equal(result.status, 0, result.stderr);
+        const report = JSON.parse(result.stdout);
+        assert.equal(report.targetRevision, revision);
+        assert.equal(report.postgresMajor, 17);
+        assert.equal(report.applicationRead, true);
+        assert.equal(report.cleanup, true);
+        assert.ok(report.recoverySeconds > 0);
+        assert.ok(Date.parse(report.exportCompletedUtc));
+
+        execute('DELETE FROM "__EFMigrationsHistory" WHERE "MigrationId" = (SELECT min("MigrationId") FROM "__EFMigrationsHistory");');
+        assert.equal(backup('incompatible').status, 0);
+        copyBackup('incompatible');
+        rejects(/migration/);
+      } finally {
+        try { docker('rm', '-v', prefix + '-files'); } finally { rmSync(dir, { recursive: true, force: true }); }
+      }
+    });
   } finally {
-    try { docker('rm', '-f', db); } catch { /* Only this test's container. */ }
+    try { docker('rm', '-fv', db); } catch { /* Only this test's container. */ }
     for (const volume of [socket, output, keys]) {
       try { docker('volume', 'rm', volume); } catch { /* Only this test's disposable data and keys. */ }
     }
