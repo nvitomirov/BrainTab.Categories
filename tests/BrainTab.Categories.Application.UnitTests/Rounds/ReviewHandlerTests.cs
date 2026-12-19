@@ -128,7 +128,7 @@ public sealed class ReviewHandlerTests
             => Task.FromResult<string?>(room.Columns.Single(column => column.Key == columnKey).Label);
     }
 
-    private sealed class ReviewRoundStore(Round round) : IRoundReviewReader, IRoundStore
+    private sealed class ReviewRoundStore(Round round) : IRoundReviewReader, IRoundVoteStore
     {
         public int LoadCount { get; private set; }
         public int UpdateCount { get; private set; }
@@ -139,7 +139,7 @@ public sealed class ReviewHandlerTests
             return Task.FromResult<Round?>(round);
         }
 
-        public Task<RoundReviewStarted?> UpdateAsync(Guid roundId, Func<Round, RoundReviewStarted?> update,
+        public Task UpdateVoteAsync(Guid roundId, Guid voterId, Func<Round, RoundReviewStarted?> update,
             CancellationToken cancellationToken = default)
         {
             UpdateCount++;

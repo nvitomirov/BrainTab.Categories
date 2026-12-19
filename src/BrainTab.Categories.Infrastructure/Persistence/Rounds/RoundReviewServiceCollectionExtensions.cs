@@ -15,6 +15,7 @@ public static class RoundReviewServiceCollectionExtensions
     {
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddScoped<IRoundStore, RoundStore>();
+        services.TryAddScoped<IRoundVoteStore, RoundStore>();
         services.TryAddScoped<IRoundReviewReader, RoundStore>();
         services.TryAddScoped<IReviewRoomLookup, ReviewRoomLookup>();
         services.TryAddScoped<CastRoundVoteHandler>();
