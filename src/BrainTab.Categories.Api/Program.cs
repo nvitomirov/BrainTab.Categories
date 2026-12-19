@@ -19,7 +19,6 @@ using BrainTab.Categories.Application.Rooms;
 using BrainTab.Categories.Application.Rounds.Commands.SaveAnswer;
 using BrainTab.Categories.Application.Rounds.Commands.SubmitRoundAnswers;
 using BrainTab.Categories.Infrastructure.Persistence;
-using BrainTab.Categories.Infrastructure.Persistence.Commands;
 using BrainTab.Categories.Infrastructure.Persistence.Games;
 using BrainTab.Categories.Infrastructure.Persistence.Outbox;
 using BrainTab.Categories.Infrastructure.Persistence.Participants;
@@ -98,7 +97,6 @@ static WebApplication BuildApi(WebApplicationBuilder builder, string? postgres)
         builder.Services.AddOutboxProcessing<RoundReviewCompletedOutboxHandler>();
         builder.Services.AddOutboxProcessing();
         builder.Services.AddScoped<IGameStartedPublisher, SignalRGameStartedPublisher>();
-        builder.Services.AddScoped<CommandExecutor>();
         builder.Services.AddScoped<IGameStore, GameStore>();
         builder.Services.AddScoped<StartGameHandler>();
         builder.Services.AddScoped<ISaveAnswerStore, SaveAnswerStore>();

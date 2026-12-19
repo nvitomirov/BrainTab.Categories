@@ -6,7 +6,6 @@ using System.Text.Json;
 using BrainTab.Categories.Application.Abstractions;
 using BrainTab.Categories.Application.Exceptions;
 using BrainTab.Categories.Application.Games.Commands.StartGame;
-using BrainTab.Categories.Application.Rounds.Commands.CastRoundVote;
 using BrainTab.Categories.Application.Rounds.Commands.SaveRoundDraft;
 using BrainTab.Categories.Application.Rounds.Commands.SubmitRoundAnswers;
 using BrainTab.Categories.Application.Rounds.Commands.ExpireRound;
@@ -402,6 +401,17 @@ public class StartGamePersistenceTests
         }
     }
 
+    private static HttpClient Voter(WebApplicationFactory<Program> app, Room room, Guid memberId)
+    {
+        var client = app.CreateClient();
+        var participant = room.Members.Single(m => m.Id == memberId).ParticipantId;
+        client.DefaultRequestHeaders.Add(TestParticipantAuthentication.Header, participant.ToString());
+        return client;
+    }
+
+    private static string VotePath(Room room, Round round, Guid author)
+        => $"/api/rooms/{room.Code}/rounds/{round.Id}/reviews/{author}/votes";
+
     private async Task WaitForBlockedVoteAsync(CommitGate gate, Task vote, CancellationToken token)
     {
         try
@@ -427,16 +437,16 @@ public class StartGamePersistenceTests
         var options = new DbContextOptionsBuilder<CategoriesDbContext>(_options).AddInterceptors(gate).Options;
         await using var db = new CategoriesDbContext(options);
         var participant = room.Members.Single(m => m.Id == (finish ? room.HostMemberId : guest)).ParticipantId;
-        await db.Database.ExecuteSqlAsync($"INSERT INTO participants (id, nickname) VALUES ({participant}, 'Player') ON CONFLICT DO NOTHING");
         var exit = RoomStoreFactory.Create(db).ExitAsync(participant, room.Code.ToUpperInvariant(), Guid.NewGuid(), finish, timeout.Token);
         if (await Task.WhenAny(exit, gate.Waiting.Task) == exit) await exit;
         await gate.Waiting.Task.WaitAsync(timeout.Token);
-        var vote = new CastRoundVoteHandler(new RoundStore(_options), new FixedClock(review.ReviewStartedAt))
-            .HandleAsync(round.Id, "city", guest, room.HostMemberId, false, timeout.Token);
+        using var app = CreateVotingApp(Environments.Development, review.ReviewStartedAt);
+        using var client = Voter(app, room, guest);
+        var vote = client.PostAsJsonAsync(VotePath(room, round, room.HostMemberId),
+            new { commandId = Guid.NewGuid(), columnId = "city", accepted = true }, timeout.Token);
         await WaitForBlockedVoteAsync(gate, vote, timeout.Token);
         await exit;
-        Func<Task> submit = () => vote;
-        (await submit.Should().ThrowAsync<ApplicationRequestException>()).Which.Failure.Should().Be(ApplicationRequestFailure.Forbidden);
+        (await vote).StatusCode.Should().Be(HttpStatusCode.NotFound);
         var saved = await ReloadRoundAsync(round.Id);
         saved.Votes.Should().BeEmpty();
         saved.ScoredAt.Should().BeNull();
@@ -453,18 +463,25 @@ public class StartGamePersistenceTests
         var token = cancellation.Token;
         var gate = new CommitGate();
         var firstStore = new RoundStore(new DbContextOptionsBuilder<CategoriesDbContext>(_options).AddInterceptors(gate).Options);
-        var clock = new FixedClock(review.ReviewStartedAt);
+        using var app = CreateVotingApp(Environments.Development, review.ReviewStartedAt, gate);
+        using var client = Voter(app, room, guest);
+        var route = VotePath(room, round, room.HostMemberId);
+        async Task FirstVoteAsync()
+        {
+            using var response = await client.PostAsJsonAsync(route,
+                new { commandId = Guid.NewGuid(), columnId = "city", accepted = false }, token);
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+        }
         Task first = timeoutFirst
             ? firstStore.UpdateAsync(round.Id, r => r.AdvanceReview(review.ReviewEndsAt), token)
-            : new CastRoundVoteHandler(firstStore, clock).HandleAsync(round.Id, "city", guest, room.HostMemberId, true, token);
+            : FirstVoteAsync();
         if (await Task.WhenAny(first, gate.Waiting.Task) == first) await first;
         await gate.Waiting.Task.WaitAsync(token);
-        var second = new CastRoundVoteHandler(new RoundStore(_options), clock)
-            .HandleAsync(round.Id, "city", guest, room.HostMemberId, false, token);
+        var second = client.PostAsJsonAsync(route,
+            new { commandId = Guid.NewGuid(), columnId = "city", accepted = true }, token);
         await WaitForBlockedVoteAsync(gate, second, token);
         await first;
-        Func<Task> submit = () => second;
-        await submit.Should().ThrowAsync<RoundVoteRejectedException>();
+        (await second).StatusCode.Should().Be(HttpStatusCode.Conflict);
         var saved = await ReloadRoundAsync(round.Id);
         saved.Votes.Should().HaveCount(timeoutFirst ? 0 : 1);
         saved.ScoredAt.Should().NotBeNull();
@@ -488,16 +505,83 @@ public class StartGamePersistenceTests
         await new SaveRoundDraftHandler(store, new FixedClock(StartedAt))
             .HandleAsync(round.Id, guestId, [new("country", "Spain")]);
         var review = await new ExpireRoundHandler(store, new FixedClock(round.EndsAt)).HandleAsync(round.Id);
-        var vote = new CastRoundVoteHandler(store, new FixedClock(review!.ReviewStartedAt));
-
-        await Task.WhenAll(
-            vote.HandleAsync(round.Id, "country", guestId, room.HostMemberId, isRejection: true),
-            vote.HandleAsync(round.Id, "country", room.HostMemberId, guestId, isRejection: false));
+        using var app = CreateVotingApp(Environments.Development, review!.ReviewStartedAt);
+        using var guest = Voter(app, room, guestId);
+        using var host = Voter(app, room, room.HostMemberId);
+        var body = new { commandId = Guid.NewGuid(), columnId = "country", accepted = false };
+        var replies = await Task.WhenAll(
+            guest.PostAsJsonAsync(VotePath(room, round, room.HostMemberId), body),
+            host.PostAsJsonAsync(VotePath(room, round, guestId), body with { accepted = true }));
+        replies.Should().OnlyContain(r => r.StatusCode == HttpStatusCode.OK);
 
         var saved = await ReloadRoundAsync(round.Id);
         saved.Votes.Should().HaveCount(2);
         saved.Votes.Single(v => v.VoterId == guestId).IsRejection.Should().BeTrue();
         saved.GetCurrentReview()!.CategoryKey.Should().Be("city");
+    }
+
+    [Test]
+    public async Task SubmitVoteOverHttp_ParallelFinalVotesReplayOneReceiptAndOneScore()
+    {
+        var (room, round, guest, review) = await LastVoteAsync();
+        var participant = room.Members.Single(m => m.Id == guest).ParticipantId;
+        await using var db = new CategoriesDbContext(_options);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var gate = new CommitGate();
+        using var app = CreateVotingApp(Environments.Development, review.ReviewStartedAt, gate);
+        using var client = Voter(app, room, guest);
+        var route = VotePath(room, round, room.HostMemberId);
+        var body = new { commandId = Guid.NewGuid(), accepted = true, columnId = "city" };
+        var first = client.PostAsJsonAsync(route, body, timeout.Token);
+        if (await Task.WhenAny(first, gate.Waiting.Task) == first)
+            Assert.Fail($"Vote returned {(await first).StatusCode} before reaching the commit gate.");
+        await gate.Waiting.Task.WaitAsync(timeout.Token);
+        var retry = client.PostAsJsonAsync(route, body, timeout.Token);
+        await WaitForBlockedVoteAsync(gate, retry, timeout.Token);
+        var replies = await Task.WhenAll(first, retry);
+        replies.Should().OnlyContain(r => r.StatusCode == HttpStatusCode.OK);
+        var receipt = await replies[0].Content.ReadAsStringAsync();
+        (await replies[1].Content.ReadAsStringAsync()).Should().Be(receipt);
+        (await client.PostAsJsonAsync(route, body with { accepted = false })).StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await client.PostAsJsonAsync(route, body with { columnId = "country" })).StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await client.PostAsJsonAsync(route, body with { commandId = Guid.NewGuid() })).StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await ReloadRoundAsync(round.Id)).Votes.Should().ContainSingle();
+        var events = await ReadOutboxMessagesAsync(db, room.Id);
+        events.Should().ContainSingle(m => m.EventType == "ResultsReady");
+        events.Should().ContainSingle(m => m.EventType == "RoundReviewCompleted");
+        (await db.Database.SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM round_player_results WHERE round_id = {round.Id}")
+            .SingleAsync()).Should().Be(2);
+        (await db.Database.SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM room_command_receipts WHERE participant_id = {participant}")
+            .SingleAsync()).Should().Be(1);
+    }
+
+    [Test]
+    public async Task SubmitVoteOverHttp_ReceiptFailureRollsBackFinalVoteAndScoring()
+    {
+        var (room, round, guest, review) = await LastVoteAsync();
+        var participant = room.Members.Single(m => m.Id == guest).ParticipantId;
+        await using var db = new CategoriesDbContext(_options);
+        using var app = CreateVotingApp(Environments.Development, review.ReviewStartedAt);
+        using var client = app.CreateClient();
+        client.DefaultRequestHeaders.Add(TestParticipantAuthentication.Header, participant.ToString());
+        var route = $"/api/rooms/{room.Code}/rounds/{round.Id}/reviews/{room.HostMemberId}/votes";
+        var body = new { commandId = Guid.NewGuid(), accepted = true, columnId = "city" };
+        await db.Database.ExecuteSqlRawAsync("ALTER TABLE room_command_receipts ADD CONSTRAINT reject_test_vote CHECK (false) NOT VALID");
+        try
+        {
+            (await client.PostAsJsonAsync(route, body)).StatusCode.Should().Be(HttpStatusCode.InternalServerError);
+            var saved = await ReloadRoundAsync(round.Id);
+            saved.Votes.Should().BeEmpty();
+            saved.GetCurrentReview()!.CategoryKey.Should().Be("city");
+            saved.ScoredAt.Should().BeNull();
+            (await ReadOutboxMessagesAsync(db, room.Id)).Should().NotContain(m =>
+                m.EventType == "ResultsReady" || m.EventType == "RoundReviewCompleted");
+        }
+        finally
+        {
+            await db.Database.ExecuteSqlRawAsync("ALTER TABLE room_command_receipts DROP CONSTRAINT reject_test_vote");
+        }
+        (await client.PostAsJsonAsync(route, body)).StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
     [Test]
@@ -535,6 +619,14 @@ public class StartGamePersistenceTests
         using var result = await client.PostAsJsonAsync(route, body);
         result.StatusCode.Should().Be(HttpStatusCode.OK);
         result.Headers.Contains("X-Mock-Api").Should().BeFalse();
+        using var retry = await client.PostAsJsonAsync(route, body);
+        retry.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await retry.Content.ReadAsStringAsync()).Should().Be(await result.Content.ReadAsStringAsync());
+        (await client.PostAsJsonAsync(route.Replace(room.Code, "ANOTHER"), body))
+            .StatusCode.Should().Be(HttpStatusCode.Conflict);
+        using var outsider = development.CreateClient();
+        outsider.DefaultRequestHeaders.Add(TestParticipantAuthentication.Header, Guid.NewGuid().ToString());
+        (await outsider.PostAsJsonAsync(route, body)).StatusCode.Should().Be(HttpStatusCode.NotFound);
         var vote = (await ReloadRoundAsync(round.Id)).Votes.Should().ContainSingle().Which;
         vote.VoterId.Should().Be(voter.Id);
         vote.AuthorId.Should().Be(room.HostMemberId);
@@ -602,10 +694,10 @@ public class StartGamePersistenceTests
             .OnlyContain(answer => !answer.GetProperty("canVote").GetBoolean());
     }
 
-    private WebApplicationFactory<Program> CreateVotingApp(string environment, DateTimeOffset now)
-        => new VotingApp(environment, now, _postgres!.GetConnectionString());
+    private WebApplicationFactory<Program> CreateVotingApp(string environment, DateTimeOffset now, CommitGate? gate = null)
+        => new VotingApp(environment, now, _postgres!.GetConnectionString(), gate);
 
-    private sealed class VotingApp(string environment, DateTimeOffset now, string connectionString)
+    private sealed class VotingApp(string environment, DateTimeOffset now, string connectionString, CommitGate? gate)
         : WebApplicationFactory<Program>
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -615,7 +707,11 @@ public class StartGamePersistenceTests
                 new Dictionary<string, string?> { ["ReviewVoting:AllowDevelopmentIdentity"] = "true" }));
             builder.ConfigureServices(services =>
             {
-                services.AddDbContext<CategoriesDbContext>(options => options.UseNpgsql(connectionString));
+                services.AddDbContext<CategoriesDbContext>(options =>
+                {
+                    options.UseNpgsql(connectionString);
+                    if (gate is not null) options.AddInterceptors(gate);
+                });
                 services.AddSingleton<TimeProvider>(new FixedClock(now));
                 services.AddRoundReviews();
                 services.AddAuthentication(TestParticipantAuthentication.SchemeName)
@@ -664,6 +760,9 @@ public class StartGamePersistenceTests
         room.Join(Guid.NewGuid());
 
         await using var db = new CategoriesDbContext(_options);
+        // Command receipts reference the authenticated participants, not their room member IDs.
+        foreach (var member in room.Members)
+            await db.Database.ExecuteSqlAsync($"INSERT INTO participants (id, nickname) VALUES ({member.ParticipantId}, 'Player')");
         await RoomStoreFactory.Create(db).AddRoomAsync(room);
         return room;
     }

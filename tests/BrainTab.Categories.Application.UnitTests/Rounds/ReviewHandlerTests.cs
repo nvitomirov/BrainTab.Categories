@@ -1,6 +1,5 @@
 using BrainTab.Categories.Application.Abstractions;
 using BrainTab.Categories.Application.Exceptions;
-using BrainTab.Categories.Application.Rounds.Commands.CastRoundVote;
 using BrainTab.Categories.Application.Rounds.Commands.SubmitReviewVote;
 using BrainTab.Categories.Application.Rounds.Queries.GetCurrentReview;
 using BrainTab.Categories.Application.Rounds.Reviews;
@@ -68,13 +67,13 @@ public sealed class ReviewHandlerTests
     {
         var (room, round, guest) = PrepareRound();
         var lookup = new ReviewRoomLookup(room, round);
-        var access = new ReviewMembership(new CurrentParticipant(guest.ParticipantId), lookup);
-        var store = new ReviewRoundStore(round);
-        var handler = new SubmitReviewVoteHandler(access, new CastRoundVoteHandler(store, new FixedClock(round.EndsAt)));
+        var store = new VoteStore(round, lookup);
+        var handler = new SubmitReviewVoteHandler(new CurrentParticipant(guest.ParticipantId), store, new FixedClock(round.EndsAt));
 
-        var voterId = await handler.HandleAsync(room.Code, round.Id, room.HostMemberId, "city", false, CancellationToken.None);
+        var id = Guid.NewGuid();
+        var result = await handler.HandleAsync(room.Code, round.Id, room.HostMemberId, "city", false, id, CancellationToken.None);
 
-        voterId.Should().Be(guest.Id);
+        result.Should().Be(new ReviewVoteResult(id, room.Code, round.Id, room.HostMemberId, guest.Id, false));
         var vote = round.Votes.Should().ContainSingle().Which;
         vote.VoterId.Should().Be(guest.Id);
         vote.IsRejection.Should().BeTrue();
@@ -86,12 +85,12 @@ public sealed class ReviewHandlerTests
     {
         var (room, round, guest) = PrepareRound();
         var lookup = new ReviewRoomLookup(room, round);
-        var access = new ReviewMembership(new CurrentParticipant(hasIdentity ? guest.ParticipantId : null), lookup);
-        var store = new ReviewRoundStore(round);
-        var handler = new SubmitReviewVoteHandler(access, new CastRoundVoteHandler(store, new FixedClock(round.EndsAt)));
+        var store = new VoteStore(round, lookup);
+        var handler = new SubmitReviewVoteHandler(new CurrentParticipant(hasIdentity ? guest.ParticipantId : null),
+            store, new FixedClock(round.EndsAt));
 
         var error = Assert.ThrowsAsync<ApplicationRequestException>(
-            async () => await handler.HandleAsync("wrong-room", round.Id, room.HostMemberId, "city", false, CancellationToken.None));
+            async () => await handler.HandleAsync("wrong-room", round.Id, room.HostMemberId, "city", false, Guid.NewGuid(), CancellationToken.None));
 
         error!.Failure.Should().Be(hasIdentity ? ApplicationRequestFailure.NotFound : ApplicationRequestFailure.Unauthorized);
         store.UpdateCount.Should().Be(0);
@@ -128,22 +127,29 @@ public sealed class ReviewHandlerTests
             => Task.FromResult<string?>(room.Columns.Single(column => column.Key == columnKey).Label);
     }
 
-    private sealed class ReviewRoundStore(Round round) : IRoundReviewReader, IRoundVoteStore
+    private sealed class ReviewRoundStore(Round round) : IRoundReviewReader
     {
         public int LoadCount { get; private set; }
-        public int UpdateCount { get; private set; }
 
         public Task<Round?> LoadAsync(Guid roundId, CancellationToken cancellationToken)
         {
             LoadCount++;
             return Task.FromResult<Round?>(round);
         }
+    }
 
-        public Task UpdateVoteAsync(Guid roundId, Guid voterId, Func<Round, RoundReviewStarted?> update,
-            CancellationToken cancellationToken = default)
+    private sealed class VoteStore(Round round, ReviewRoomLookup lookup) : ISubmitReviewVoteStore
+    {
+        public int UpdateCount { get; private set; }
+
+        public async Task<ReviewVoteResult> SubmitAsync(SubmitReviewVoteCommand command,
+            Func<Round, Guid, RoundReviewStarted?> vote, CancellationToken cancellationToken)
         {
+            var voterId = await lookup.FindRoundMemberIdAsync(command.RoundId, command.RoomCode,
+                command.ParticipantId, cancellationToken) ?? throw new ApplicationRequestException(ApplicationRequestFailure.NotFound, "Missing member");
             UpdateCount++;
-            return Task.FromResult(update(round));
+            vote(round, voterId);
+            return new ReviewVoteResult(command.CommandId, command.RoomCode, command.RoundId, command.AnswerId, voterId, command.Accepted);
         }
     }
 }
