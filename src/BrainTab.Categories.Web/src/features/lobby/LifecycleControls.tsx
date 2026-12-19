@@ -10,7 +10,7 @@ type Props = {
   choose: (action: Props['action']) => void;
   home: () => void;
   expire: () => void;
-  refresh: () => void;
+  refresh: (reason?: unknown) => void;
 };
 
 export function LifecycleControls({ room, action, choose, home, refresh, recovering, expire }: Props) {
@@ -38,7 +38,7 @@ export function LifecycleControls({ room, action, choose, home, refresh, recover
       if (error instanceof ApiError && error.status === 401) return expire();
       if (error instanceof ApiError && error.code === 'INACTIVE_GAME_TAB') return;
       setFailed(true);
-      refresh();
+      refresh(error);
     } finally {
       setBusy(false);
     }

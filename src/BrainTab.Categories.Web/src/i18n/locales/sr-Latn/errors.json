@@ -4,6 +4,7 @@
   "unconfirmed": "Nema potvrde servera. Ponovi predaju istim zahtevom.",
   "submitFailed": "Čuvanje nije uspelo. Odgovori nisu predati. Pokušaj ponovo.",
   "SESSION_EXPIRED": "Sesija je istekla. Ponovo unesi profil.",
+  "TIMEOUT": "Server nije odgovorio na vreme. Proveri stanje pre ponovnog pokušaja.",
   "NETWORK_ERROR": "Server nije dostupan. Pokušaj ponovo.",
   "INVALID_RESPONSE": "Server je vratio neispravne podatke.",
   "INVALID_CODE": "Kod sobe mora imati šest slova ili cifara.",

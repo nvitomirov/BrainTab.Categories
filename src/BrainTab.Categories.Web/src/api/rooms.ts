@@ -71,7 +71,7 @@ export async function joinRoom(code: string) {
   return result.snapshot;
 }
 
-export async function getRoom(code: string, signal: AbortSignal): Promise<Room> {
+export async function getRoom(code: string, signal?: AbortSignal): Promise<Room> {
   checkCode(code);
   let clockOffsetMs = 0;
   const data = await request('loadRoom', '/rooms/' + code, snapshot.refine(room => room.roomCode === code),

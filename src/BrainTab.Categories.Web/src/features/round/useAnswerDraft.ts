@@ -5,13 +5,13 @@ import { logger } from '../../observability/logger';
 import { discardDraft, persistDraft, readDraft, type Edit } from './draftStorage';
 import { normalized, reconcile } from './draftRecovery';
 
-type RoundError = 'closed' | 'saveFailed' | 'unconfirmed' | 'submitFailed';
+type RoundError = 'closed' | 'saveFailed' | 'unconfirmed' | 'submitFailed' | 'TIMEOUT';
 type Props = {
   room: Room;
   round: ActiveRound;
   offline: boolean;
   closed: boolean;
-  refresh: () => void;
+  refresh: (reason?: unknown) => void;
   expire: () => void;
 };
 
@@ -115,6 +115,11 @@ export function useAnswerDraft({ room, round, offline, closed, refresh, expire }
   }, [offline, locked]);
 
   function failed(reason: unknown, message: RoundError) {
+    if (reason instanceof ApiError && reason.code === 'TIMEOUT') {
+      setError('TIMEOUT');
+      refresh(reason);
+      return;
+    }
     if (reason instanceof ApiError && reason.status === 401) return expire();
     if (reason instanceof ApiError && reason.code === 'INACTIVE_GAME_TAB') return;
     if (reason instanceof ApiError && reason.status === 409) {
@@ -151,7 +156,7 @@ export function useAnswerDraft({ room, round, offline, closed, refresh, expire }
       let current = normalized(answer);
       // A replay returns the original receipt even if a later edit replaced it.
       if (sent) {
-        const fresh = await getRoom(roomCode, AbortSignal.timeout(10000));
+        const fresh = await getRoom(roomCode);
         if (cycle !== model.generation || !ready()) return;
         if (fresh.roomId !== roomId || fresh.currentPlayerId !== playerId ||
           fresh.round?.roundId !== roundId || fresh.phase !== 'answering' || fresh.round.submittedAt) {

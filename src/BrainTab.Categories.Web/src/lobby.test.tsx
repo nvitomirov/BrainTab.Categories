@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import App from './App';
 import { logger } from './observability/logger';
 import { watchRoom } from './realtime/watchRoom';
+import { onlineManager } from '@tanstack/react-query';
 import { HubConnectionBuilder, HubConnectionState } from '@microsoft/signalr';
 
 vi.mock('./realtime/watchRoom', () => ({ watchRoom: vi.fn() }));
@@ -37,6 +38,28 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   window.history.replaceState(null, '', '/');
+});
+
+it('bounds offline creation and never replays it on reconnect', async () => {
+  const request = visit('/create');
+  const button = await screen.findByText('Napravi sobu');
+  request.mockReturnValueOnce(new Promise(() => {}));
+  vi.useFakeTimers();
+  try {
+    onlineManager.setOnline(false);
+    fireEvent.click(button);
+    await act(async () => { await vi.advanceTimersByTimeAsync(15050); });
+    expect(request).toHaveBeenCalledTimes(3);
+    expect(request.mock.calls[2][1].signal.aborted).toBe(true);
+    expect(button.closest('fieldset')?.disabled).toBe(false);
+    cleanup();
+    onlineManager.setOnline(true);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(request).toHaveBeenCalledTimes(3);
+  } finally {
+    onlineManager.setOnline(true);
+    vi.useRealTimers();
+  }
 });
 
 it('creates a room with ordered categories and uses the membership ID for host controls', async () => {
@@ -211,6 +234,61 @@ it('keeps the guest draft and blocks submission when saving fails', async () => 
   expect(request.mock.calls.some(([url]) => url.endsWith('/submit'))).toBe(false);
 });
 
+it.each(['save', 'submit'])('checks server state after a %s timeout before repeating any write', async operation => {
+  const request = visit('/room/ABC123', Response.json(active));
+  const input = await screen.findByRole('textbox') as HTMLInputElement;
+  const button = screen.getByText('Završi moj unos');
+  let late!: (response: Response) => void;
+  const saved = operation === 'save';
+  request.mockImplementationOnce(() => new Promise<Response>(resolve => { late = resolve; }))
+    .mockResolvedValueOnce(Response.json({ ...active, stateVersion: 4, round: { ...round,
+      submittedAt: saved ? null : receipt.submittedAt, myAnswers: [{ columnId: 'city', answer: 'Atina', saved: true }] } }));
+  vi.useFakeTimers();
+  try {
+    if (saved) fireEvent.change(input, { target: { value: 'Atina' } });
+    fireEvent.click(button);
+    await act(async () => { await vi.advanceTimersByTimeAsync(saved ? 10001 : 15001); });
+    expect(request.mock.calls[4]?.[0]).toBe('/api/rooms/ABC123');
+    await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+    expect(request).toHaveBeenCalledTimes(5);
+    if (saved) expect(input.value).toBe('Atina');
+    else expect(input.disabled).toBe(true);
+    expect(sessionStorage.getItem('roundDraft')).toBeNull();
+    late(Response.json({}));
+    await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+    expect(request).toHaveBeenCalledTimes(5);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('retains the submission after a failed timeout check and ignores the old receipt in the next round', async () => {
+  const request = visit('/room/ABC123', Response.json(active));
+  const button = await screen.findByText('Završi moj unos');
+  let late!: (response: Response) => void;
+  request.mockImplementationOnce(() => new Promise<Response>(resolve => { late = resolve; }))
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce(Response.json({ ...active, stateVersion: 6,
+      round: { ...round, roundId: 'round-2', number: 2, letter: 'B' } }));
+  vi.useFakeTimers();
+  try {
+    fireEvent.click(button);
+    await act(async () => { await vi.advanceTimersByTimeAsync(15001); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+    const { commandId } = JSON.parse(request.mock.calls[3][1].body);
+    expect(sessionStorage.getItem('roundDraft')).toContain(commandId);
+    fireEvent.click(screen.getByText('Pokušaj ponovo'));
+    await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+    late(Response.json({ ...receipt, commandId }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+    expect(screen.getByRole('textbox').hasAttribute('disabled')).toBe(false);
+    expect(sessionStorage.getItem('roundDraft')).toBeNull();
+    expect(request.mock.calls.filter(([url]) => url.endsWith('/submit'))).toHaveLength(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('reuses the submit UUID after an ambiguous network failure', async () => {
   const events = vi.spyOn(logger, 'info');
   const request = visit('/room/ABC123', Response.json(active));
@@ -279,6 +357,37 @@ function reviewing(index = 0, canVote = true, endsAt = Date.now() + 20000) {
         { answerId: 'm2', authorId: 'm2', authorNickname: 'Iva', text: index ? 'Austrija' : 'Apatin', canVote, myVote: null },
       ] } } };
 }
+
+it('checks again after overlapping vote timeouts and stays locked through the final read', async () => {
+  const snapshot = reviewing(0, true, Date.now() + 60000);
+  snapshot.members.push({ ...guest, playerId: 'm3', nickname: 'Mia' });
+  const answers = snapshot.round.review.answers;
+  answers.push({ ...answers[1], authorId: 'm3', answerId: 'm3', authorNickname: 'Mia', text: 'Ada' });
+  const request = visit('/room/ABC123', Response.json(snapshot));
+  const buttons = await screen.findAllByRole('button', { name: 'Prihvati' }) as HTMLButtonElement[];
+  const [first, second] = buttons.filter(button => !button.disabled);
+  let finishFirst!: (value: Response) => void;
+  let finishSecond!: (value: Response) => void;
+  request.mockReturnValueOnce(new Promise(() => {})).mockReturnValueOnce(new Promise(() => {}))
+    .mockImplementationOnce(() => new Promise(resolve => { finishFirst = resolve; }))
+    .mockImplementationOnce(() => new Promise(resolve => { finishSecond = resolve; }));
+  vi.useFakeTimers();
+  try {
+    fireEvent.click(first);
+    await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+    fireEvent.click(second);
+    await act(async () => { await vi.advanceTimersByTimeAsync(9500); });
+    expect(request).toHaveBeenCalledTimes(6);
+    await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+    await act(async () => { finishFirst(Response.json(snapshot)); });
+    expect(request).toHaveBeenCalledTimes(7);
+    expect(first.disabled && second.disabled).toBe(true);
+    await act(async () => { finishSecond(Response.json(snapshot)); });
+    expect(first.disabled || second.disabled).toBe(false);
+  } finally {
+    vi.useRealTimers();
+  }
+});
 
 it('renders configured review progress, avatars and neutral ineligible votes without host controls', async () => {
   visit('/room/ABC123', Response.json(reviewing(1, false)));

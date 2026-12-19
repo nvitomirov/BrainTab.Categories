@@ -36,7 +36,10 @@ function useExpiry(error: Error | null, expire: () => void) {
 type RecoveryProps = SessionProps & { wake: EventTarget; checking: boolean };
 
 export function LobbyRoutes({ expire, wake, checking }: RecoveryProps) {
-  const [client] = useState(() => new QueryClient());
+  // Let the HTTP client enforce deadlines instead of queuing work until reconnect.
+  const [client] = useState(() => new QueryClient({
+    defaultOptions: { queries: { networkMode: 'always' }, mutations: { networkMode: 'always' } },
+  }));
   const { pathname } = useLocation();
   return <QueryClientProvider client={client}>
     <Routes>
@@ -77,10 +80,12 @@ function Lobby({ expire, wake, checking }: RecoveryProps) {
   const navigate = useNavigate();
   const client = useQueryClient();
   const startId = useRef<string | null>(null);
+  const [verifying, setVerifying] = useState(false);
+  const verificationPending = useRef(false);
   const start = useMutation({
     mutationFn: () => startRound(code, startId.current ??= crypto.randomUUID()),
     onSuccess: room => client.setQueryData(['room', code], room),
-    onError: () => { void client.invalidateQueries({ queryKey: ['room', code] }); },
+    onError: error => refresh(error),
     retry: false,
   });
   useExpiry(start.error, expire);
@@ -104,10 +109,36 @@ function Lobby({ expire, wake, checking }: RecoveryProps) {
     retry: false,
   });
   useExpiry(query.error, expire);
+  const { refetch } = query;
+  // Commit the lock before reading so even an immediate response reconciles the draft.
+  useEffect(() => {
+    if (!verifying) return;
+    let current = true;
+    async function verify() {
+      do {
+        verificationPending.current = false;
+        await refetch();
+        if (!current) return;
+        // A write that timed out during this read may be missing from its snapshot.
+      } while (verificationPending.current);
+      setVerifying(false);
+    }
+    void verify();
+    return () => { current = false; };
+  }, [verifying, refetch]);
+
+  function refresh(reason?: unknown) {
+    if (reason instanceof ApiError && reason.code === 'TIMEOUT') {
+      verificationPending.current = true;
+      setVerifying(true);
+    } else {
+      void refetch();
+    }
+  }
   const [action, choose] = useState<'leave' | 'finish' | null>(null);
   const room = query.error instanceof ApiError && [403, 404].includes(query.error.status) ? undefined : query.data;
   const connection = useLiveRoom(room, wake);
-  const status = checking && (connection === 'online' || connection === 'refreshing') ? 'synchronizing' : connection;
+  const status = (checking || verifying) && (connection === 'online' || connection === 'refreshing') ? 'synchronizing' : connection;
   useEffect(() => {
     if (status === 'replaced' || status === 'unavailable' ||
       (room && room.phase !== 'answering') ||
@@ -123,9 +154,15 @@ function Lobby({ expire, wake, checking }: RecoveryProps) {
     <p>{t('lobby:otherTab')}</p>
     <button className="underline" onClick={() => window.location.reload()}>{t('lobby:resumeHere')}</button>
   </main>;
-  if (!room) return <main role="alert">{roomError(query.error)} <button onClick={home}>{t('common:home')}</button></main>;
+  if (!room) return <main role="alert">{roomError(query.error)}
+    {query.error instanceof ApiError && query.error.code === 'TIMEOUT' &&
+      <button onClick={() => void query.refetch()}>{t('common:retry')}</button>}
+    <button onClick={home}>{t('common:home')}</button></main>;
   const leave = () => choose('leave');
   return <>
+    {query.isError && room.phase !== 'lobby' && <p role="alert">
+      {roomError(query.error)} <button disabled={query.isFetching} onClick={() => void refetch()}>{t('common:retry')}</button>
+    </p>}
     {status !== 'online' && <p role="status" className="text-center">
       {t(status === 'synchronizing' || status === 'refreshing' ? 'lobby:synchronizing'
         : status === 'connecting' ? 'lobby:connecting' : 'lobby:offline')}
@@ -134,7 +171,7 @@ function Lobby({ expire, wake, checking }: RecoveryProps) {
       discardDraft();
       client.removeQueries({ queryKey: ['room', code] });
       home();
-    }} refresh={() => void query.refetch()} />
+    }} refresh={refresh} />
     <div inert={!!action}>{renderRoom(room)}</div>
   </>;
 
@@ -144,14 +181,14 @@ function Lobby({ expire, wake, checking }: RecoveryProps) {
     return <p className="text-center">{t('lobby:waitNext')}</p>;
   if (room?.phase === 'results' && room.round?.results)
     return <LiveResults key={room.round.roundId} offline={recovering}
-      refresh={() => void query.refetch()} expire={expire} room={room} round={room.round} results={room.round.results} home={leave} />;
+      refresh={refresh} expire={expire} room={room} round={room.round} results={room.round.results} home={leave} />;
   if (room?.phase === 'results') return <main className="lined-paper max-w-md mx-auto rounded-lg p-6">
     <h1 className="font-headline text-headline-lg">{t('review:complete')}</h1>
     <button className="underline mt-4" onClick={leave}>{t('review:home')}</button>
   </main>;
   if (room?.round && (room.phase === 'answering' || room.phase === 'reviewing')) {
     return <ActiveGame key={JSON.stringify([room.roomId, room.round.roundId, room.currentPlayerId])} room={room} round={room.round}
-      refresh={() => void query.refetch()} expire={expire} offline={recovering}
+      refresh={refresh} expire={expire} offline={recovering}
       refreshing={status === 'refreshing' && !query.isError} />;
   }
   if (!room || query.isError || room.phase !== 'lobby') {

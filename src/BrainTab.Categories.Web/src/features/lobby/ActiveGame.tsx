@@ -13,7 +13,7 @@ type Props = {
   round: ActiveRound;
   offline: boolean;
   refreshing: boolean;
-  refresh: () => void;
+  refresh: (reason?: unknown) => void;
   expire: () => void;
 };
 
