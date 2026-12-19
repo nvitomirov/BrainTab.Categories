@@ -2,7 +2,7 @@ import { gameTab, onInactiveTab } from '../api/http';
 import { logger } from '../observability/logger';
 import { HubConnectionBuilder, HubConnectionState, LogLevel } from '@microsoft/signalr';
 
-export type ConnectionStatus = 'connecting' | 'synchronizing' | 'online' | 'offline' | 'replaced' | 'unavailable';
+export type ConnectionStatus = 'connecting' | 'refreshing' | 'synchronizing' | 'online' | 'offline' | 'replaced' | 'unavailable';
 
 export function watchRoom(code: string, id: string, refresh: (version?: number) => void | boolean | Promise<boolean>,
   status: (state: ConnectionStatus) => void, wake?: EventTarget) {
@@ -98,6 +98,7 @@ export function watchRoom(code: string, id: string, refresh: (version?: number) 
       resuming = false;
       status('online');
     } else {
+      status('synchronizing');
       logger.warn('signalr.resync_failed', { durationMs });
       syncRetry = setTimeout(() => void resync(nextVersion(version)), 5000);
     }
@@ -179,7 +180,7 @@ export function watchRoom(code: string, id: string, refresh: (version?: number) 
       else pendingVersion = version;
       return;
     }
-    status('synchronizing');
+    status('refreshing');
     void resync(version);
   }
 
