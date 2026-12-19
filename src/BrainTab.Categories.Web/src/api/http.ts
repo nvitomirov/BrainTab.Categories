@@ -16,7 +16,7 @@ function resolveGameTab() {
 
 export const gameTab = resolveGameTab();
 
-export type ErrorCode = 'SESSION_EXPIRED' | 'NETWORK_ERROR' | 'INVALID_RESPONSE' | 'INVALID_CODE'
+export type ErrorCode = 'SESSION_EXPIRED' | 'NETWORK_ERROR' | 'TIMEOUT' | 'INVALID_RESPONSE' | 'INVALID_CODE'
   | 'NICKNAME_REQUIRED' | 'ROOM_INVALID' | 'NOT_MEMBER' | 'ROOM_NOT_FOUND'
   | 'ROOM_FULL' | 'GAME_STARTED' | 'INACTIVE_GAME_TAB' | 'CONFLICT' | 'UNKNOWN';
 
@@ -47,6 +47,10 @@ export function onInactiveTab(code: string, resume: () => void) {
   };
 }
 
+function deadlineMs(operation: Operation) {
+  return ['profile', 'loadRoom', 'saveAnswer', 'vote'].includes(operation) ? 10000 : 15000;
+}
+
 export async function request<T>(operation: Operation, path: string, schema: ZodType<T>,
   options: RequestInit = {}, onServerDate?: (date: string | null, elapsedMs: number) => void): Promise<T> {
   const room = /^\/rooms\/([A-Z0-9]{6})\//.exec(path)?.[1];
@@ -54,13 +58,22 @@ export async function request<T>(operation: Operation, path: string, schema: Zod
   const start = performance.now();
   let status = 0;
   let failure: ErrorCode | undefined;
+  const controller = new AbortController();
+  const cancel = () => controller.abort(options.signal?.reason);
+  const timer = setTimeout(() => controller.abort(new ApiError(0, 'TIMEOUT')), deadlineMs(operation));
+  // Bound both phases even when the transport ignores the abort signal.
+  const interrupted = new Promise<never>((_, reject) => {
+    controller.signal.addEventListener('abort', () => reject(controller.signal.reason), { once: true });
+  });
   try {
-    const response = await fetch('/api' + path, {
-      credentials: 'include', cache: 'no-store', ...options,
-    }).catch(() => { throw new ApiError(0); });
+    options.signal?.throwIfAborted();
+    options.signal?.addEventListener('abort', cancel, { once: true });
+    const response = await Promise.race([interrupted, fetch('/api' + path, {
+      credentials: 'include', cache: 'no-store', ...options, signal: controller.signal,
+    }).catch(() => { throw new ApiError(0); })]);
     status = response.status;
     onServerDate?.(response.headers.get('Date'), performance.now() - start);
-    const data = await response.json().catch(() => null);
+    const data = await Promise.race([interrupted, response.json().catch(() => null)]);
     if (!response.ok) throw new ApiError(status, classify(status, data));
     const result = schema.safeParse(data);
     if (!result.success) throw new ApiError(status, 'INVALID_RESPONSE');
@@ -70,6 +83,8 @@ export async function request<T>(operation: Operation, path: string, schema: Zod
     if (failure === 'INACTIVE_GAME_TAB') resume?.();
     throw error;
   } finally {
+    clearTimeout(timer);
+    options.signal?.removeEventListener('abort', cancel);
     recordRequest(operation, start, status, failure, options.signal?.aborted);
   }
 }

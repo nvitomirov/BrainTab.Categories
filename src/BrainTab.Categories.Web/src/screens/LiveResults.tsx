@@ -10,7 +10,7 @@ type Props = {
   results: NonNullable<ActiveRound['results']>;
   home: () => void;
   expire: () => void;
-  refresh: () => void;
+  refresh: (reason?: unknown) => void;
   offline: boolean;
 };
 
@@ -44,6 +44,7 @@ export function LiveResults({ room, round, results, home, expire, refresh, offli
       if (error instanceof ApiError && error.status === 401) return expire();
       if (error instanceof ApiError && error.code === 'INACTIVE_GAME_TAB') return setState('idle');
       setState('failed');
+      return refresh(error);
     } finally {
       busy.current = false;
     }

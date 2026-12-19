@@ -1,4 +1,4 @@
-import { saveAnswer } from '../api/rooms';
+import { getRoom, saveAnswer } from '../api/rooms';
 import { logger } from '../observability/logger';
 import { afterEach, expect, it, vi } from 'vitest';
 import { watchRoom } from './watchRoom';
@@ -123,6 +123,26 @@ it('uses the newest version when a retry is already scheduled', async () => {
     expect(status).toHaveBeenLastCalledWith('online');
   } finally {
     dispose();
+  }
+});
+
+it('retries after a room HTTP timeout without another SignalR event', async () => {
+  vi.useFakeTimers();
+  const { on, refresh, status, dispose } = setup();
+  try {
+    await vi.advanceTimersByTimeAsync(0);
+    vi.stubGlobal('fetch', vi.fn().mockReturnValue(new Promise(() => {})));
+    refresh.mockClear().mockImplementationOnce(() => getRoom('ABC123')).mockReturnValue(true);
+    on.mock.calls[0][1]({ roomId: 'r1', roomVersion: 6 });
+    await vi.advanceTimersByTimeAsync(14999);
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(status).toHaveBeenLastCalledWith('synchronizing');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(refresh.mock.calls).toEqual([[6], [6]]);
+    expect(status).toHaveBeenLastCalledWith('online');
+  } finally {
+    dispose();
+    vi.unstubAllGlobals();
   }
 });
 

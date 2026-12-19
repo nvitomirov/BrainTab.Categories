@@ -13,7 +13,7 @@ type Props = {
   item: NonNullable<ActiveRound['review']>['answers'][number];
   closed: boolean;
   expire: () => void;
-  refresh: () => void;
+  refresh: (reason?: unknown) => void;
 };
 
 export function ReviewAnswer({ room, roundId, columnId, item, closed, expire, refresh }: Props) {
@@ -56,7 +56,7 @@ export function ReviewAnswer({ room, roundId, columnId, item, closed, expire, re
       if (reason instanceof ApiError && reason.code === 'INACTIVE_GAME_TAB') return;
       setError(reason instanceof ApiError && reason.status === 409
         ? 'closed' : 'unconfirmed');
-      refresh();
+      refresh(reason);
     } finally {
       busy.current = false;
       setPending(false);

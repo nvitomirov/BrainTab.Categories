@@ -211,6 +211,61 @@ it('keeps the guest draft and blocks submission when saving fails', async () => 
   expect(request.mock.calls.some(([url]) => url.endsWith('/submit'))).toBe(false);
 });
 
+it.each(['save', 'submit'])('checks server state after a %s timeout before repeating any write', async operation => {
+  const request = visit('/room/ABC123', Response.json(active));
+  const input = await screen.findByRole('textbox') as HTMLInputElement;
+  const button = screen.getByText('Završi moj unos');
+  let late!: (response: Response) => void;
+  const saved = operation === 'save';
+  request.mockImplementationOnce(() => new Promise<Response>(resolve => { late = resolve; }))
+    .mockResolvedValueOnce(Response.json({ ...active, stateVersion: 4, round: { ...round,
+      submittedAt: saved ? null : receipt.submittedAt, myAnswers: [{ columnId: 'city', answer: 'Atina', saved: true }] } }));
+  vi.useFakeTimers();
+  try {
+    if (saved) fireEvent.change(input, { target: { value: 'Atina' } });
+    fireEvent.click(button);
+    await act(async () => { await vi.advanceTimersByTimeAsync(saved ? 10001 : 15001); });
+    expect(request.mock.calls[4]?.[0]).toBe('/api/rooms/ABC123');
+    await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+    expect(request).toHaveBeenCalledTimes(5);
+    if (saved) expect(input.value).toBe('Atina');
+    else expect(input.disabled).toBe(true);
+    expect(sessionStorage.getItem('roundDraft')).toBeNull();
+    late(Response.json({}));
+    await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+    expect(request).toHaveBeenCalledTimes(5);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('retains the submission after a failed timeout check and ignores the old receipt in the next round', async () => {
+  const request = visit('/room/ABC123', Response.json(active));
+  const button = await screen.findByText('Završi moj unos');
+  let late!: (response: Response) => void;
+  request.mockImplementationOnce(() => new Promise<Response>(resolve => { late = resolve; }))
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce(Response.json({ ...active, stateVersion: 6,
+      round: { ...round, roundId: 'round-2', number: 2, letter: 'B' } }));
+  vi.useFakeTimers();
+  try {
+    fireEvent.click(button);
+    await act(async () => { await vi.advanceTimersByTimeAsync(15001); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+    const { commandId } = JSON.parse(request.mock.calls[3][1].body);
+    expect(sessionStorage.getItem('roundDraft')).toContain(commandId);
+    fireEvent.click(screen.getByText('Pokušaj ponovo'));
+    await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+    late(Response.json({ ...receipt, commandId }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+    expect(screen.getByRole('textbox').hasAttribute('disabled')).toBe(false);
+    expect(sessionStorage.getItem('roundDraft')).toBeNull();
+    expect(request.mock.calls.filter(([url]) => url.endsWith('/submit'))).toHaveLength(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('reuses the submit UUID after an ambiguous network failure', async () => {
   const events = vi.spyOn(logger, 'info');
   const request = visit('/room/ABC123', Response.json(active));
