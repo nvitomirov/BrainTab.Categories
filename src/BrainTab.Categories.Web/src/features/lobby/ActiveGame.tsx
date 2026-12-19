@@ -12,14 +12,16 @@ type Props = {
   room: Room;
   round: ActiveRound;
   offline: boolean;
+  refreshing: boolean;
   refresh: () => void;
   expire: () => void;
 };
 
-export function ActiveGame({ room, round, offline, refresh, expire }: Props) {
+export function ActiveGame({ room, round, offline, refreshing, refresh, expire }: Props) {
   const review = round.review;
   const { secondsLeft, formatted } = useCountdown(Date.parse(review?.endsAt ?? round.endsAt), room.clockOffsetMs ?? 0);
-  const draft = useAnswerDraft({ room, round, offline, closed: !!review || secondsLeft === 0, expire, refresh });
+  // Block new commands during a normal refresh without cancelling an in-flight save or submission.
+  const draft = useAnswerDraft({ room, round, offline: offline && !refreshing, closed: !!review || secondsLeft === 0, expire, refresh });
   const { submitted, sending, error, saving } = draft;
   const expiredColumn = useRef<string | null>(null);
   useEffect(() => {

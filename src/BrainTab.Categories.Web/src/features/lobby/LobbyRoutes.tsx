@@ -107,7 +107,7 @@ function Lobby({ expire, wake, checking }: RecoveryProps) {
   const [action, choose] = useState<'leave' | 'finish' | null>(null);
   const room = query.error instanceof ApiError && [403, 404].includes(query.error.status) ? undefined : query.data;
   const connection = useLiveRoom(room, wake);
-  const status = checking && connection === 'online' ? 'synchronizing' : connection;
+  const status = checking && (connection === 'online' || connection === 'refreshing') ? 'synchronizing' : connection;
   useEffect(() => {
     if (status === 'replaced' || status === 'unavailable' ||
       (room && room.phase !== 'answering') ||
@@ -127,7 +127,7 @@ function Lobby({ expire, wake, checking }: RecoveryProps) {
   const leave = () => choose('leave');
   return <>
     {status !== 'online' && <p role="status" className="text-center">
-      {t(status === 'synchronizing' ? 'lobby:synchronizing'
+      {t(status === 'synchronizing' || status === 'refreshing' ? 'lobby:synchronizing'
         : status === 'connecting' ? 'lobby:connecting' : 'lobby:offline')}
     </p>}
     <LifecycleControls expire={expire} room={room} action={action} choose={choose} recovering={recovering} home={() => {
@@ -151,7 +151,8 @@ function Lobby({ expire, wake, checking }: RecoveryProps) {
   </main>;
   if (room?.round && (room.phase === 'answering' || room.phase === 'reviewing')) {
     return <ActiveGame key={JSON.stringify([room.roomId, room.round.roundId, room.currentPlayerId])} room={room} round={room.round}
-      refresh={() => void query.refetch()} expire={expire} offline={recovering} />;
+      refresh={() => void query.refetch()} expire={expire} offline={recovering}
+      refreshing={status === 'refreshing' && !query.isError} />;
   }
   if (!room || query.isError || room.phase !== 'lobby') {
     return <main className="lined-paper max-w-md mx-auto p-6 rounded-lg">

@@ -2,7 +2,7 @@ import { gameTab, onInactiveTab } from '../api/http';
 import { logger } from '../observability/logger';
 import { HubConnectionBuilder, HubConnectionState, LogLevel } from '@microsoft/signalr';
 
-export type ConnectionStatus = 'connecting' | 'synchronizing' | 'online' | 'offline' | 'replaced' | 'unavailable';
+export type ConnectionStatus = 'connecting' | 'refreshing' | 'synchronizing' | 'online' | 'offline' | 'replaced' | 'unavailable';
 
 export function watchRoom(code: string, id: string, refresh: (version?: number) => void | boolean | Promise<boolean>,
   status: (state: ConnectionStatus) => void, wake?: EventTarget) {
@@ -38,6 +38,10 @@ export function watchRoom(code: string, id: string, refresh: (version?: number) 
   let offlineSince: number | undefined;
   let generation = 0;
   let resuming = false;
+  let syncing = false;
+  let latestVersion: number | undefined;
+  let pendingVersion: number | undefined;
+  let pendingRead = false;
 
   function resume() {
     if (disposed || deactivated || !registered || resuming || hub.state !== HubConnectionState.Connected) return;
@@ -62,24 +66,41 @@ export function watchRoom(code: string, id: string, refresh: (version?: number) 
     status('offline');
   }
 
-  async function resync() {
+  function nextVersion(fallback?: number) {
+    if (pendingRead) {
+      pendingRead = false;
+      return undefined;
+    }
+    const next = pendingVersion ?? fallback;
+    pendingVersion = undefined;
+    return next;
+  }
+
+  async function resync(version?: number): Promise<void> {
+    syncing = true;
     const cycle = generation;
     const start = performance.now();
     let ok = false;
     try {
-      ok = (await refresh()) !== false;
+      ok = (await refresh(version)) !== false;
     } catch {
       // Transport recovery does not guarantee a valid personalized snapshot.
     }
     if (disposed || deactivated || generation !== cycle) return;
+    // Drain events received during the read before unlocking commands.
+    if (pendingRead || pendingVersion !== undefined) {
+      return resync(nextVersion());
+    }
     const durationMs = performance.now() - start;
     if (ok) {
+      syncing = false;
       logger.info('signalr.resync_completed', { durationMs });
       resuming = false;
       status('online');
     } else {
+      status('synchronizing');
       logger.warn('signalr.resync_failed', { durationMs });
-      syncRetry = setTimeout(() => void resync(), 5000);
+      syncRetry = setTimeout(() => void resync(nextVersion(version)), 5000);
     }
   }
   let retry: ReturnType<typeof setTimeout> | undefined;
@@ -149,8 +170,18 @@ export function watchRoom(code: string, id: string, refresh: (version?: number) 
 
   function changed(event: { roomId: string; roomVersion?: number | null }) {
     if (disposed || deactivated || event?.roomId !== id) return;
-    if (event.roomVersion == null) refresh();
-    else if (Number.isInteger(event.roomVersion)) refresh(event.roomVersion);
+    const version = event.roomVersion ?? undefined;
+    if (version !== undefined) {
+      if (!Number.isInteger(version) || (latestVersion !== undefined && version <= latestVersion)) return;
+      latestVersion = version;
+    }
+    if (syncing || resuming || !registered || offlineSince !== undefined) {
+      if (version === undefined) pendingRead = true;
+      else pendingVersion = version;
+      return;
+    }
+    status('refreshing');
+    void resync(version);
   }
 
   const events = ['PlayerJoined', 'GameStarted', 'AnswersSubmitted', 'RoundReviewStarted', 'RoundReviewCompleted', 'ResultsReady', 'PlayerReady', 'RoundStarted', 'PlayerLeft', 'GameFinished', 'PlayerDisconnected', 'PlayerReconnected', 'HostChanged', 'RoomClosed'];

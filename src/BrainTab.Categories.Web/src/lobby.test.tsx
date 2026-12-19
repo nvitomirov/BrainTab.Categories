@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import App from './App';
 import { logger } from './observability/logger';
 import { watchRoom } from './realtime/watchRoom';
+import { HubConnectionBuilder, HubConnectionState } from '@microsoft/signalr';
 
 vi.mock('./realtime/watchRoom', () => ({ watchRoom: vi.fn() }));
 
@@ -124,6 +125,45 @@ const round = {
 const active = { ...room, phase: 'answering', stateVersion: 3, members: [host, guest], round };
 const receipt = { roundId: round.roundId, roomCode: room.roomCode, stateVersion: 4, submitted: true,
   submittedAt: new Date().toISOString(), phase: 'answering', mock: false };
+
+it('requires a successful read after an error even if cached data matches the event', async () => {
+  const request = visit('/room/ABC123', Response.json(room));
+  await screen.findByText('Čekaonica');
+  const [, , refresh] = vi.mocked(watchRoom).mock.calls.at(-1)!;
+  request.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(Response.json(room));
+  await act(async () => { expect(await refresh()).toBe(false); });
+  await act(async () => { expect(await refresh(room.stateVersion)).toBe(true); });
+  expect(request).toHaveBeenCalledTimes(5);
+});
+
+it('preserves a pending submission when another player triggers a room refresh', async () => {
+  const hub = new HubConnectionBuilder().withUrl('http://localhost/hubs/game').build();
+  vi.spyOn(hub, 'state', 'get').mockReturnValue(HubConnectionState.Connected);
+  vi.spyOn(hub, 'invoke').mockResolvedValue({ subscribed: true });
+  vi.spyOn(hub, 'stop').mockResolvedValue();
+  const on = vi.spyOn(hub, 'on');
+  vi.spyOn(HubConnectionBuilder.prototype, 'build').mockReturnValue(hub);
+  const real = await vi.importActual<typeof import('./realtime/watchRoom')>('./realtime/watchRoom');
+  vi.mocked(watchRoom).mockImplementationOnce(real.watchRoom);
+  const request = visit('/room/ABC123', Response.json(active), Response.json(active));
+  const button = await screen.findByRole('button', { name: 'Završi moj unos' });
+  await waitFor(() => expect(button.hasAttribute('disabled')).toBe(false));
+  let finishSave!: (response: Response) => void;
+  let finishRead!: (response: Response) => void;
+  request.mockImplementationOnce(() => new Promise<Response>(resolve => { finishSave = resolve; }))
+    .mockImplementationOnce(() => new Promise<Response>(resolve => { finishRead = resolve; }));
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Atina' } });
+  fireEvent.click(button);
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(5));
+  const edit = JSON.parse(request.mock.calls[4][1].body);
+  const changed = on.mock.calls.find(([event]) => event === 'AnswersSubmitted')![1];
+  act(() => changed({ roomId: 'r1', roomVersion: 4 }));
+  await act(async () => { finishRead(Response.json({ ...active, stateVersion: 4 })); });
+  request.mockImplementationOnce(async (_url, init) => Response.json({ ...receipt, commandId: JSON.parse(init.body).commandId }))
+    .mockResolvedValueOnce(Response.json({ ...active, stateVersion: 5, round: { ...round, submittedAt: receipt.submittedAt } }));
+  finishSave(Response.json({ ...edit, roomCode: room.roomCode, roundId: round.roundId, columnId: 'city', mock: false }));
+  await waitFor(() => expect(request.mock.calls.filter(([url]) => url.endsWith('/submit'))).toHaveLength(1));
+});
 
 it('starts a real round and waits for the final save before submitting once', async () => {
   const request = visit('/room/ABC123', Response.json({ ...room, members: [host, guest] }),

@@ -13,15 +13,17 @@ export function useLiveRoom(room: Room | undefined, wake: EventTarget) {
     const queryKey = ['room', code];
     let requiredVersion = 0;
     return watchRoom(code, id, async version => {
-      const current = client.getQueryData<Room>(queryKey);
+      const hasSnapshot = () => {
+        const state = client.getQueryState<Room>(queryKey);
+        return state?.status === 'success' && state.data?.roomId === id && state.data.stateVersion >= requiredVersion;
+      };
       if (version !== undefined) {
         requiredVersion = Math.max(requiredVersion, version);
-        if (current?.roomId === id && current.stateVersion >= requiredVersion) return true;
+        if (hasSnapshot()) return true;
       }
       try {
         await client.invalidateQueries({ queryKey, exact: true }, { throwOnError: true, cancelRefetch: false });
-        const state = client.getQueryState<Room>(queryKey);
-        return state?.status === 'success' && state.data?.roomId === id && state.data.stateVersion >= requiredVersion;
+        return hasSnapshot();
       } catch {
         return false;
       }
