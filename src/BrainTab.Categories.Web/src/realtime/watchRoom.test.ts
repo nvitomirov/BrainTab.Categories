@@ -57,6 +57,75 @@ it('ignores a successful read that finishes after the tab has been replaced', as
   }
 });
 
+it('coalesces versions 5 and 6 during a read of 4 and stays locked until 6 arrives', async () => {
+  vi.useFakeTimers();
+  const { on, refresh, status, dispose } = setup();
+  try {
+    await vi.advanceTimersByTimeAsync(0);
+    const changed = (roomVersion: number) => on.mock.calls[0][1]({ roomId: 'r1', roomVersion });
+    let finish!: (ok: boolean) => void;
+    let snapshot = 4;
+    refresh.mockClear().mockImplementation((version: number) => snapshot >= version)
+      .mockReturnValueOnce(new Promise<boolean>(resolve => { finish = resolve; }));
+    changed(4);
+    changed(5);
+    changed(6);
+    changed(5);
+    expect(refresh.mock.calls).toEqual([[4]]);
+    status.mockClear();
+    finish(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(refresh.mock.calls).toEqual([[4], [6]]);
+    expect(status).not.toHaveBeenCalledWith('online');
+    snapshot = 6;
+    await vi.advanceTimersByTimeAsync(5000);
+    changed(6);
+    expect(refresh.mock.calls).toEqual([[4], [6], [6]]);
+    expect(status).toHaveBeenLastCalledWith('online');
+  } finally {
+    dispose();
+  }
+});
+
+it.each(['dispose', 'replace', 'recover'])('retries event reads after errors until %s', async end => {
+  vi.useFakeTimers();
+  const { on, refresh, status, dispose } = setup();
+  try {
+    await vi.advanceTimersByTimeAsync(0);
+    refresh.mockClear().mockRejectedValueOnce(new Error('offline')).mockReturnValue(true);
+    on.mock.calls[0][1]({ roomId: 'r1', roomVersion: 6 });
+    await vi.advanceTimersByTimeAsync(4999);
+    expect(status).toHaveBeenLastCalledWith('synchronizing');
+    expect(refresh).toHaveBeenCalledOnce();
+    if (end === 'dispose') dispose();
+    if (end === 'replace') on.mock.calls.find(([name]) => name === 'TabReplaced')![1]();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(refresh).toHaveBeenCalledTimes(end === 'recover' ? 2 : 1);
+    if (end === 'recover') expect(status).toHaveBeenLastCalledWith('online');
+  } finally {
+    if (end !== 'dispose') dispose();
+  }
+});
+
+it('uses the newest version when a retry is already scheduled', async () => {
+  vi.useFakeTimers();
+  const { on, refresh, status, dispose } = setup();
+  try {
+    await vi.advanceTimersByTimeAsync(0);
+    refresh.mockClear().mockReturnValueOnce(false).mockReturnValue(true);
+    const changed = on.mock.calls[0][1];
+    changed({ roomId: 'r1', roomVersion: 4 });
+    await vi.advanceTimersByTimeAsync(1000);
+    changed({ roomId: 'r1', roomVersion: 6 });
+    expect(refresh).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(refresh.mock.calls).toEqual([[4], [6]]);
+    expect(status).toHaveBeenLastCalledWith('online');
+  } finally {
+    dispose();
+  }
+});
+
 function setup() {
   const connection = new HubConnectionBuilder().withUrl('http://localhost/hubs/game').build();
   const start = vi.spyOn(connection, 'start').mockResolvedValue();
