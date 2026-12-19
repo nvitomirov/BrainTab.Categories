@@ -5,6 +5,7 @@ using BrainTab.Categories.Application.Exceptions;
 using BrainTab.Categories.Application.Rooms;
 using BrainTab.Categories.Application.Rounds.Commands.ContinueRound;
 using BrainTab.Categories.Application.Rounds.Commands.SaveAnswer;
+using BrainTab.Categories.Application.Rounds.Commands.SubmitReviewVote;
 using BrainTab.Categories.Infrastructure.Diagnostics;
 using BrainTab.Categories.Infrastructure.Persistence.Rooms;
 using Microsoft.EntityFrameworkCore;
@@ -45,6 +46,8 @@ public sealed class CommandExecutor(CategoriesDbContext database, OperationConte
                 operation?.Identify(view.Id, view.Round?.Id);
             if (replay is SavedAnswerResult edit)
                 operation?.IdentifyRound(edit.RoundId);
+            if (replay is ReviewVoteResult vote)
+                operation?.IdentifyRound(vote.RoundId);
             if (replay is ContinueRoundResult continuation)
                 operation?.IdentifyRound(continuation.RoundId);
             operation?.RecordReceipt(replayed: true);

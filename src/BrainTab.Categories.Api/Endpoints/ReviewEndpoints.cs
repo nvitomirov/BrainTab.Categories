@@ -53,8 +53,7 @@ internal static class ReviewEndpoints
             return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
         }
 
-        var voterId = await handler.HandleAsync(code, roundId, answerId, request.ColumnId, accepted, cancellationToken);
-        return Results.Ok(new { commandId = request.CommandId, roomCode = code.ToUpperInvariant(), roundId, answerId,
-            voterId, accepted, mock = false });
+        return Results.Ok(await handler.HandleAsync(code, roundId, answerId, request.ColumnId, accepted,
+            request.CommandId, cancellationToken));
     }
 }
