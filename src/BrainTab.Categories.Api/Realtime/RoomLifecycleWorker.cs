@@ -8,6 +8,7 @@ internal sealed class RoomLifecycleWorker(IServiceScopeFactory scopes, Lifecycle
 {
     protected override async Task ExecuteAsync(CancellationToken token)
     {
+        using var worker = logger.BeginScope(new Dictionary<string, object> { ["workerName"] = nameof(RoomLifecycleWorker) });
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(settings.WorkerIntervalSeconds));
         while (await timer.WaitForNextTickAsync(token))
         {
@@ -18,7 +19,7 @@ internal sealed class RoomLifecycleWorker(IServiceScopeFactory scopes, Lifecycle
             }
             catch (Exception error) when (!token.IsCancellationRequested)
             {
-                logger.LogError(error, "Could not process room disconnections.");
+                logger.LogError(error, "Could not process room disconnections with {errorCode}", "room_lifecycle_sweep_failed");
             }
         }
     }
