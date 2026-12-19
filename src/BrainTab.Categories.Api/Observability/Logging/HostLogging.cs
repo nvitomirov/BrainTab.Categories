@@ -4,6 +4,7 @@ using Serilog.Events;
 using Serilog.Formatting.Compact;
 using Serilog.Parsing;
 using BrainTab.Categories.Api.Deployment;
+using BrainTab.Categories.Api.Realtime;
 
 namespace BrainTab.Categories.Api.Observability.Logging;
 
@@ -108,11 +109,14 @@ internal static class HostLogging
             return value is ScalarValue { Value: int id } ? id : null;
         }
 
+        private static bool IsKnownWorker(object? value)
+            => value is "OutboxWorker" or "RoundExpirationWorker" or nameof(RoomLifecycleWorker);
+
         private static bool IsOwnedDatabaseFailure(LogEvent entry, int? eventId)
         {
             var owned = entry.Properties.GetValueOrDefault("requestId") is ScalarValue { Value: Guid requestId } &&
                 requestId != Guid.Empty ||
-                entry.Properties.GetValueOrDefault("workerName") is ScalarValue { Value: "OutboxWorker" or "RoundExpirationWorker" };
+                entry.Properties.GetValueOrDefault("workerName") is ScalarValue worker && IsKnownWorker(worker.Value);
             return owned && (entry.Properties.GetValueOrDefault("SourceContext"), eventId) is
                 (ScalarValue { Value: "Microsoft.EntityFrameworkCore.Query" }, 10100) or
                 (ScalarValue { Value: "Microsoft.EntityFrameworkCore.Update" }, 10000) or
@@ -126,13 +130,13 @@ internal static class HostLogging
                 ("requestId" or "commandId" or "roomId" or "roundId" or "outboxMessageId", Guid id) => id != Guid.Empty,
                 ("commandName", string name) => Enum.GetNames<GameCommand>().Contains(name),
                 ("commandOutcome", "Executed" or "Replayed" or "Rejected" or "Failed") => true,
-                ("workerName", "OutboxWorker" or "RoundExpirationWorker") => true,
-                ("outboxEventType", "GameStarted" or "PlayerJoined" or "AnswersSubmitted" or "RoundStarted"
+                ("workerName", var worker) => IsKnownWorker(worker),
+                ("outboxEventType", "RoomLifecycle" or "GameStarted" or "PlayerJoined" or "AnswersSubmitted" or "RoundStarted"
                     or "RoundReviewStarted" or "RoundReviewCompleted" or "ResultsReady" or "PlayerReady") => true,
                 ("attemptNumber", int attempt) => attempt > 0,
                 ("errorCode", "internal_error" or "dependency_unavailable" or "operation_timeout" or
                     "outbox_payload_invalid" or "outbox_publish_failed" or "round_scan_failed" or
-                    "round_transition_failed" or "migration_failed" or "startup_failed") => true,
+                    "round_transition_failed" or "room_lifecycle_sweep_failed" or "migration_failed" or "startup_failed") => true,
                 _ => false
             };
     }

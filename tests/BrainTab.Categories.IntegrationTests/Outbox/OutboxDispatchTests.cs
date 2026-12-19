@@ -55,6 +55,86 @@ public class OutboxDispatchTests
         }
     }
 
+    [TestCase("outbox_publish_failed")]
+    [TestCase("operation_timeout")]
+    [TestCase("outbox_payload_invalid")]
+    [NonParallelizable]
+    public async Task LifecycleFailurePreservesOnlySafeAttemptContext(string expectedCode)
+    {
+        var secret = Guid.NewGuid().ToString("N");
+        var payload = JsonSerializer.Serialize(new { connectionId = secret, token = secret });
+        var id = Guid.NewGuid();
+        await using var database = new CategoriesDbContext(_options);
+        // The next dispatch (retry or later message) signals that reporting has finished.
+        await database.Database.ExecuteSqlAsync($"""
+            INSERT INTO outbox_messages (id, event_type, payload, occurred_at)
+            VALUES ({id}, 'RoomLifecycle', CAST({payload} AS jsonb), {StartedAt}),
+                   ({Guid.NewGuid()}, 'RoomLifecycle', CAST({payload} AS jsonb), {StartedAt.AddSeconds(1)})
+            """);
+        using var host = new WebApplicationFactory<Program>();
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton(host.Services.GetRequiredService<ILoggerFactory>());
+        services.AddDbContext<CategoriesDbContext>(options => options.UseNpgsql(_postgres!.GetConnectionString()));
+        services.AddSingleton<TimeProvider>(new TestClock());
+        var probe = new FailureProbe(expectedCode);
+        services.AddSingleton(probe);
+        services.AddOutboxProcessing<LifecycleFailureHandler>();
+        await using var provider = services.BuildServiceProvider();
+        var worker = provider.GetServices<IHostedService>().Single();
+        using var output = new StringWriter();
+        var original = Console.Out;
+        try
+        {
+            Console.SetOut(TextWriter.Synchronized(output));
+            await worker.StartAsync(CancellationToken.None);
+            try { await probe.Reported.Task.WaitAsync(TimeSpan.FromSeconds(15)); }
+            finally { await worker.StopAsync(CancellationToken.None); }
+        }
+        finally { Console.SetOut(original); }
+
+        var json = output.ToString();
+        Assert.That(json, Does.Not.Contain(secret));
+        var attempt = json.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(line => JsonSerializer.Deserialize<JsonElement>(line))
+            .Where(e => e.TryGetProperty("@l", out var level) && level.GetString() is "Warning" or "Error")
+            .Single(e => e.TryGetProperty("outboxMessageId", out var message) && message.GetGuid() == id);
+        Assert.That(attempt.GetProperty("workerName").GetString(), Is.EqualTo("OutboxWorker"));
+        Assert.That(attempt.GetProperty("outboxEventType").GetString(), Is.EqualTo("RoomLifecycle"));
+        Assert.That(attempt.GetProperty("attemptNumber").GetInt32(), Is.EqualTo(1));
+        Assert.That(attempt.GetProperty("errorCode").GetString(), Is.EqualTo(expectedCode));
+        foreach (var key in new[] { "connectionId", "token", "payload" })
+            Assert.That(attempt.TryGetProperty(key, out _), Is.False, key);
+    }
+
+    private sealed class FailureProbe(string code)
+    {
+        public string Code { get; } = code;
+        public TaskCompletionSource Reported { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public bool Failed { get; set; }
+    }
+
+    private sealed class LifecycleFailureHandler(FailureProbe probe) : IOutboxMessageHandler
+    {
+        public string EventType => "RoomLifecycle";
+
+        public Task HandleAsync(Guid eventId, string payload, CancellationToken cancellationToken)
+        {
+            if (probe.Failed)
+            {
+                probe.Reported.TrySetResult();
+                return Task.Delay(Timeout.Infinite, cancellationToken);
+            }
+            probe.Failed = true;
+            throw probe.Code switch
+            {
+                "operation_timeout" => new TimeoutException(payload),
+                "outbox_payload_invalid" => new InvalidOutboxMessageException(payload),
+                _ => new InvalidOperationException(payload)
+            };
+        }
+    }
+
     [Test]
     public async Task DispatchNextAsync_RoutesByEventTypeWithoutReadingThePayload()
     {

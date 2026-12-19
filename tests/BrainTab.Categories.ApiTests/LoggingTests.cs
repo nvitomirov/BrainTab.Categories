@@ -1,5 +1,9 @@
 using System.Diagnostics;
 using System.Text.Json;
+using BrainTab.Categories.Api.Realtime;
+using BrainTab.Categories.Application.Abstractions;
+using BrainTab.Categories.Infrastructure.Persistence.Rooms;
+using Moq;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -11,6 +15,48 @@ namespace BrainTab.Categories.ApiTests;
 public class LoggingTests
 {
     private static readonly string Secret = Guid.NewGuid().ToString("N");
+
+    [Test]
+    public async Task RoomLifecycleSweepOwnsItsDatabaseFailureAndClearsItsScope()
+    {
+        using var output = new StringWriter();
+        var original = Console.Out;
+        try
+        {
+            Console.SetOut(TextWriter.Synchronized(output));
+            await using var host = new WebApplicationFactory<Program>();
+            var factory = host.Services.GetRequiredService<ILoggerFactory>();
+            var database = factory.CreateLogger("Microsoft.EntityFrameworkCore.Database.Command");
+            var lifecycle = new Mock<IRoomLifecycle>();
+            var nextSweep = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var attempts = 0;
+            lifecycle.Setup(x => x.SweepAsync(It.IsAny<CancellationToken>())).Returns(() =>
+            {
+                if (++attempts == 1)
+                {
+                    database.LogError(new EventId(20102), "Failed command {token}", Secret);
+                    throw new TimeoutException(Secret);
+                }
+                nextSweep.TrySetResult();
+                return Task.CompletedTask;
+            });
+            await using var services = new ServiceCollection().AddSingleton(lifecycle.Object).BuildServiceProvider();
+            using var worker = new RoomLifecycleWorker(services.GetRequiredService<IServiceScopeFactory>(),
+                new LifecycleSettings { WorkerIntervalSeconds = 1 }, factory.CreateLogger<RoomLifecycleWorker>());
+            await worker.StartAsync(CancellationToken.None);
+            try { await nextSweep.Task.WaitAsync(TimeSpan.FromSeconds(15)); }
+            finally { await worker.StopAsync(CancellationToken.None); }
+            database.LogError(new EventId(20102), "Standalone command");
+        }
+        finally { Console.SetOut(original); }
+
+        var events = Parse(output.ToString());
+        var failure = events.Single(e => e.TryGetProperty("errorType", out var type) && type.GetString() == "TimeoutException");
+        Assert.That(failure.GetProperty("workerName").GetString(), Is.EqualTo("RoomLifecycleWorker"));
+        Assert.That(failure.GetProperty("errorCode").GetString(), Is.EqualTo("room_lifecycle_sweep_failed"));
+        var standalone = events.Single(e => e.TryGetProperty("eventId", out var id) && id.GetInt32() == 20102);
+        Assert.That(standalone.TryGetProperty("workerName", out _), Is.False);
+    }
 
     [Test]
     public async Task HostWritesOneStructuredEventPerOperation()
@@ -108,7 +154,8 @@ public class LoggingTests
                     using var inner = logger.BeginScope(new Dictionary<string, object>
                     {
                         ["roundId"] = round, ["roomId"] = Secret, ["commandName"] = Secret,
-                        ["workerName"] = Secret, ["serviceName"] = Secret, ["outboxEventType"] = Secret
+                        ["workerName"] = Secret, ["serviceName"] = Secret, ["outboxEventType"] = Secret,
+                        ["errorCode"] = Secret, ["connectionId"] = Secret, ["payload"] = Secret
                     });
                     await Task.Yield();
                     logger.LogInformation("Probe {eventName}", "Inside");
@@ -133,6 +180,8 @@ public class LoggingTests
         var events = Parse(output.ToString());
         JsonElement Find(string name) => events.Single(e => e.GetProperty("eventName").GetString() == name);
         Assert.That(Find("Inside").GetProperty("roundId").GetGuid(), Is.EqualTo(round));
+        foreach (var key in new[] { "workerName", "outboxEventType", "errorCode", "connectionId", "payload" })
+            Assert.That(Find("Inside").TryGetProperty(key, out _), Is.False, key);
         Assert.That(Find("Inside").GetProperty("commandId").GetGuid(), Is.EqualTo(id));
         Assert.That(Find("Outside").GetProperty("commandId").GetGuid(), Is.EqualTo(id));
         Assert.That(Find("Outside").TryGetProperty("roundId", out _), Is.False);
