@@ -1,3 +1,4 @@
+import { GameLayout, StatusBanner } from '../components/GameLayout';
 import { useState } from 'react';
 import type { ActiveRound, Room } from '../api/rooms';
 import { AVATAR_OPTIONS } from '../constants/assets';
@@ -33,12 +34,12 @@ export function ResultsScreen({ code, roundNumber, letter, playerId, players, me
   const winners = players.filter(p => p.rank === 1);
 
   return (
-    <div className="lined-paper min-h-screen w-full max-w-md md:max-w-4xl mx-auto rounded-lg border-2 border-outline-variant flex flex-col justify-between px-4 md:px-8 py-6 gap-4">
+    <GameLayout compact onHome={home}>
       <ResultsHeader code={code} roundNumber={roundNumber} letter={letter} winners={winners} />
-      {offline && <p role="status">{t('results:reconnecting')}</p>}
+      {offline && <StatusBanner>{t('results:reconnecting')}</StatusBanner>}
       <main className="grid grid-cols-1 md:grid-cols-12 gap-4 md:gap-6 flex-1 items-start">
-        <div className="md:col-span-5 flex flex-col gap-4">
-          <section className="p-3 flex flex-col gap-2">
+        <div className="min-w-0 md:col-span-5 flex flex-col gap-4">
+          <section className="py-3 sm:px-3 flex flex-col gap-2">
             <h2 className="font-title text-title-md">{t('results:roundRanking')}</h2>
             <ul className="flex flex-col gap-2">
               {players.map(entry => {
@@ -48,17 +49,17 @@ export function ResultsScreen({ code, roundNumber, letter, playerId, players, me
                 return <li key={entry.playerId}>
                   <button type="button" aria-pressed={entry.playerId === player.playerId}
                     onClick={() => select(entry.playerId)}
-                    className="flex w-full text-left items-center gap-2 rounded-md bg-surface-container-low px-3 py-2 aria-pressed:ring-2 ring-primary">
+                    className="flex flex-wrap w-full text-left items-center gap-2 rounded-md bg-surface-container-low px-3 py-2 aria-pressed:ring-2 ring-primary">
                     <span className={entry.rank === 1 ? 'text-secondary font-bold' : 'text-on-surface-variant'}>
                       {entry.rank}.
                     </span>
                     <span className="w-8 h-8 rounded-full overflow-hidden bg-surface-variant shrink-0">
                       <AvatarImage avatar={avatar} alt={t('common:avatar', { name: entry.nickname })} />
                     </span>
-                    <span className="min-w-0 flex-1 break-words font-title">
+                    <span className="min-w-12 flex-1 font-title text-title-md">
                       {isMe ? t('results:you', { nickname: entry.nickname }) : entry.nickname}
                     </span>
-                    <strong className="font-mono tabular-nums text-primary">
+                    <strong className="font-mono text-mono-md tabular-nums text-primary">
                       {t('results:points', { count: entry.total })}
                     </strong>
                   </button>
@@ -66,17 +67,17 @@ export function ResultsScreen({ code, roundNumber, letter, playerId, players, me
               })}
             </ul>
           </section>
-          <section className="p-3 flex flex-col gap-2" aria-live="polite">
+          <section className="py-3 sm:px-3 flex flex-col gap-2" aria-live="polite">
             <h2 className="font-title">{t('results:ready')} · {t('results:readyCount', {
               readyCount, length: active.length })}</h2>
             <ul className="flex flex-wrap gap-2">{active.map(m =>
-              <li key={m.playerId} className={`rounded-full px-3 py-1 break-all ${m.readyForNext
-                ? 'bg-pastel-mint text-on-pastel-mint' : 'bg-surface-container-low'}`}>
+              <li key={m.playerId} className={`rounded-full px-2 py-1 text-label-sm font-label ${m.readyForNext
+                ? 'bg-success-container text-on-success-container' : 'border border-outline-variant bg-surface-container-lowest text-on-surface-variant'}`}>
                 {t(m.readyForNext ? 'results:confirmed' : 'results:waiting', { nickname: m.nickname })}
               </li>)}</ul>
           </section>
         </div>
-        <section className="md:col-span-7 min-w-0 rounded-lg p-4 bg-surface-container-lowest" aria-live="polite">
+        <section className="md:col-span-7 min-w-0 py-3 sm:px-4" aria-live="polite">
           <h2 className="font-title text-title-md break-words">{player.playerId === playerId
             ? t('results:breakdown') : t('results:playerBreakdown', { nickname: player.nickname })}</h2>
           {player.cells.map(cell => <article key={cell.columnId} className="py-3 border-b border-outline-variant last:border-0">
@@ -103,11 +104,14 @@ export function ResultsScreen({ code, roundNumber, letter, playerId, players, me
           {readyCount === active.length ? t('results:starting') : t('results:waitingOthers')}
         </p> : me && <>
           {failed && <p className="text-error" role="alert">{t('results:retry')}</p>}
-          <button type="button" className="rounded-full bg-pastel-mint text-on-pastel-mint border border-outline-variant px-5 py-3 disabled:opacity-60"
-            disabled={offline || pending} onClick={onConfirm}>{pending ? t('results:pending') : t('results:next')}</button>
+          <button type="button" className="game-action w-full md:w-auto md:min-w-72 md:ml-auto bg-pastel-sky text-on-pastel-sky"
+            disabled={offline || pending} onClick={onConfirm}>
+            <MaterialIcon name="check_circle" className="text-title-lg" />
+            {pending ? t('results:pending') : t('results:next')}
+          </button>
         </>}
       </footer>
-    </div>
+    </GameLayout>
   );
 }
 
@@ -119,7 +123,7 @@ function ResultsHeader({ code, roundNumber, letter, winners }: {
   const topScore = winners[0]?.total ?? 0;
 
   return <>
-      <header className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-col min-w-0">
           <span className="font-label text-label-sm text-on-surface-variant">
             {t('results:round', { roundNumber, letter })}
@@ -131,7 +135,7 @@ function ResultsHeader({ code, roundNumber, letter, winners }: {
         <span className="font-mono text-mono-md text-primary bg-surface-container-low border border-outline-variant px-2.5 py-1 rounded-full">
           {code}
         </span>
-      </header>
+      </div>
 
       <div className="rounded-lg bg-secondary-container text-on-secondary-container p-4 flex items-center gap-2">
         <MaterialIcon name="emoji_events" className="text-title-lg shrink-0" />

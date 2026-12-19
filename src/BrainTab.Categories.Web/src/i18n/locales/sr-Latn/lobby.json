@@ -23,6 +23,7 @@
   "seatLimits": "Dozvoljeno od 2 do 8 igrača",
   "decrease": "Smanji broj mesta",
   "increase": "Povećaj broj mesta",
+  "durationTitle": "Trajanje unosa odgovora",
   "duration": "{{roundDurationSec}} sekundi",
   "durationLimits": "Od 30 sekundi do 5 minuta",
   "durationLabel": "Trajanje unosa odgovora u sekundama",

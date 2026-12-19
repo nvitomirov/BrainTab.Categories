@@ -1,4 +1,5 @@
 {
+  "heading": "Pregled odgovora",
   "category": "Kategorija {{index}} / {{totalCategories}}",
   "title": "Glasanje ({{seconds}}s)",
   "rule": "Odgovor se odbija samo ako ga odbije više od polovine igrača koji imaju pravo glasa.",

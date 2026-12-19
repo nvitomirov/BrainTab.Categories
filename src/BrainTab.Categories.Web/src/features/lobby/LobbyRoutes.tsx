@@ -1,3 +1,4 @@
+import { PlayerContext } from '../../components/GameLayout';
 import { discardDraft } from '../round/draftStorage';
 import { LifecycleControls } from './LifecycleControls';
 import { LiveResults } from '../../screens/LiveResults';
@@ -68,7 +69,7 @@ function RoomForm({ expire, create, checking }: SessionProps & { create?: boolea
   };
   const common = { onBack: () => navigate('/'), serverError: roomError(command.error) };
   return <fieldset disabled={checking || command.isPending} className="min-w-0 border-0 p-0 m-0">
-    {command.isPending && <p role="status">{t('lobby:connecting')}</p>}
+    {command.isPending && <p role="status" className="game-message">{t('lobby:connecting')}</p>}
     {create ? <CreateRoomScreen {...common} onCreateRoom={(...args) => submit(() => createRoom(...args))} />
       : <JoinRoomScreen {...common} initialCode={code} onGoCreate={() => navigate('/create')}
           onJoinRoom={value => submit(() => joinRoom(value))} onClearError={command.reset} />}
@@ -146,24 +147,24 @@ function Lobby({ expire, wake, checking }: RecoveryProps) {
   }, [status, room?.phase, query.error]);
   const recovering = status !== 'online' || query.isError;
   const home = () => navigate('/');
-  if (query.isPending) return <p role="status">{t('lobby:loading')}</p>;
-  if (status === 'unavailable') return <main role="alert">
+  if (query.isPending) return <p role="status" className="game-message">{t('lobby:loading')}</p>;
+  if (status === 'unavailable') return <main role="alert" className="game-message">
     {t('lobby:unavailable')} <button onClick={home}>{t('common:home')}</button>
   </main>;
   if (status === 'replaced') return <main className="lined-paper mx-auto max-w-md p-6">
     <p>{t('lobby:otherTab')}</p>
     <button className="underline" onClick={() => window.location.reload()}>{t('lobby:resumeHere')}</button>
   </main>;
-  if (!room) return <main role="alert">{roomError(query.error)}
+  if (!room) return <main role="alert" className="game-message">{roomError(query.error)}
     {query.error instanceof ApiError && query.error.code === 'TIMEOUT' &&
       <button onClick={() => void query.refetch()}>{t('common:retry')}</button>}
     <button onClick={home}>{t('common:home')}</button></main>;
   const leave = () => choose('leave');
   return <>
-    {query.isError && room.phase !== 'lobby' && <p role="alert">
+    {query.isError && room.phase !== 'lobby' && <p role="alert" className="game-message text-error">
       {roomError(query.error)} <button disabled={query.isFetching} onClick={() => void refetch()}>{t('common:retry')}</button>
     </p>}
-    {status !== 'online' && <p role="status" className="text-center">
+    {status !== 'online' && <p role="status" className="game-message">
       {t(status === 'synchronizing' || status === 'refreshing' ? 'lobby:synchronizing'
         : status === 'connecting' ? 'lobby:connecting' : 'lobby:offline')}
     </p>}
@@ -172,13 +173,15 @@ function Lobby({ expire, wake, checking }: RecoveryProps) {
       client.removeQueries({ queryKey: ['room', code] });
       home();
     }} refresh={refresh} />
-    <div inert={!!action}>{renderRoom(room)}</div>
+    <PlayerContext value={room.members.find(member => member.playerId === room.currentPlayerId) ?? null}>
+      <div inert={!!action}>{renderRoom(room)}</div>
+    </PlayerContext>
   </>;
 
   function renderRoom(room: Room) {
-  if (room.phase === 'finished') return <h1 className="text-center font-headline">{t('lobby:finished')}</h1>;
+  if (room.phase === 'finished') return <h1 className="game-message font-headline text-headline-md">{t('lobby:finished')}</h1>;
   if (room.phase === 'reviewing' && room.round?.waitingForNext)
-    return <p className="text-center">{t('lobby:waitNext')}</p>;
+    return <p className="game-message">{t('lobby:waitNext')}</p>;
   if (room?.phase === 'results' && room.round?.results)
     return <LiveResults key={room.round.roundId} offline={recovering}
       refresh={refresh} expire={expire} room={room} round={room.round} results={room.round.results} home={leave} />;

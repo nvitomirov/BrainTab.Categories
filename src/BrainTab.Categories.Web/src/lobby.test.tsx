@@ -86,6 +86,8 @@ it('joins with a normalized invitation code and shows the personalized lobby', a
   await act(async () => {});
   fireEvent.click(await screen.findByText('Uđi u sobu'));
   await screen.findByText('Igrač u sobi');
+  expect(screen.getByRole('banner').textContent).toContain('Iva');
+  expect(screen.getByRole('banner').querySelector('a')).toBeNull();
   expect(screen.getByText('Ti').parentElement?.textContent).toContain('Iva');
   expect(request.mock.calls[2][0]).toBe('/api/rooms/ABC123/join');
   expect(screen.queryByText('Pokreni rundu')).toBeNull();

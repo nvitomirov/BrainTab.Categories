@@ -25,8 +25,10 @@ it('preserves an invitation through profile creation and routes back home', asyn
   vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(new Response(null, { status: 401 }))
     .mockResolvedValueOnce(Response.json(profile)));
   render(<App />);
-  fireEvent.change(await screen.findByPlaceholderText('npr. Milica, Stefan...'), { target: { value: 'Ana' } });
+  fireEvent.click(await screen.findByRole('button', { name: 'Zatvori' }));
   fireEvent.click(screen.getByText('Nastavi u sobu ABC123'));
+  fireEvent.change(screen.getByPlaceholderText('npr. Milica, Stefan...'), { target: { value: 'Ana' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Sačuvaj profil' }));
   await screen.findByDisplayValue('ABC123');
   fireEvent.click(screen.getByRole('button', { name: /nazad/i }));
   await waitFor(() => expect(window.location.pathname).toBe('/'));
