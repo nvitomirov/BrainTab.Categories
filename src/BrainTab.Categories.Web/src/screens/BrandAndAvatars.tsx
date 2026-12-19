@@ -3,7 +3,7 @@ import React, { useState } from 'react';
 import { BRAND_LOGO_URL, getAvatarOption } from '../constants/assets';
 import type { AvatarId } from '../shared/gameTypes';
 
-export const BrandLogo: React.FC = () => {
+export const BrandLogo: React.FC<{ compact?: boolean }> = ({ compact }) => {
   const [failed, setFailed] = useState(false);
 
   if (failed) {
@@ -25,7 +25,7 @@ export const BrandLogo: React.FC = () => {
       alt={t('common:logo')}
       referrerPolicy="no-referrer"
       onError={() => setFailed(true)}
-      className="h-10 md:h-12 w-auto object-contain mix-blend-multiply shrink-0"
+      className={`max-w-full w-auto object-contain mix-blend-multiply shrink-0 ${compact ? 'h-8 md:h-10' : 'h-12 md:h-14'}`}
     />
   );
 };
@@ -65,7 +65,7 @@ export const AvatarImage: React.FC<AvatarImageProps> = ({ avatar, alt, className
 
 export const MaterialIcon: React.FC<{ name: string; className?: string }> = ({
   name,
-  className = '',
+  className = 'text-2xl',
 }) => (
   <span className={`material-symbols-outlined ${className}`} aria-hidden="true">
     {name}

@@ -6,6 +6,7 @@ import { AVATAR_OPTIONS, BRAND_LOGO_URL } from './assets';
 
 it('ships a local PNG for the brand and each selectable avatar', () => {
   const avatars = AVATAR_OPTIONS.map(option => option.url);
+  expect(avatars).toEqual(['fox', 'frog', 'koala', 'panda', 'bear'].map(id => '/assets/' + id + '.png'));
   expect(new Set(avatars).size).toBe(5);
   const files = [BRAND_LOGO_URL.slice(1), ...avatars.map(url => join('public', url))];
   for (const file of files) {
@@ -21,6 +22,7 @@ it('loads styles, fonts and the frame texture without external requests', () => 
   expect(css).toContain('@import "./fonts.css"');
   const texture = css.match(/\.atlas-frame\s*\{[^}]*url\(['"]?([^'")]+)/)?.[1];
   expect(texture).toMatch(/^\.\/assets\/textures\//);
+  expect(texture).toContain('pattern_atlas_frame.jpg');
   expect(readFileSync(join('src', texture!)).length).toBeGreaterThan(0);
 });
 

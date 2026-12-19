@@ -1,3 +1,4 @@
+import { GameLayout } from '../components/GameLayout';
 import { t } from '../i18n';
 import React, { useState } from 'react';
 import { HomeButton } from './HomeButton';
@@ -61,8 +62,8 @@ export const CreateRoomScreen: React.FC<CreateRoomScreenProps> = ({
   const errorMessage = validationError ? t('lobby:chooseCategory') : serverError;
 
   return (
-    <div className="lined-paper min-h-screen w-full max-w-md md:max-w-4xl mx-auto rounded-lg border-2 border-outline-variant flex flex-col justify-between px-4 md:px-8 py-6 gap-6">
-      <header className="flex items-center gap-4">
+    <GameLayout onHome={onBack}>
+      <div className="flex items-center gap-4">
         <HomeButton onBack={onBack} />
         <div className="flex flex-col">
           <h1 className="font-headline text-headline-lg-mobile md:text-headline-lg text-on-surface">
@@ -72,11 +73,11 @@ export const CreateRoomScreen: React.FC<CreateRoomScreenProps> = ({
             {t('lobby:settings')}
           </p>
         </div>
-      </header>
+      </div>
 
       <main className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-6 flex-1 items-start">
-        <article className="bg-transparent p-4 flex flex-col gap-6">
-          <div className="flex items-center justify-between gap-4">
+        <article className="min-w-0 py-4 sm:px-4 flex flex-col gap-6">
+          <div className="flex items-center justify-between gap-4 flex-wrap">
             <div className="flex flex-col">
               <span className="font-title text-title-md text-on-surface">{t('lobby:seats')}</span>
               <span className="font-body text-body-md text-on-surface-variant">
@@ -109,10 +110,10 @@ export const CreateRoomScreen: React.FC<CreateRoomScreenProps> = ({
           <div className="border-t border-outline-variant" />
 
           <div className="flex flex-col gap-2">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
               <div className="flex flex-col">
                 <span className="font-title text-title-md text-on-surface">
-                  {t('lobby:duration')}
+                  {t('lobby:durationTitle')}
                 </span>
                 <span className="font-body text-body-md text-on-surface-variant">
                   {t('lobby:durationLimits')}
@@ -141,8 +142,8 @@ export const CreateRoomScreen: React.FC<CreateRoomScreenProps> = ({
           </div>
         </article>
 
-        <article className="bg-transparent p-4 flex flex-col gap-4">
-          <header className="flex items-center justify-between gap-2">
+        <article className="min-w-0 py-4 sm:px-4 flex flex-col gap-4">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
             <div className="flex flex-col">
               <h2 className="font-title text-title-md text-on-surface">{t('lobby:categories')}</h2>
               <p className="font-body text-body-md text-on-surface-variant">
@@ -152,7 +153,7 @@ export const CreateRoomScreen: React.FC<CreateRoomScreenProps> = ({
             <span className="font-mono text-mono-md text-primary tabular-nums whitespace-nowrap">
               {t('lobby:selected', { length: selected.length })}
             </span>
-          </header>
+          </div>
 
           <div className="flex flex-wrap gap-2">
             {allCategories.map((cat) => {
@@ -165,8 +166,8 @@ export const CreateRoomScreen: React.FC<CreateRoomScreenProps> = ({
                   onClick={() => toggleCategory(cat)}
                   className={
                     active
-                      ? 'inline-flex items-center gap-1 rounded-full bg-pastel-lavender text-on-pastel-lavender border border-outline-variant px-4 py-2 font-label text-label-lg transition-opacity duration-100 ease-out hover:opacity-90 cursor-pointer whitespace-nowrap'
-                      : 'inline-flex items-center gap-1 rounded-full bg-surface-container-lowest border border-outline-variant text-on-surface px-4 py-2 font-label text-label-lg transition-colors duration-100 ease-out hover:bg-surface-container-low cursor-pointer whitespace-nowrap'
+                      ? 'inline-flex items-center gap-1 rounded-full bg-pastel-lavender text-on-pastel-lavender border border-outline-variant px-4 py-2 font-label text-label-lg transition-opacity duration-100 ease-out hover:opacity-90 cursor-pointer max-w-full'
+                      : 'inline-flex items-center gap-1 rounded-full bg-surface-container-lowest border border-outline-variant text-on-surface px-4 py-2 font-label text-label-lg transition-colors duration-100 ease-out hover:bg-surface-container-low cursor-pointer max-w-full'
                   }
                 >
                   {active && <MaterialIcon name="check" className="text-title-md" />}
@@ -176,8 +177,8 @@ export const CreateRoomScreen: React.FC<CreateRoomScreenProps> = ({
             })}
           </div>
 
-          <div className="flex items-end gap-2 pt-1 border-t border-outline-variant">
-            <label className="flex-1 flex flex-col gap-1">
+          <div className="flex flex-wrap items-end gap-2 pt-1 border-t border-outline-variant">
+            <label className="min-w-36 flex-1 flex flex-col gap-1">
               <span className="font-label text-label-sm text-on-surface-variant">
                 {t('lobby:custom')}
               </span>
@@ -193,7 +194,7 @@ export const CreateRoomScreen: React.FC<CreateRoomScreenProps> = ({
                   }
                 }}
                 placeholder={t('lobby:categoryExample')}
-                className="w-full rounded-md bg-surface-container-lowest border border-outline-variant px-4 py-2.5 font-body text-body-md text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
+                className="min-w-0 w-full rounded-md bg-surface-container-lowest border border-outline-variant px-4 py-2.5 font-body text-body-md text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
               />
             </label>
             <button
@@ -217,12 +218,12 @@ export const CreateRoomScreen: React.FC<CreateRoomScreenProps> = ({
         <button
           type="button"
           onClick={handleSubmit}
-          className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-pastel-sky text-on-pastel-sky border border-outline-variant px-6 py-3.5 font-label text-label-lg transition-opacity duration-100 ease-out hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 cursor-pointer"
+          className="game-action w-full bg-pastel-sky text-on-pastel-sky"
         >
           <span>{t('common:create')}</span>
           <MaterialIcon name="arrow_forward" className="text-title-lg" />
         </button>
       </footer>
-    </div>
+    </GameLayout>
   );
 };

@@ -1,7 +1,7 @@
 # Categories web client
 
-React and TypeScript client using the imported screen layouts from the supplied
-`braintab.categories-fe-project.zip`. Profile creation and restoration use the
+React and TypeScript client with seven screens adapted from the BrainTab Stitch design.
+Profile creation and restoration use the
 ASP.NET Core anonymous session. Players can create a room, join via a six-character
 code or invitation, and reload their personalized lobby at `/room/:code`.
 Returning home preserves membership. Hosts can start once two players have joined.
@@ -78,6 +78,10 @@ and read to cover missed events. An older state version cannot replace a newer o
 During development, append `?preview=home`, `create`, `join`, `waiting`, `round`,
 `voting`, or `results` to the local URL. These isolated screens use presentation
 fixtures and no-op actions. The production entry point excludes the preview route.
+Additional fixtures cover the first profile dialog (`home-first`), eight players
+(`waiting-full`), offline answers (`round-offline`), expired voting
+(`voting-closed`) and a shared first place (`results-tie`).
+
 Invitation paths use `/join/{code}` and preserve the code in the join form.
 
 Vite imports the supplied BrainTab hedgehog logo from `src/assets` and adds
@@ -101,9 +105,10 @@ contains the 23 icon names used by the screens. When adding an icon, update the
 sorted `icon_names` list in this link and replace the WOFF2 file with the one
 referenced by the new stylesheet. Keep the weight and fill axes.
 
-[The atlas pattern](src/assets/textures/atlas-frame.svg) is a local replacement
-for the inaccessible background image in the design export. The app does not
-contact Google to load fonts, icons or the pattern.
+Vite bundles the illustrated [atlas pattern](src/assets/textures/pattern_atlas_frame.jpg)
+from the Stitch export. The app loads its fonts, icons and artwork locally.
+The first visit opens a profile dialog. After creation, the header shows the
+saved nickname and avatar in read-only mode.
 
 ## Client diagnostics
 

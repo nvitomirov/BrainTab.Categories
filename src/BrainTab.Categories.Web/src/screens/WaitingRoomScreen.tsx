@@ -1,3 +1,4 @@
+import { GameLayout } from '../components/GameLayout';
 import { t } from '../i18n';
 import React, { useState } from 'react';
 import { HomeButton } from './HomeButton';
@@ -46,8 +47,8 @@ export const WaitingRoomScreen: React.FC<WaitingRoomScreenProps> = ({
   };
 
   return (
-    <div className="lined-paper min-h-screen w-full max-w-md md:max-w-4xl mx-auto rounded-lg border-2 border-outline-variant flex flex-col justify-between px-4 md:px-8 py-6 gap-6">
-      <header className="flex items-center justify-between gap-2">
+    <GameLayout onHome={onLeave}>
+      <div className="flex items-center flex-wrap justify-between gap-2">
         <div className="flex items-center gap-2">
           <HomeButton onBack={onLeave} />
           <div className="flex flex-col">
@@ -63,12 +64,12 @@ export const WaitingRoomScreen: React.FC<WaitingRoomScreenProps> = ({
         <span className="rounded-full bg-pastel-lavender border border-outline-variant px-3 py-1 font-label text-label-sm text-on-pastel-lavender whitespace-nowrap">
           {isHost ? t('lobby:hostRole') : t('lobby:playerRole')}
         </span>
-      </header>
+      </div>
 
       <main className="grid grid-cols-1 md:grid-cols-12 gap-4 md:gap-6 flex-1 items-start">
-        <div className="md:col-span-5 flex flex-col gap-4">
-          <article className="bg-transparent p-4 flex flex-col gap-4">
-            <div className="flex items-center justify-between gap-2">
+        <div className="md:col-span-5 min-w-0 flex flex-col gap-4">
+          <article className="min-w-0 py-3 sm:px-4 flex flex-col gap-4">
+            <div className="flex items-center flex-wrap justify-between gap-2">
               <div className="flex flex-col">
                 <span className="font-label text-label-sm text-on-surface-variant">{t('lobby:code')}</span>
                 <span className="font-mono text-mono-lg text-primary">{room.code}</span>
@@ -83,8 +84,8 @@ export const WaitingRoomScreen: React.FC<WaitingRoomScreenProps> = ({
               </button>
             </div>
 
-            <div className="flex items-center justify-between gap-2 pt-2 border-t border-outline-variant">
-              <span className="font-mono text-mono-md text-on-surface-variant truncate">
+            <div className="flex items-center flex-wrap justify-between gap-2 pt-2 border-t border-outline-variant">
+              <span className="font-mono text-mono-md text-on-surface-variant">
                 {displayInviteHost}
               </span>
               <button
@@ -98,12 +99,12 @@ export const WaitingRoomScreen: React.FC<WaitingRoomScreenProps> = ({
             </div>
 
             {copyFeedback && (
-              <p className="font-label text-label-sm text-success">{copyFeedback}</p>
+              <p role="status" className="font-label text-label-sm text-primary">{copyFeedback}</p>
             )}
           </article>
 
-          <article className="bg-transparent p-4 flex flex-col gap-2">
-            <div className="flex items-center justify-between gap-2">
+          <article className="min-w-0 py-3 sm:px-4 flex flex-col gap-2">
+            <div className="flex items-center flex-wrap justify-between gap-2">
               <h2 className="font-title text-title-md text-on-surface">{t('lobby:rules')}</h2>
               <span className="font-mono text-mono-md text-primary tabular-nums">
                 {t('lobby:duration', { roundDurationSec: room.roundDurationSec })}
@@ -122,8 +123,8 @@ export const WaitingRoomScreen: React.FC<WaitingRoomScreenProps> = ({
           </article>
         </div>
 
-        <article className="md:col-span-7 bg-transparent p-4 flex flex-col gap-2">
-          <header className="flex items-center justify-between gap-2 pb-1">
+        <article className="md:col-span-7 min-w-0 py-3 sm:px-4 flex flex-col gap-2">
+          <div className="flex items-center flex-wrap justify-between gap-2 pb-1">
             <h2 className="font-title text-title-md text-on-surface">{t('lobby:players')}</h2>
             <span
               className={`font-label text-label-sm ${
@@ -134,7 +135,7 @@ export const WaitingRoomScreen: React.FC<WaitingRoomScreenProps> = ({
                 ? t('lobby:enough')
                 : t('lobby:invite')}
             </span>
-          </header>
+          </div>
 
           <ul className="flex flex-col gap-2">
             {room.players.map((p) => {
@@ -143,9 +144,9 @@ export const WaitingRoomScreen: React.FC<WaitingRoomScreenProps> = ({
               return (
                 <li
                   key={p.id}
-                  className="flex items-center justify-between gap-2 rounded-md bg-surface-container-low px-4 py-2"
+                  className="flex items-center flex-wrap justify-between gap-2 rounded-md bg-surface-container-low px-2 sm:px-4 py-2"
                 >
-                  <div className="flex items-center gap-2">
+                  <div className="min-w-0 flex flex-1 items-center gap-2">
                     <div
                       role="img"
                       aria-label={t('common:avatarLabel', { nickname: p.nickname })}
@@ -155,7 +156,7 @@ export const WaitingRoomScreen: React.FC<WaitingRoomScreenProps> = ({
                     >
                       <AvatarImage avatar={p.avatar} alt={t('common:avatar', { name: p.nickname })} />
                     </div>
-                    <div className="flex flex-col">
+                    <div className="flex flex-col min-w-16">
                       <span className="font-title text-title-md text-on-surface">{p.nickname}</span>
                       {isMe && (
                         <span className="font-body text-body-md text-on-surface-variant">{t('lobby:me')}</span>
@@ -180,7 +181,7 @@ export const WaitingRoomScreen: React.FC<WaitingRoomScreenProps> = ({
             {Array.from({ length: emptySlots }).map((_, idx) => (
               <li
                 key={`empty-${idx}`}
-                className="flex items-center justify-between gap-2 rounded-md border border-dashed border-outline-variant px-4 py-2"
+                className="flex items-center flex-wrap justify-between gap-2 rounded-md border border-dashed border-outline-variant px-4 py-2"
               >
                 <div className="flex items-center gap-2">
                   <div className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-surface-container text-on-surface-variant shrink-0">
@@ -203,7 +204,7 @@ export const WaitingRoomScreen: React.FC<WaitingRoomScreenProps> = ({
             disabled={!onStartRound}
             title={onStartRound ? undefined : t('lobby:startHint')}
             onClick={onStartRound}
-            className="disabled:opacity-50 disabled:cursor-not-allowed w-full inline-flex items-center justify-center gap-2 rounded-full bg-pastel-sky text-on-pastel-sky border border-outline-variant px-6 py-3.5 font-label text-label-lg transition-opacity duration-100 ease-out hover:opacity-90 cursor-pointer"
+            className="game-action w-full bg-pastel-sky text-on-pastel-sky"
           >
             <MaterialIcon name="play_arrow" className="text-title-lg" />
             <span>{t('lobby:start')}</span>
@@ -217,6 +218,6 @@ export const WaitingRoomScreen: React.FC<WaitingRoomScreenProps> = ({
           </div>
         )}
       </footer>
-    </div>
+    </GameLayout>
   );
 };

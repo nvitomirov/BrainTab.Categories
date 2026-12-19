@@ -23,28 +23,74 @@ it('creates the profile before opening the room form', async () => {
   vi.mocked(getProfile).mockResolvedValue(null);
   vi.mocked(createProfile).mockResolvedValue({ playerId: 'server-id', nickname: 'Ana', avatar: 'koala', mock: false });
   render(<App />);
-  const input = await screen.findByPlaceholderText('npr. Milica, Stefan...');
-  fireEvent.change(input, { target: { value: 'Ana' } });
+  fireEvent.click(await screen.findByRole('button', { name: 'Zatvori' }));
   fireEvent.click(screen.getByRole('button', { name: 'Napravi sobu' }));
+  const input = screen.getByPlaceholderText('npr. Milica, Stefan...');
+  fireEvent.change(input, { target: { value: 'Ana' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Sačuvaj profil' }));
   await screen.findByText('Podesi mesta, trajanje runde i kategorije');
+  expect(screen.getByRole('banner').textContent).toContain('Ana');
   expect(createProfile).toHaveBeenCalledWith({ nickname: 'Ana', avatar: 'koala' });
 });
 
 it('restores a profile and opens the join form without creating another identity', async () => {
   vi.mocked(getProfile).mockResolvedValue({ playerId: 'server-id', nickname: 'Iva', avatar: null, mock: false });
   render(<App />);
-  await screen.findByDisplayValue('Iva');
+  await screen.findByText('Iva');
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.queryByRole('textbox')).toBeNull();
+  expect(screen.getByText('Iva').closest('button')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Pridruži se sobi' }));
   await waitFor(() => expect(screen.getByPlaceholderText('npr. BEO742')).toBeTruthy());
   expect(createProfile).not.toHaveBeenCalled();
 });
 
+it('retains the draft when closing and returns focus to the control that opened the dialog', async () => {
+  vi.mocked(getProfile).mockResolvedValue(null);
+  render(<App />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Zatvori' }));
+  const join = screen.getByRole('button', { name: 'Pridruži se sobi' });
+  join.focus();
+  fireEvent.click(join);
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Nina' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Zatvori' }));
+  expect(document.activeElement).toBe(join);
+  expect(createProfile).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Tvoj profil za igru' }));
+  expect(screen.getByDisplayValue('Nina')).toBeTruthy();
+});
+
 it('keeps creation failures visible without navigating', async () => {
   vi.mocked(getProfile).mockResolvedValue(null);
-    vi.mocked(createProfile).mockRejectedValue(new Error('Private implementation detail'));
+  vi.mocked(createProfile).mockRejectedValue(new Error('Private implementation detail'));
   render(<App />);
   fireEvent.change(await screen.findByPlaceholderText('npr. Milica, Stefan...'), { target: { value: 'Ana' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Napravi sobu' }));
-    expect((await screen.findByRole('alert')).textContent).toBe('Profil nije sačuvan.');
+  fireEvent.click(screen.getByRole('button', { name: 'Sačuvaj profil' }));
+  expect((await screen.findByRole('alert')).textContent).toBe('Profil nije sačuvan.');
+  expect(screen.getByRole('dialog').contains(screen.getByRole('alert'))).toBe(true);
+  expect(screen.getByDisplayValue('Ana')).toBeTruthy();
   expect(screen.queryByText('Podesi mesta, trajanje runde i kategorije')).toBeNull();
+});
+
+it('validates the first visit, saves a chosen local avatar once and keeps the saved profile read-only', async () => {
+  vi.mocked(getProfile).mockResolvedValue(null);
+  vi.mocked(createProfile).mockResolvedValue({ playerId: 'me', nickname: 'Vuk', avatar: 'bear', mock: false });
+  render(<App />);
+  await screen.findByRole('dialog', { name: 'Tvoj profil za igru' });
+  const nickname = screen.getByRole('textbox');
+  expect(document.activeElement).toBe(nickname);
+  expect(nickname.getAttribute('maxlength')).toBe('24');
+  expect(screen.getAllByRole('radio')).toHaveLength(5);
+  fireEvent.change(nickname, { target: { value: '  ' } });
+  fireEvent.click(screen.getByText('Sačuvaj profil'));
+  expect(nickname.getAttribute('aria-invalid')).toBe('true');
+  expect(createProfile).not.toHaveBeenCalled();
+  fireEvent.change(nickname, { target: { value: 'Vuk' } });
+  fireEvent.click(screen.getByRole('radio', { name: 'Medved' }));
+  fireEvent.click(screen.getByText('Sačuvaj profil'));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(createProfile).toHaveBeenCalledExactlyOnceWith({ nickname: 'Vuk', avatar: 'bear' });
+  expect(screen.getByText('Vuk').closest('button')).toBeNull();
+  expect(screen.getByRole('banner').querySelector('img')?.getAttribute('src')).toBe('/assets/bear.png');
+  expect(window.location.pathname).toBe('/');
 });

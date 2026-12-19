@@ -1,3 +1,4 @@
+import { GameLayout, LetterTile, StatusBanner } from '../components/GameLayout';
 import { t } from '../i18n';
 import React from 'react';
 import { useCountdown } from '../hooks/useCountdown';
@@ -38,12 +39,26 @@ export const RoundScreen: React.FC<RoundScreenProps> = ({
   const locked = room.phase !== 'answering' || submitted || sending || secondsLeft === 0;
 
   return (
-    <div className="lined-paper min-h-screen w-full max-w-md md:max-w-4xl mx-auto rounded-lg border-2 border-outline-variant flex flex-col justify-between px-4 md:px-8 py-6 gap-4">
+    <GameLayout compact stickyContent={
+      <div className="round-info flex flex-col gap-1 border-b border-outline-variant py-2">
+        <h1 className="font-headline text-headline-lg-mobile md:text-headline-lg">{t('game:letter')}</h1>
+        <div className="flex items-center gap-2 sm:gap-4">
+          <LetterTile letter={room.letter} />
+          <div className="flex flex-col">
+            <span className="font-title text-title-md">{t('game:round', { roundNumber: room.roundNumber })}</span>
+            <span className="text-label-sm text-on-surface-variant">{t('game:categories', { count: room.categories.length })}</span>
+          </div>
+          <div className="ml-auto flex flex-col items-end text-right">
+            <span className="text-label-sm text-on-surface-variant">{t('game:remaining')}</span>
+            <span role="timer" className={`font-mono text-mono-lg tabular-nums ${secondsLeft <= 10 ? 'text-error' : 'text-secondary'}`}>
+              {formatted}
+            </span>
+          </div>
+        </div>
+      </div>
+    }>
       {connectionStatus !== 'connected' && (
-        <div
-          role="status"
-          className="rounded-md bg-warning-container text-on-warning-container px-4 py-2 flex items-center gap-2"
-        >
+        <StatusBanner>
           <MaterialIcon name="wifi_off" className="text-title-lg shrink-0" />
           <div className="flex flex-col">
             <span className="font-label text-label-lg">
@@ -53,45 +68,17 @@ export const RoundScreen: React.FC<RoundScreenProps> = ({
               {t('game:restore')}
             </span>
           </div>
-        </div>
+        </StatusBanner>
       )}
 
-      <header className="bg-transparent p-4 flex items-center justify-between gap-4">
-        <div className="flex items-center gap-4">
-          <div className="w-14 h-14 rounded-md bg-primary text-on-primary flex items-center justify-center shrink-0">
-            <span className="font-display text-display-lg-mobile md:text-display-lg">
-              {room.letter}
-            </span>
-          </div>
-          <div className="flex flex-col">
-            <span className="font-label text-label-sm text-on-surface-variant">{t('game:letter')}</span>
-            <h1 className="font-title text-title-lg text-on-surface">
-              {t('game:round', { roundNumber: room.roundNumber })}
-            </h1>
-            <span className="font-body text-body-md text-on-surface-variant">
-              {t('game:letters')}
-            </span>
-          </div>
-        </div>
-
-        <div className="flex flex-col items-end shrink-0">
-          <span className="font-label text-label-sm text-on-surface-variant">{t('game:remaining')}</span>
-          <span
-            className={`font-mono text-mono-lg tabular-nums ${
-              secondsLeft <= 10 ? 'text-error' : 'text-secondary'
-            }`}
-          >
-            {formatted}
-          </span>
-        </div>
-      </header>
-
-      <div className="flex items-center justify-between gap-2 px-1">
+      <div className="flex items-center justify-between flex-wrap gap-2 px-1">
         <span className="font-body text-body-md text-on-surface-variant">
           {t('game:private')}
         </span>
-        <span className="inline-flex items-center gap-1 rounded-full bg-success-container text-on-success-container px-2.5 py-1 font-label text-label-sm">
-          <MaterialIcon name="cloud_done" className="text-body-md" />
+        <span role="status" className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-label text-label-sm ${
+          autosaveState === 'error' ? 'bg-error-container text-on-error-container' : autosaveState === 'saved'
+            ? 'bg-success-container text-on-success-container' : 'bg-surface-container text-on-surface-variant'}`}>
+          <MaterialIcon name={autosaveState === 'saved' ? 'cloud_done' : autosaveState === 'error' ? 'error' : 'hourglass_top'} className="text-body-md" />
           <span>{t(autosaveState === 'error' ? 'game:error' : autosaveState === 'saving' ? 'game:saving'
             : autosaveState === 'idle' ? 'game:unsaved' : 'game:saved')}</span>
         </span>
@@ -117,7 +104,7 @@ export const RoundScreen: React.FC<RoundScreenProps> = ({
           const val = room.myAnswers[category] ?? '';
           const filled = val.trim().length > 0;
           return (
-            <label key={category} className="bg-transparent p-4 flex flex-col gap-1">
+            <label key={category} className="min-w-0 py-3 sm:px-4 flex flex-col gap-1">
               <div className="flex items-center justify-between gap-2">
                 <span className="font-label text-label-lg text-on-surface">{labels?.[category] ?? category}</span>
                 <span
@@ -135,7 +122,7 @@ export const RoundScreen: React.FC<RoundScreenProps> = ({
                 onChange={(e) => onUpdateAnswer(category, e.target.value)}
                 disabled={locked || retry || conflicts?.has(category)}
                 placeholder={t('game:placeholder', { letter: room.letter })}
-                className="w-full rounded-md bg-surface-container-low border border-outline-variant px-4 py-2.5 font-body text-body-lg text-on-surface focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
+                className="min-w-0 w-full rounded-md bg-surface-container-low border border-outline-variant px-4 py-2.5 font-body text-body-lg text-on-surface focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
               />
             </label>
           );
@@ -150,12 +137,12 @@ export const RoundScreen: React.FC<RoundScreenProps> = ({
               : t('game:autosave')}
           </span>
           <button type="button" disabled={connectionStatus !== 'connected' || !!conflicts?.size || locked} onClick={onFinishEarly}
-            className="rounded-full border border-outline-variant px-5 py-2.5 font-label text-label-lg bg-pastel-mint text-on-pastel-mint disabled:opacity-60 cursor-pointer">
+            className="game-action bg-pastel-mint text-on-pastel-mint shrink-0">
             {submitted ? t('game:finished') : sending ? t('game:sending') : retry ? t('game:retrySubmit') : t('game:submit')}
           </button>
         </div>
         {error && !submitted && <p role="alert" className="text-error">{error}</p>}
       </footer>
-    </div>
+    </GameLayout>
   );
 };

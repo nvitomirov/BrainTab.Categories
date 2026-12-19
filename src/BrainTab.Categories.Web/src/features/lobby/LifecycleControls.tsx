@@ -43,8 +43,8 @@ export function LifecycleControls({ room, action, choose, home, refresh, recover
       setBusy(false);
     }
   }
-  return <aside className="mx-auto max-w-4xl px-4 py-2">
-    <div className="flex gap-5 justify-end text-sm">
+  return <aside className="lined-paper mx-auto mb-2 max-w-md md:max-w-4xl rounded-lg border border-outline-variant px-4 py-2 wrap-anywhere">
+    <div className="flex flex-wrap gap-x-5 gap-y-2 justify-end text-label-lg">
       {room.hostPlayerId === room.currentPlayerId && ['answering', 'reviewing', 'results'].includes(room.phase) &&
         <button className="underline text-error" onClick={() => choose('finish')}>{t('lobby:finishGame')}</button>}
       <button className="underline" onClick={() => choose('leave')}>{t('lobby:leave')}</button>

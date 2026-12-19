@@ -1,3 +1,4 @@
+import { GameLayout } from '../components/GameLayout';
 import { t } from '../i18n';
 import React, { useState } from 'react';
 import { HomeButton } from './HomeButton';
@@ -36,8 +37,8 @@ export const JoinRoomScreen: React.FC<JoinRoomScreenProps> = ({
   };
 
   return (
-    <div className="lined-paper min-h-screen w-full max-w-md md:max-w-4xl mx-auto rounded-lg border-2 border-outline-variant flex flex-col justify-between px-4 md:px-8 py-6 gap-6">
-      <header className="flex items-center gap-4">
+    <GameLayout onHome={onBack}>
+      <div className="flex items-center gap-4">
         <HomeButton onBack={onBack} />
         <div className="flex flex-col">
           <h1 className="font-headline text-headline-lg-mobile md:text-headline-lg text-on-surface">
@@ -47,10 +48,10 @@ export const JoinRoomScreen: React.FC<JoinRoomScreenProps> = ({
             {t('lobby:joinHint')}
           </p>
         </div>
-      </header>
+      </div>
 
       <main className="w-full max-w-lg mx-auto flex flex-col gap-6 flex-1 justify-center">
-        <article className="bg-transparent p-4 flex flex-col gap-4">
+        <article className="py-4 sm:px-4 flex flex-col gap-4">
           <label className="w-full flex flex-col gap-1">
             <span className="font-label text-label-lg text-on-surface">{t('lobby:code')}</span>
             <div className="relative flex items-center">
@@ -74,8 +75,9 @@ export const JoinRoomScreen: React.FC<JoinRoomScreenProps> = ({
                   }
                 }}
                 placeholder={t('lobby:codeExample')}
+                aria-describedby={errorMessage ? "join-error" : undefined}
                 aria-invalid={errorMessage ? 'true' : undefined}
-                className="w-full rounded-md bg-surface-container-lowest border border-outline-variant pl-11 pr-4 py-3.5 font-mono text-mono-lg uppercase text-on-surface placeholder:normal-case placeholder:font-body placeholder:text-on-surface-variant focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
+                className="min-w-0 w-full rounded-md bg-surface-container-lowest border border-outline-variant aria-invalid:border-error pl-11 pr-4 py-3.5 font-mono text-mono-lg uppercase text-on-surface placeholder:normal-case placeholder:font-body placeholder:text-on-surface-variant focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
               />
             </div>
             <span className="font-body text-body-md text-on-surface-variant">
@@ -85,7 +87,7 @@ export const JoinRoomScreen: React.FC<JoinRoomScreenProps> = ({
 
           {errorMessage && (
             <div
-              role="alert"
+              id="join-error" role="alert"
               className="rounded-md bg-error-container text-on-error-container p-4 flex items-start gap-2"
             >
               <MaterialIcon name="error" className="text-title-lg shrink-0 mt-0.5" />
@@ -99,7 +101,7 @@ export const JoinRoomScreen: React.FC<JoinRoomScreenProps> = ({
           <button
             type="button"
             onClick={() => submitCode(code)}
-            className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-pastel-sky text-on-pastel-sky border border-outline-variant px-6 py-3.5 font-label text-label-lg transition-opacity duration-100 ease-out hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 cursor-pointer"
+            className="game-action w-full bg-pastel-sky text-on-pastel-sky"
           >
             <span>{t('lobby:enter')}</span>
             <MaterialIcon name="arrow_forward" className="text-title-lg" />
@@ -108,7 +110,7 @@ export const JoinRoomScreen: React.FC<JoinRoomScreenProps> = ({
 
       </main>
 
-      <footer className="pt-2 border-t border-outline-variant flex items-center justify-between gap-2">
+      <footer className="pt-2 border-t border-outline-variant flex flex-wrap items-center justify-between gap-2">
         <span className="font-body text-body-md text-on-surface-variant">{t('lobby:noCode')}</span>
         <button
           type="button"
@@ -118,6 +120,6 @@ export const JoinRoomScreen: React.FC<JoinRoomScreenProps> = ({
           {t('lobby:newRoom')}
         </button>
       </footer>
-    </div>
+    </GameLayout>
   );
 };

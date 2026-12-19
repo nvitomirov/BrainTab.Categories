@@ -1,3 +1,4 @@
+import { PlayerContext } from '../components/GameLayout';
 import { HomeScreen } from '../screens/HomeScreen';
 import { CreateRoomScreen } from '../screens/CreateRoomScreen';
 import { JoinRoomScreen } from '../screens/JoinRoomScreen';
@@ -7,7 +8,8 @@ import { VotingCard, VotingScreen } from '../screens/VotingScreen';
 import { ResultsScreen } from '../screens/ResultsScreen';
 import type { RoomStateView } from '../shared/gameTypes';
 
-export const previewScreens = ['home', 'create', 'join', 'waiting', 'round', 'voting', 'results'];
+export const previewScreens = ['home', 'create', 'join', 'waiting', 'round', 'voting', 'results',
+  'home-first', 'waiting-full', 'round-offline', 'voting-closed', 'results-tie'];
 const noop = () => {};
 
 // Presentation fixtures are independent of API contracts and game rules.
@@ -15,7 +17,7 @@ function previewRoom(): RoomStateView {
   const player = { id: 'preview-host', nickname: 'Ana', avatar: 'fox' as const,
     isHost: true, connected: true, score: 10, readyForNext: false, submittedRound: false };
   return {
-    code: 'PREVIEW', maxSeats: 4, roundDurationSec: 90, categories: ['Grad'],
+    code: 'ABC123', maxSeats: 4, roundDurationSec: 90, categories: ['Grad'],
     phase: 'lobby', roundNumber: 1, letter: 'B', phaseEndsAt: Date.now() + 60_000,
     serverNow: Date.now(), hostId: player.id,
     players: [player, { ...player, id: 'preview-guest', nickname: 'Iva', avatar: 'koala', isHost: false }],
@@ -25,31 +27,57 @@ function previewRoom(): RoomStateView {
 
 export function DesignPreview({ screen }: { screen: string }) {
   const room = previewRoom();
+  if (screen === 'waiting-full') {
+    room.maxSeats = 8;
+    const names = ['Aleksandra Petrović', 'Ljubomir', 'Đorđe', 'Snežana', 'Nikola', 'Anđelija'];
+    names.forEach((nickname, index) => room.players.push({
+      ...room.players[1], id: 'guest-' + index, nickname, connected: index !== 2,
+    }));
+  }
+  if (screen === 'round-offline') {
+    room.categories = ['Grad', 'Država', 'Planina', 'Životinja', 'Biljka', 'Predmet', 'Znamenitost ili spomenik'];
+  }
   const playerId = room.hostId;
+  return <PlayerContext value={room.players[0]}>
+    <PreviewContent screen={screen} room={room} playerId={playerId} />
+  </PlayerContext>;
+}
+
+function PreviewContent({ screen, room, playerId }: { screen: string; room: RoomStateView; playerId: string }) {
+  const offline = screen === 'round-offline';
+  const closed = screen === 'voting-closed';
+  const tie = screen === 'results-tie';
   switch (screen) {
+    case 'home-first': return <HomeScreen profile={{ nickname: '', avatar: 'koala' }} onProfileChange={noop}
+      invitedRoomCode={null} profileReadOnly={false} onContinue={noop} />;
     case 'create': return <CreateRoomScreen onBack={noop} onCreateRoom={noop} serverError={null} />;
     case 'join': return <JoinRoomScreen onBack={noop} onGoCreate={noop} onJoinRoom={noop}
       serverError={null} onClearError={noop} />;
+    case 'waiting-full':
     case 'waiting': return <WaitingRoomScreen room={room} playerId={playerId} onLeave={noop} onStartRound={noop} />;
+    case 'round-offline':
     case 'round': return <RoundScreen room={{ ...room, phase: 'answering' }} playerId={playerId}
-      connectionStatus="connected" autosaveState="saved" clockOffsetMs={0}
+      connectionStatus={offline ? 'reconnecting' : 'connected'} autosaveState={offline ? 'idle' : 'saved'} clockOffsetMs={0}
       onUpdateAnswer={noop} onFinishEarly={noop} />;
+    case 'voting-closed':
     case 'voting': return <VotingScreen letter={room.letter} category="Grad" position={1}
-      total={1} duration={20} formatted="00:20">
+      total={1} duration={20} closed={closed} formatted={closed ? '00:00' : '00:20'}>
       {room.players.map(player => <VotingCard key={player.id} nickname={player.nickname} avatar={player.avatar}
         own={player.id === playerId} text={player.id === playerId ? 'Beograd' : 'Beč'}
-        vote={player.id === playerId ? null : true} disabled={false} onVote={noop} />)}
+        vote={closed && player.id !== playerId ? true : null} disabled={closed || player.id === playerId} onVote={noop} />)}
     </VotingScreen>;
+    case 'results-tie':
     case 'results': return <ResultsScreen code={room.code} roundNumber={room.roundNumber}
       letter={room.letter} playerId={playerId} columns={[{ id: 'city', name: 'Grad' }]}
       members={room.players.map(p => ({ playerId: p.id, nickname: p.nickname, avatar: p.avatar,
         isActive: p.connected, readyForNext: p.readyForNext }))}
       players={room.players.map((p, index) => ({ playerId: p.id, nickname: p.nickname,
-        total: index ? 0 : 10, rank: index + 1, cells: [{ columnId: 'city', answer: index ? '' : 'Beograd',
-          points: index ? 0 : 10, reason: index ? 'empty' : 'unique', rejectionVotes: 0, eligibleVoters: 1,
-          example: index ? 'Berlin' : null }] }))}
+        total: index && !tie ? 0 : 10, rank: tie ? 1 : index + 1,
+        cells: [{ columnId: 'city', answer: index ? (tie ? 'Beč' : '') : 'Beograd',
+          points: index && !tie ? 0 : 10, reason: index && !tie ? 'empty' : 'unique', rejectionVotes: 0, eligibleVoters: 1,
+          example: index && !tie ? 'Berlin' : null }] }))}
       onConfirm={noop} home={noop} />;
     default: return <HomeScreen profile={{ nickname: 'Ana', avatar: 'fox' }} onProfileChange={noop}
-      invitedRoomCode={null} onGoCreate={noop} onGoJoin={noop} onJoinInvited={noop} />;
+      invitedRoomCode={null} profileReadOnly onContinue={noop} />;
   }
 }
