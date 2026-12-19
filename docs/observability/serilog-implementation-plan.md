@@ -115,6 +115,8 @@ The [dispatcher](../../src/BrainTab.Categories.Infrastructure/Persistence/Outbox
 
 Record worker start and graceful stop once. In the [expiration worker](../../src/BrainTab.Categories.Infrastructure/Persistence/Rounds/RoundExpirationWorker.cs), distinguish scan failures from individual transition failures. Measure deadline delay on committed transitions. Suppress idle polls at Information. Use [worker metrics](metrics-catalog.md#background-processing) for freshness and queue depth.
 
+The [room lifecycle worker](../../src/BrainTab.Categories.Api/Realtime/RoomLifecycleWorker.cs) reports a failed connection sweep as a single `Diagnostic` with `workerName=RoomLifecycleWorker` and `errorCode=room_lifecycle_sweep_failed`. Delivery failures belong to `OutboxWorker`. The sanitized JSON retains `RoomLifecycle` as the event type alongside the message ID, attempt number and controlled error code. Verify these fields in the final console output and reject unknown values and sensitive payloads.
+
 **Test first.** Use a controlled clock and publisher. Cover empty queue, timeout followed by success, invalid input, commit failure, restart, concurrent claims and shutdown. Match logged attempts and retry times to database records. A failed commit must never emit dispatch success.
 
 ## 7. Add optional Seq search

@@ -50,6 +50,10 @@ Every console event includes `serviceName`, `environment`, `serviceVersion` (ass
 | Was a command submitted again? | Compare validated `commandId`, `commandName` and `commandOutcome` across request IDs. Command IDs are unique only within a participant's receipt history |
 | Which game was affected? | Internal `roomId` and `roundId` when resolved from game state. Ignore missing fields on rejected requests and receipts without those IDs |
 | Which publication was retried? | Group by `outboxMessageId` and inspect `outboxEventType`, `attemptNumber` and the activity for each attempt |
+| Did connection cleanup fail? | Look for `workerName=RoomLifecycleWorker` and `errorCode=room_lifecycle_sweep_failed` |
+| Did delivery of a room lifecycle notification fail? | Filter by `workerName=OutboxWorker` and `outboxEventType=RoomLifecycle`. Inspect `outbox_publish_failed`, `operation_timeout` or `outbox_payload_invalid` |
+
+The [host filter](../../src/BrainTab.Categories.Api/Observability/Logging/HostLogging.cs) uses the same list of known workers for context retention and duplicate suppression. Within a recognized worker scope it suppresses selected EF Core error events when the worker reports the failure. The same events remain visible outside an owning worker or request scope. Keep connection IDs, tokens and raw message contents out of diagnostics.
 
 `Executed` follows a committed command, `Replayed` follows a matching saved receipt, `Rejected` covers expected client errors and `Failed` covers server failures. A successful mock response provides no evidence of a commit. HTTP status describes delivery of the response independently of the transaction outcome.
 
