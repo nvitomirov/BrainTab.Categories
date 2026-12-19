@@ -2,7 +2,7 @@ using BrainTab.Categories.Application.Abstractions;
 
 namespace BrainTab.Categories.Application.Rounds.Commands.CastRoundVote;
 
-public sealed class CastRoundVoteHandler(IRoundStore store, TimeProvider clock)
+public sealed class CastRoundVoteHandler(IRoundVoteStore store, TimeProvider clock)
 {
     public Task HandleAsync(
         Guid roundId,
@@ -11,7 +11,7 @@ public sealed class CastRoundVoteHandler(IRoundStore store, TimeProvider clock)
         Guid authorId,
         bool isRejection,
         CancellationToken cancellationToken = default)
-        => store.UpdateAsync(roundId, round =>
+        => store.UpdateVoteAsync(roundId, voterId, round =>
         {
             var now = clock.GetUtcNow();
             round.CastVote(categoryKey, voterId, authorId, isRejection, now);

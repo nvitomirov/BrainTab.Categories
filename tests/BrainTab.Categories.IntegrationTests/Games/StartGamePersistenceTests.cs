@@ -22,6 +22,8 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using System.Data.Common;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -372,6 +374,108 @@ public class StartGamePersistenceTests
             .Should().ContainSingle().Which.EventType.Should().Be(nameof(GameStarted));
     }
 
+    private async Task<(Room Room, Round Round, Guid Guest, RoundReviewStarted Review)> LastVoteAsync()
+    {
+        var room = await SaveLobbyAsync();
+        var round = (await StartAsync(room)).FirstRound;
+        var store = new RoundStore(_options);
+        await new SaveRoundDraftHandler(store, new FixedClock(StartedAt))
+            .HandleAsync(round.Id, room.HostMemberId, [new("city", "Paris")]);
+        var first = await new ExpireRoundHandler(store, new FixedClock(round.EndsAt)).HandleAsync(round.Id);
+        var last = await store.UpdateAsync(round.Id, r => r.AdvanceReview(first!.ReviewEndsAt));
+        last!.CategoryKey.Should().Be("city");
+        return (room, round, room.Members.Single(m => m.Id != room.HostMemberId).Id, last);
+    }
+
+    private sealed class CommitGate : DbTransactionInterceptor
+    {
+        public TaskCompletionSource<int> Waiting { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override async ValueTask<InterceptionResult> TransactionCommittingAsync(
+            DbTransaction transaction, TransactionEventData eventData, InterceptionResult result,
+            CancellationToken cancellationToken = default)
+        {
+            Waiting.TrySetResult(((NpgsqlConnection)transaction.Connection!).ProcessID);
+            await Release.Task.WaitAsync(cancellationToken);
+            return result;
+        }
+    }
+
+    private async Task WaitForBlockedVoteAsync(CommitGate gate, Task vote, CancellationToken token)
+    {
+        try
+        {
+            var pid = await gate.Waiting.Task.WaitAsync(token);
+            await using var monitor = new CategoriesDbContext(_options);
+            while (!vote.IsCompleted && !await monitor.Database.SqlQuery<bool>($"""
+                SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE {pid} = ANY(pg_blocking_pids(pid))) AS "Value"
+                """).SingleAsync(token))
+                await Task.Delay(10, token);
+            vote.IsCompleted.Should().BeFalse();
+        }
+        finally { gate.Release.TrySetResult(); }
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task LastVote_WaitsForFinishOrLeaveAndRejectsStaleMembership(bool finish)
+    {
+        var (room, round, guest, review) = await LastVoteAsync();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var gate = new CommitGate();
+        var options = new DbContextOptionsBuilder<CategoriesDbContext>(_options).AddInterceptors(gate).Options;
+        await using var db = new CategoriesDbContext(options);
+        var participant = room.Members.Single(m => m.Id == (finish ? room.HostMemberId : guest)).ParticipantId;
+        await db.Database.ExecuteSqlAsync($"INSERT INTO participants (id, nickname) VALUES ({participant}, 'Player') ON CONFLICT DO NOTHING");
+        var exit = RoomStoreFactory.Create(db).ExitAsync(participant, room.Code.ToUpperInvariant(), Guid.NewGuid(), finish, timeout.Token);
+        if (await Task.WhenAny(exit, gate.Waiting.Task) == exit) await exit;
+        await gate.Waiting.Task.WaitAsync(timeout.Token);
+        var vote = new CastRoundVoteHandler(new RoundStore(_options), new FixedClock(review.ReviewStartedAt))
+            .HandleAsync(round.Id, "city", guest, room.HostMemberId, false, timeout.Token);
+        await WaitForBlockedVoteAsync(gate, vote, timeout.Token);
+        await exit;
+        Func<Task> submit = () => vote;
+        (await submit.Should().ThrowAsync<ApplicationRequestException>()).Which.Failure.Should().Be(ApplicationRequestFailure.Forbidden);
+        var saved = await ReloadRoundAsync(round.Id);
+        saved.Votes.Should().BeEmpty();
+        saved.ScoredAt.Should().BeNull();
+        (await ReadOutboxMessagesAsync(db, room.Id)).Should().NotContain(m =>
+            m.EventType == "ResultsReady" || m.EventType == "RoundReviewCompleted");
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task LastVote_AfterTimeoutOrCompetingVoteProducesOnlyOneResult(bool timeoutFirst)
+    {
+        var (room, round, guest, review) = await LastVoteAsync();
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = cancellation.Token;
+        var gate = new CommitGate();
+        var firstStore = new RoundStore(new DbContextOptionsBuilder<CategoriesDbContext>(_options).AddInterceptors(gate).Options);
+        var clock = new FixedClock(review.ReviewStartedAt);
+        Task first = timeoutFirst
+            ? firstStore.UpdateAsync(round.Id, r => r.AdvanceReview(review.ReviewEndsAt), token)
+            : new CastRoundVoteHandler(firstStore, clock).HandleAsync(round.Id, "city", guest, room.HostMemberId, true, token);
+        if (await Task.WhenAny(first, gate.Waiting.Task) == first) await first;
+        await gate.Waiting.Task.WaitAsync(token);
+        var second = new CastRoundVoteHandler(new RoundStore(_options), clock)
+            .HandleAsync(round.Id, "city", guest, room.HostMemberId, false, token);
+        await WaitForBlockedVoteAsync(gate, second, token);
+        await first;
+        Func<Task> submit = () => second;
+        await submit.Should().ThrowAsync<RoundVoteRejectedException>();
+        var saved = await ReloadRoundAsync(round.Id);
+        saved.Votes.Should().HaveCount(timeoutFirst ? 0 : 1);
+        saved.ScoredAt.Should().NotBeNull();
+        await using var db = new CategoriesDbContext(_options);
+        var events = await ReadOutboxMessagesAsync(db, room.Id);
+        events.Should().ContainSingle(m => m.EventType == "ResultsReady");
+        events.Should().ContainSingle(m => m.EventType == "RoundReviewCompleted");
+        (await db.Database.SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM round_player_results WHERE round_id = {round.Id}")
+            .SingleAsync(token)).Should().Be(2);
+    }
+
     [Test]
     public async Task CastVote_ConcurrentLastVotesAdvanceExactlyOneCategory()
     {
@@ -614,5 +718,5 @@ public class StartGamePersistenceTests
     private sealed record SavedRound(Guid Id, int Number, DateTimeOffset StartedAt, DateTimeOffset EndsAt);
 
     private sealed record SavedOutboxMessage(
-        Guid Id, string EventType, Guid RoomId, Guid RoundId, DateTimeOffset OccurredAt, DateTimeOffset? ProcessedAt);
+        Guid Id, string EventType, Guid RoomId, Guid? RoundId, DateTimeOffset OccurredAt, DateTimeOffset? ProcessedAt);
 }

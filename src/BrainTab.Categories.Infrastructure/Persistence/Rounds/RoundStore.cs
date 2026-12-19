@@ -11,7 +11,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace BrainTab.Categories.Infrastructure.Persistence.Rounds;
 
-public sealed class RoundStore(DbContextOptions<CategoriesDbContext> options) : IRoundStore, IRoundReviewReader
+public sealed class RoundStore(DbContextOptions<CategoriesDbContext> options) : IRoundStore, IRoundReviewReader, IRoundVoteStore
 {
     public async Task<Round?> LoadAsync(Guid roundId, CancellationToken cancellationToken = default)
     {
@@ -20,16 +20,39 @@ public sealed class RoundStore(DbContextOptions<CategoriesDbContext> options) : 
             .SingleOrDefaultAsync(round => round.Id == roundId, cancellationToken);
     }
 
-    public async Task<RoundReviewStarted?> UpdateAsync(
+    public Task<RoundReviewStarted?> UpdateAsync(
         Guid roundId,
         Func<Round, RoundReviewStarted?> update,
         CancellationToken cancellationToken = default)
+        => UpdateLockedAsync(roundId, null, update, cancellationToken);
+
+    public Task UpdateVoteAsync(Guid roundId, Guid voterId, Func<Round, RoundReviewStarted?> update,
+        CancellationToken cancellationToken)
+        => UpdateLockedAsync(roundId, voterId, update, cancellationToken);
+
+    private async Task<RoundReviewStarted?> UpdateLockedAsync(Guid roundId, Guid? voterId,
+        Func<Round, RoundReviewStarted?> update, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(update);
 
         await using var database = new CategoriesDbContext(options);
         await using var transaction = await database.Database.BeginTransactionAsync(
             System.Data.IsolationLevel.ReadCommitted, cancellationToken);
+
+        if (voterId is Guid memberId)
+        {
+            // Match the room-before-round order of LockForMemberAsync. A separate
+            // statement sees membership changes committed while the room lock waited.
+            var rooms = await database.Database.SqlQuery<Guid>($"""
+                SELECT id FROM rooms WHERE id = (SELECT room_id FROM rounds WHERE id = {roundId}) FOR UPDATE
+                """).ToListAsync(cancellationToken);
+            if (rooms.Count == 0) throw new KeyNotFoundException($"Round {roundId} does not exist.");
+            var roomId = rooms.Single();
+            if (!await database.Rooms.AnyAsync(r => r.Id == roomId &&
+                r.Status == BrainTab.Categories.Domain.Rooms.RoomStatus.InGame &&
+                r.Members.Any(m => m.Id == memberId && m.LeftAt == null), cancellationToken))
+                throw new ApplicationRequestException(ApplicationRequestFailure.Forbidden, "Room membership required.");
+        }
 
         if (!await LockAsync(database, roundId, cancellationToken))
         {

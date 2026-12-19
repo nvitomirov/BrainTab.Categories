@@ -6,6 +6,7 @@
 | Application and API | Permitted phases and transitions, invalid parameters, full and closed room, case-insensitive code, expired session, host-only round start, repeated command with the same ID. |
 | PostgreSQL | Database creation through migrations and upgrade from the previous schema, seed data, one answer per player and column, one vote per voter and answer, atomic scores and command receipt. |
 | Concurrency | Two requests for the last place, parallel starts, simultaneous final votes and confirmations, two workers finalizing one round, retry after a lost HTTP response. |
+| Final vote ordering | Hold the competing transaction before commit and verify the vote waits in PostgreSQL. A committed game finish or voter departure must prevent the vote and scoring. A committed timeout transition or competing final vote must leave one result per player and one each of `RoundReviewCompleted` and `ResultsReady`. |
 | Permissions and isolation | Restrict reads and writes to room members according to role. Check HTTP, SignalR groups, and event payloads. Keep others' answers private during entry and confidential keys out of the frontend. |
 | React and contracts | Form validation, loading and error states, saved-answer display, stale version, reconnect indicator, incorrect or stale API response, local draft retained until write confirmation, all active-category answers displayed, voting only on others' answers. |
 | Browser E2E | Isolated sessions through two rounds. Manual code and invitation, direct URL, refresh, back/forward, multiple tabs in one session, temporary network loss, closing and returning to the host tab. |
@@ -13,6 +14,12 @@
 | Operational resilience | API or worker restart, Redis disconnection, rejoining a SignalR group, PostgreSQL snapshot after a missed event, restoration from a test backup. |
 
 Use separate Playwright contexts per player for browser tests. Cover Chromium, Firefox, and WebKit, with a final check on an Android phone and iPhone. One test with two server instances should place players on different instances and verify event delivery through the Redis backplane.
+
+The [PostgreSQL voting tests](../../../tests/BrainTab.Categories.IntegrationTests/Games/StartGamePersistenceTests.cs)
+use a commit interceptor and `pg_blocking_pids` to establish ordering. The vote transaction
+locks the room first, checks the game and voter membership again, then locks and reloads
+the round before checking the active category and deadline. Run these cases with
+`dotnet test tests/BrainTab.Categories.IntegrationTests --filter FullyQualifiedName~LastVote`.
 
 Block the release if it exposes another player's answer before review, accepts an edit after the deadline, duplicates points, loses an acknowledged answer, or permanently blocks a room after a player leaves.
 
