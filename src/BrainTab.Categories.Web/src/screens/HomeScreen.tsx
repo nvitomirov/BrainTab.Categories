@@ -6,7 +6,7 @@ import { ProfileDialog } from '../components/ProfileDialog';
 import { t } from '../i18n';
 import { BrandLogo, MaterialIcon } from './BrandAndAvatars';
 
-type Destination = '/create' | '/join' | '/';
+export type Destination = '/create' | '/join' | 'resume';
 
 interface HomeScreenProps {
   profile: PlayerProfile;
@@ -20,7 +20,7 @@ interface HomeScreenProps {
 
 export function HomeScreen({ profile, profileReadOnly, onProfileChange, invitedRoomCode, onContinue,
   saving = false, error = null }: HomeScreenProps) {
-  const [destination, setDestination] = useState<Destination | null>(profileReadOnly ? null : '/');
+  const [destination, setDestination] = useState<Destination | null>(profileReadOnly ? null : 'resume');
   const profileButton = useRef<HTMLButtonElement>(null);
   const opener = useRef<HTMLButtonElement | null>(null);
   const dialogOpen = !profileReadOnly && destination !== null;
@@ -31,13 +31,25 @@ export function HomeScreen({ profile, profileReadOnly, onProfileChange, invitedR
     else setDestination(next);
   }
 
+  const invitation = invitedRoomCode && (
+    <div className="flex items-start gap-2 rounded-lg bg-secondary-container p-4 text-on-secondary-container wrap-anywhere">
+      <MaterialIcon name="mail" className="shrink-0 text-title-lg" />
+      <div>
+        <p className="text-label-lg">
+          <Trans ns="profile" i18nKey="invited" values={{ code: invitedRoomCode }} components={{ code: <bdi className="font-mono" /> }} />
+        </p>
+        <p className="text-body-md">{t('profile:inviteHint')}</p>
+      </div>
+    </div>
+  );
+
   return <GameLayout homeActions={
     <div className="flex items-center justify-end gap-3 pb-2">
       <span className="hidden sm:inline-flex items-center gap-1 rounded-full bg-surface-container-low border border-outline-variant px-2 py-1 text-label-sm text-on-surface-variant">
         <MaterialIcon name="group" className="text-body-md" />{t('profile:playerRange')}
       </span>
       {profileReadOnly ? <ProfileChip player={profile} /> :
-        <button ref={profileButton} type="button" aria-haspopup="dialog" onClick={event => choose('/', event.currentTarget)}
+        <button ref={profileButton} type="button" aria-haspopup="dialog" onClick={event => choose('resume', event.currentTarget)}
           className="flex items-center gap-1 rounded-full bg-pastel-lemon border border-outline-variant px-3 py-2 text-on-pastel-lemon text-label-lg">
           <MaterialIcon name="person_add" className="text-title-md" />{t('profile:title')}
         </button>}
@@ -50,15 +62,7 @@ export function HomeScreen({ profile, profileReadOnly, onProfileChange, invitedR
         <p className="font-title text-title-lg md:text-headline-md text-balance">{t('profile:subtitle')}</p>
         <p className="mt-2 text-body-lg text-on-surface-variant text-pretty">{t('profile:rules')}</p>
       </div>
-      {invitedRoomCode && <div className="flex items-start gap-2 rounded-lg bg-secondary-container p-4 text-on-secondary-container">
-        <MaterialIcon name="mail" className="shrink-0 text-title-lg" />
-        <div>
-          <p className="text-label-lg">
-            <Trans ns="profile" i18nKey="invited" values={{ code: invitedRoomCode }} components={{ code: <bdi className="font-mono" /> }} />
-          </p>
-          <p className="text-body-md">{t('profile:inviteHint')}</p>
-        </div>
-      </div>}
+      {!dialogOpen && invitation}
       {!dialogOpen && error && <p role="alert" className="text-error">{error}</p>}
       <div className="flex flex-col sm:flex-row gap-2">
         <button type="button" className="game-action sm:flex-1 bg-pastel-mint text-on-pastel-mint"
@@ -73,7 +77,7 @@ export function HomeScreen({ profile, profileReadOnly, onProfileChange, invitedR
       </div>
     </main>
     <footer className="border-t border-outline-variant pt-2 text-label-sm text-on-surface-variant">{t('profile:letters')}</footer>
-    {dialogOpen && <ProfileDialog profile={profile} onChange={onProfileChange} error={error} saving={saving}
+    {dialogOpen && <ProfileDialog profile={profile} invitation={invitation} onChange={onProfileChange} error={error} saving={saving}
       onSave={() => onContinue(destination)}
       onClose={() => { setDestination(null); (opener.current ?? profileButton.current)?.focus(); }} />}
   </GameLayout>;

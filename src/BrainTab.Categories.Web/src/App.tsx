@@ -4,7 +4,7 @@ import { t } from './i18n';
 import { useState } from 'react';
 import { BrowserRouter, useLocation, useMatch, useNavigate } from 'react-router';
 import { useSession } from './features/session/useSession';
-import { HomeScreen } from './screens/HomeScreen';
+import { HomeScreen, type Destination } from './screens/HomeScreen';
 import { LobbyRoutes } from './features/lobby/LobbyRoutes';
 import type { PlayerProfile } from './api/profile';
 
@@ -20,9 +20,11 @@ function SessionRoutes() {
   const invitation = useMatch('/join/:code')?.params.code ?? null;
   const [draft, setDraft] = useState<PlayerProfile>({ nickname: '', avatar: 'koala' });
 
-  async function identify(next: string) {
+  async function identify(next: Destination) {
     const profile = await session.save(draft);
-    if (profile && pathname === '/' && next !== '/') navigate(next);
+    if (!profile || next === 'resume' || next === pathname) return;
+    if (next === '/join' && invitation) return;
+    navigate(next);
   }
 
   if (session.status === 'loading' || session.status === 'error') {

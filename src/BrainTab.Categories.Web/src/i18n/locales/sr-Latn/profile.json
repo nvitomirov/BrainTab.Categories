@@ -8,7 +8,7 @@
   "close": "Zatvori",
   "rules": "Na početku runde dobijate jedno slovo srpske latinice. Svi istovremeno upisujete pojmove, a kad vreme istekne, zajedno glasate i brojite bodove.",
   "invited": "Pozvan si u sobu <code>{{code}}</code>",
-  "inviteHint": "Sačuvaj profil da nastaviš sa unetim kodom sobe.",
+  "inviteHint": "Unesi nadimak i izaberi avatar da nastaviš.",
   "continueInvite": "Nastavi u sobu {{effectiveInviteCode}}",
   "join": "Pridruži se sobi",
   "title": "Tvoj profil za igru",

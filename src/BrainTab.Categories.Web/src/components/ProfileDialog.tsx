@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { PlayerProfile } from '../api/profile';
 import { AVATAR_OPTIONS } from '../constants/assets';
 import { t } from '../i18n';
@@ -6,6 +6,7 @@ import { AvatarImage, MaterialIcon } from '../screens/BrandAndAvatars';
 
 interface ProfileDialogProps {
   profile: PlayerProfile;
+  invitation: ReactNode;
   onChange: (profile: PlayerProfile) => void;
   onClose: () => void;
   onSave: () => void;
@@ -13,7 +14,7 @@ interface ProfileDialogProps {
   error: string | null;
 }
 
-export function ProfileDialog({ profile, onChange, onClose, onSave, saving, error }: ProfileDialogProps) {
+export function ProfileDialog({ profile, invitation, onChange, onClose, onSave, saving, error }: ProfileDialogProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const [invalid, setInvalid] = useState(false);
@@ -32,6 +33,7 @@ export function ProfileDialog({ profile, onChange, onClose, onSave, saving, erro
   }
 
   return <dialog ref={dialog} aria-labelledby="profile-title"
+    aria-describedby={invitation ? 'profile-invitation' : undefined}
     onCancel={event => { event.preventDefault(); if (!saving) close(); }}
     className="lined-paper m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-md rounded-lg border-2 border-outline-variant p-4 sm:p-6 text-on-surface backdrop:bg-on-surface/40">
     <form noValidate className="flex flex-col gap-5" onSubmit={event => {
@@ -51,6 +53,7 @@ export function ProfileDialog({ profile, onChange, onClose, onSave, saving, erro
           <MaterialIcon name="close" />
         </button>
       </div>
+      {invitation && <div id="profile-invitation">{invitation}</div>}
       <div>
         <label htmlFor="nickname" className="flex justify-between items-center gap-2 font-label text-label-lg">
           {t('profile:nickname')}
