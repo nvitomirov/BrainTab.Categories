@@ -36,7 +36,10 @@ function useExpiry(error: Error | null, expire: () => void) {
 type RecoveryProps = SessionProps & { wake: EventTarget; checking: boolean };
 
 export function LobbyRoutes({ expire, wake, checking }: RecoveryProps) {
-  const [client] = useState(() => new QueryClient());
+  // Let the HTTP client enforce deadlines instead of queuing work until reconnect.
+  const [client] = useState(() => new QueryClient({
+    defaultOptions: { queries: { networkMode: 'always' }, mutations: { networkMode: 'always' } },
+  }));
   const { pathname } = useLocation();
   return <QueryClientProvider client={client}>
     <Routes>
@@ -78,6 +81,7 @@ function Lobby({ expire, wake, checking }: RecoveryProps) {
   const client = useQueryClient();
   const startId = useRef<string | null>(null);
   const [verifying, setVerifying] = useState(false);
+  const verificationPending = useRef(false);
   const start = useMutation({
     mutationFn: () => startRound(code, startId.current ??= crypto.randomUUID()),
     onSuccess: room => client.setQueryData(['room', code], room),
@@ -110,12 +114,22 @@ function Lobby({ expire, wake, checking }: RecoveryProps) {
   useEffect(() => {
     if (!verifying) return;
     let current = true;
-    void refetch().finally(() => { if (current) setVerifying(false); });
+    async function verify() {
+      do {
+        verificationPending.current = false;
+        await refetch();
+        if (!current) return;
+        // A write that timed out during this read may be missing from its snapshot.
+      } while (verificationPending.current);
+      setVerifying(false);
+    }
+    void verify();
     return () => { current = false; };
   }, [verifying, refetch]);
 
   function refresh(reason?: unknown) {
     if (reason instanceof ApiError && reason.code === 'TIMEOUT') {
+      verificationPending.current = true;
       setVerifying(true);
     } else {
       void refetch();
