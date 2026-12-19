@@ -21,6 +21,8 @@
 | **Kriterijumi prihvatanja** | List expected behavior, edge cases and the tests or checks that demonstrate completion. |
 | **Dokumentacija i implementacija** | Link relevant documentation, source files and the PR when available. |
 
+- After confirming that the PR completing the task has been merged, add or update its link under **Dokumentacija i implementacija** using the PR number as the link text (e.g. `PR #123`). Avoid duplicate links. Move the matching Trello card to `Done`. Do not move the card if the PR is still open or was closed without merging.
+
 ## Plan approval and test-driven development
 
 - Before editing repository files, present a plan that describes the proposed changes, the affected areas, and how the changes will be tested. Wait for the user's explicit approval before editing. Read-only investigation may be used to prepare the plan.
