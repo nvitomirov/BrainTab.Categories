@@ -1,0 +1,10 @@
+{
+  "retry": "Try again",
+  "logo": "BrainTab – Categories",
+  "create": "Create a room",
+  "home": "Back to home",
+  "avatar": "{{name}} avatar",
+  "avatarLabel": "Avatar for {{nickname}}",
+  "unexpectedError": "Something went wrong.",
+  "recover": "Try again or go back to the home screen."
+}

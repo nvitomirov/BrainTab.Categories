@@ -1,0 +1,22 @@
+{
+  "closed": "Time’s up. Refreshing the round…",
+  "saveFailed": "Couldn’t save your answers. Try again before submitting.",
+  "unconfirmed": "The server hasn’t confirmed your submission. Try submitting again.",
+  "submitFailed": "Couldn’t save your answers, so they weren’t submitted. Try again.",
+  "SESSION_EXPIRED": "Your session expired. Enter your profile details again.",
+  "TIMEOUT": "The server took too long to respond. Check the game before trying again.",
+  "NETWORK_ERROR": "Can’t reach the server. Try again.",
+  "INVALID_RESPONSE": "The server returned an invalid response.",
+  "INVALID_CODE": "The room code must be six letters or digits.",
+  "NICKNAME_REQUIRED": "Enter a nickname.",
+  "ROOM_INVALID": "Check the room code and settings.",
+  "NOT_MEMBER": "You’re not in this room. Use the code to join.",
+  "ROOM_NOT_FOUND": "Room not found.",
+  "ROOM_FULL": "This room is full.",
+  "GAME_STARTED": "The game has already started.",
+  "INACTIVE_GAME_TAB": "This tab is inactive. Checking your connection to the room…",
+  "CONFLICT": "The server couldn’t complete your request. Check the room and try again.",
+  "UNKNOWN": "Can’t reach the server. Try again.",
+  "RENEW_FAILED": "Couldn’t renew your session. We’ll try again in a minute.",
+  "PROFILE_FAILED": "Couldn’t save your profile."
+}
