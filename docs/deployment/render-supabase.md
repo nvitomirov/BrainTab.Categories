@@ -74,11 +74,19 @@ Create an environment named **categories-test**, restricted to deployments from
 
 | Secret | Purpose |
 |---|---|
+| `SUPABASE_EXPECTED_PROJECT_REF` | Project reference for this environment, without the `postgres.` prefix |
+| `SUPABASE_EXPECTED_POOLER_HOST` | Exact shared Session pooler hostname ending in `.pooler.supabase.com`, without a scheme or port |
 | `SUPABASE_MIGRATION_CONNECTION` | Npgsql connection string for the migration identity, including `SSL Mode=VerifyFull` |
 | `SUPABASE_MIGRATION_PASSWORD` | Password for that identity |
-| `SUPABASE_PG_CONNECTION` | libpq connection string for the same identity, used by `psql`; include `sslmode=verify-full` |
+| `SUPABASE_PG_CONNECTION` | libpq connection string for the same identity, used by `pg_dump` and `psql` with `sslmode=verify-full` |
 | `SUPABASE_CA_CERT` | Optional PEM CA certificate when the system trust store is insufficient |
 | `RENDER_DEPLOY_HOOK_URL` | Secret Render deploy hook; needed when `deploy_service=true` |
+
+Before the first deployment with this check, open the intended Supabase project.
+Copy its project reference from project settings and its Session pooler hostname
+from Connect. Set both `SUPABASE_EXPECTED_*` values as **environment secrets** so
+Actions masks them in step logs. Obtain them independently of the connection
+strings. Copying both from a misconfigured connection would defeat the check.
 
 Npgsql example for `SUPABASE_MIGRATION_CONNECTION`:
 
@@ -105,9 +113,47 @@ Environment variables:
 | `SUPABASE_POSTGRES_IMAGE` | Optional compatible Alpine PostgreSQL client image; defaults to `postgres:17-alpine` |
 | `BACKUP_AGE_RECIPIENT` | Required age public recipient for the offline recovery identity |
 
-PR checks use disposable local databases and never receive these secrets.
-The database password and connection are scoped to backup and migration steps;
-the helper image and migrator are built before they are supplied.
+PR checks use synthetic settings and disposable databases. Only the hosted
+validation, backup and migration steps receive database credentials, after the
+helper image and migrator have been built.
+
+### Deployment target validation
+
+The [verification workflow](../../.github/workflows/verify.yml) runs the
+[validator tests](../../tests/supabase-connections.test.mjs) in a separate
+`deployment-policy` job at `github.workflow_sha`. The .NET, frontend and image
+jobs still verify the selected application SHA. This lets the workflow verify
+an older release that predates the validator and its tests.
+
+The [deployment workflow](../../.github/workflows/deploy-render.yml) runs the
+[validator](../../scripts/validate-supabase-connections.mjs) from the same workflow
+commit. It checks both connections before export, including runs with
+`deploy_service=false`. A failure stops the
+job before backup, artifact upload, either permissions script, EF migrations
+or the Render hook. The check is offline. Authentication and certificate
+verification occur when the clients connect.
+
+Use the single-line, unquoted formats above. Key order may vary. Separate libpq
+fields with spaces and Npgsql fields with semicolons. Use lowercase libpq keys.
+The only optional settings are `connect_timeout` for libpq and `Maximum Pool Size`,
+`Timeout` and `Command Timeout` for Npgsql. Use nonnegative 32-bit integers,
+a positive pool size and an Npgsql connection timeout of at most 1024 seconds.
+Tuning values may differ between clients.
+
+The validator reports one category without printing connection details.
+Check the configuration privately before retrying.
+
+| Category | What to check |
+|---|---|
+| `MISSING_CONFIGURATION` | Set all five required database secrets and include host, port, database, username and TLS mode in both strings. |
+| `PROJECT_MISMATCH` | Check each username suffix against the project reference for this environment. |
+| `ROLE_MISMATCH` | Use the migration identity `postgres.<project-ref>` for both clients. |
+| `DATABASE_MISMATCH` | Set both database names to `postgres`. |
+| `POOLER_MISMATCH` | Use the exact shared Session pooler host and port `5432` for both clients. |
+| `TLS_MISMATCH` | Set libpq to `verify-full` and Npgsql to `VerifyFull`. |
+| `EMBEDDED_CREDENTIALS` | Supply the password only through `SUPABASE_MIGRATION_PASSWORD`. |
+| `UNSUPPORTED_PARAMETER` | Remove extra settings such as service names, alternate addresses or certificate overrides. |
+| `INVALID_CONNECTION_FORMAT` | Check the examples for syntax, duplicate keys, quoting and numeric settings. |
 
 ## Encrypted backup and recovery key
 
@@ -203,8 +249,8 @@ run migrations on startup. Render Free has no pre-deploy command, shell or one-o
 4. Run **Deploy Categories to Render Free** from `main`, provide the SHA, and leave
    `deploy_service=true`.
 5. The workflow validates main-branch ancestry, runs the shared verification jobs,
-   encrypts and uploads the backup, applies permissions and migrations, then
-   requests the exact SHA through the hook.
+   checks the Supabase target, encrypts and uploads the backup, applies permissions
+   and migrations, then requests the exact SHA through the hook.
    Only one workflow for this environment runs at a time.
 6. It waits for `/api/health/ready` to report both `status=ready` and that SHA,
    then checks the hosted frontend, two cookie sessions, answer privacy, submissions,
@@ -226,6 +272,7 @@ npm ci --prefix src/BrainTab.Categories.Web
 npm test --prefix src/BrainTab.Categories.Web
 npm run build --prefix src/BrainTab.Categories.Web
 node --test tests/visual-studio.test.mjs tests/docker-compose.test.mjs tests/render-deploy.test.mjs
+node --test tests/supabase-connections.test.mjs
 docker build -f docker/backup/Dockerfile -t categories-backup:test .
 node --test tests/database-backup.test.mjs
 docker build --build-arg BUILD_REVISION=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa -f docker/render/Dockerfile -t categories-render:test .
