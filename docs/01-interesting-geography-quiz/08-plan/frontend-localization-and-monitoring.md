@@ -4,7 +4,7 @@ This proposal extends the [frontend delivery plan](28-frontend-implementation.md
 
 ## FE-05A Localization
 
-Initialize i18next and react-i18next once in `src/i18n/index.ts` under the Web project. Bundle local JSON files from `src/i18n/locales/sr-Latn/`. Derive key types from the default resources in `resources.ts`. Use `common`, `errors`, `profile`, `lobby`, `game`, `review` and `results` namespaces. Set the document language to the resolved locale.
+Initialize i18next and react-i18next once in `src/i18n/index.ts` under the Web project. Bundle local JSON files from `src/i18n/locales/sr-Latn/` and `src/i18n/locales/en/`. Derive key types from the Serbian Latin resources in `resources.ts`. Use `common`, `errors`, `profile`, `lobby`, `game`, `review` and `results` namespaces. Set the document language and title to match the resolved locale.
 
 1. Record passing tests for existing profile, invitation, lobby and round behavior. Inventory messages in HTTP helpers, hooks, schemas and components, including placeholders, accessible names, status announcements and image descriptions.
 2. Return structured failures from the API client. Prefer stable server codes. Until available, classify by operation, HTTP status and transport or schema failure. Never match server prose. An initial profile 401 opens identification. A protected action returning 401 during play triggers session recovery.
@@ -53,7 +53,11 @@ The [language resolver](../../../src/BrainTab.Categories.Web/src/i18n/language.t
 2. The first supported language in the device preference list, including regional variants.
 3. Serbian Latin (`sr-Latn`).
 
-If storage is blocked, the choice still applies until the page reloads. The selector offers only languages registered in [resources.ts](../../../src/BrainTab.Categories.Web/src/i18n/resources.ts). Register `en` when the English catalog is complete. Evaluate Serbian Cyrillic separately with local font coverage tests.
+If storage is blocked, the choice still applies until the page reloads. The selector offers Serbian Latin and English through the catalogs registered in [resources.ts](../../../src/BrainTab.Categories.Web/src/i18n/resources.ts). Regional preferences such as `en-GB` and `en-US` use the same English catalog.
+
+Update both catalogs when adding an interface message. Preserve named parameters and markup such as `<code>{{code}}</code>` in the invitation. English uses `_one` and `_other` for counts. Serbian also uses `_few`. The [catalog tests](../../../src/BrainTab.Categories.Web/src/i18n/localization.test.ts) check the English resources directly so fallback text cannot hide missing translations. The [screen tests](../../../src/BrainTab.Categories.Web/src/design/DesignPreview.test.tsx) exercise all seven screens with the bundled English catalog.
+
+English changes the interface only. Category names, player names, answers and the Serbian Latin round letter stay as supplied by the game. Evaluate Serbian Cyrillic separately with local font coverage tests.
 
 The server owns game language, letters, validation, examples and category rules. Switching the interface language must never change those values or restart a round. Test two players with different locales in one room, switching during an unsaved edit, refresh, fallback, keyboard navigation and long labels on narrow screens.
 

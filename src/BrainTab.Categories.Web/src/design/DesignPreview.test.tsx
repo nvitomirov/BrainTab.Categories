@@ -2,8 +2,37 @@ import { readFileSync } from 'node:fs';
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
 import { DesignPreview, previewScreens } from './DesignPreview';
+import { setLanguage } from '../i18n';
 
 afterEach(cleanup);
+
+it('renders all seven screens in English while preserving game content', async () => {
+  await setLanguage('en');
+  try {
+    const { rerender } = render(<DesignPreview screen="home" />);
+    for (const [name, heading] of Object.entries({
+      home: 'Categories', create: 'Create a room', join: 'Join a room', waiting: 'Lobby',
+      round: 'Round letter', voting: 'Review answers', results: 'Round results',
+    })) {
+      rerender(<DesignPreview key={name} screen={name} />);
+      expect(screen.getByRole('heading', { level: 1 }).textContent?.trim(), name).toBe(heading);
+      expect(screen.getByRole('img', { name: 'BrainTab – Categories' })).toBeTruthy();
+      if (name === 'create') expect(screen.getByRole('slider', { name: 'Answer time in seconds' })).toBeTruthy();
+      if (name === 'waiting') expect(screen.getByText('90 seconds')).toBeTruthy();
+      if (name === 'round') {
+        expect(screen.getByText('Grad')).toBeTruthy();
+        expect(screen.getByDisplayValue('Beograd')).toBeTruthy();
+        expect(screen.getByText('1 category')).toBeTruthy();
+      }
+      if (name === 'voting') expect(screen.getByRole('button', { name: 'Accept' })).toBeTruthy();
+    }
+    rerender(<DesignPreview screen="results-tie" />);
+    expect(screen.getByText('Ana and Iva share first place with 10 points each.')).toBeTruthy();
+  } finally {
+    cleanup();
+    await setLanguage(null);
+  }
+});
 
 it('renders icons available in the bundled Material Symbols subset', () => {
   const icons = readFileSync('README.md', 'utf8').match(/icon_names=([\w,]+)/)?.[1].split(',');

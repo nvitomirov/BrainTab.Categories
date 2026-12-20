@@ -3,18 +3,6 @@ import { afterEach, expect, it, vi } from 'vitest';
 import App from '../App';
 import { setLanguage } from '../i18n';
 
-vi.mock('../i18n/resources', async importOriginal => {
-  const { resources } = await importOriginal<typeof import('../i18n/resources')>();
-  return { resources: { ...resources, en: {
-    common: { logo: 'Categories' },
-    profile: {
-      language: 'Language', title: 'Your profile', missingNickname: 'Enter a nickname', save: 'Save profile',
-      invited: 'Invitation to <code>{{code}}</code>', bear: 'Bear',
-    },
-    errors: { NETWORK_ERROR: 'Server unavailable' },
-  } } };
-});
-
 const player = { playerId: 'p1', nickname: 'Ana', avatar: 'bear', mock: false };
 
 afterEach(async () => {
@@ -37,13 +25,14 @@ it('switches the open dialog and errors without losing the draft, focus or invit
   selector.focus();
   fireEvent.change(selector, { target: { value: 'en' } });
   expect(document.activeElement).toBe(selector);
-  expect(screen.getByRole('alert').textContent).toBe('Enter a nickname');
-  expect(screen.getByRole('dialog', { name: 'Your profile' }).textContent).toContain('Invitation to ABC123');
+  expect(screen.getByRole('alert').textContent).toBe('Enter a nickname to create or join a room.');
+  expect(screen.getByRole('dialog', { name: 'Your profile' }).textContent).toContain('You’re invited to room ABC123');
+  expect(screen.getByRole('button', { name: 'Close' })).toBeTruthy();
   expect(screen.getByRole('radio', { name: 'Bear', checked: true })).toBeTruthy();
   expect(request).toHaveBeenCalledTimes(1);
   fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Ana' } });
   fireEvent.click(screen.getByRole('button', { name: 'Save profile' }));
-  await screen.findByText('Server unavailable');
+  await screen.findByText('Can’t reach the server. Try again.');
   fireEvent.change(screen.getByRole('combobox', { name: 'Language' }), { target: { value: 'sr-Latn' } });
   expect(screen.getByRole('alert').textContent).toBe('Server nije dostupan. Pokušaj ponovo.');
   expect(screen.getByDisplayValue('Ana')).toBeTruthy();
@@ -62,7 +51,7 @@ it('lets a returning player change language without modifying their profile or s
   fireEvent.change(selector, { target: { value: 'en' } });
   expect(screen.getByRole('combobox', { name: 'Language' })).toBe(selector);
   expect(document.documentElement.lang).toBe('en');
-  expect(document.title).toBe('Categories');
+  expect(document.title).toBe('BrainTab – Categories');
   expect(localStorage.getItem('braintab.categories.language')).toBe('en');
   expect(screen.getByText('Ana').closest('button')).toBeNull();
   expect(request).toHaveBeenCalledTimes(2);
