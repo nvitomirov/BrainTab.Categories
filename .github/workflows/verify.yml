@@ -72,6 +72,7 @@ jobs:
           node --test tests/version.test.mjs
       - run: npm ci --prefix src/BrainTab.Categories.Web
       - run: node --test tests/visual-studio.test.mjs tests/docker-compose.test.mjs tests/render-deploy.test.mjs
+      - run: node --test tests/supabase-connections.test.mjs
       - name: Build and test encrypted backup and restore with a disposable database
         run: |
           docker build -f docker/backup/Dockerfile -t categories-backup:test .
