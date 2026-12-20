@@ -1,3 +1,4 @@
+using System.Text;
 using BrainTab.Categories.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.FileProviders;
@@ -40,22 +41,42 @@ internal static class DeploymentHosting
     }
 
     internal static void MapFrontend(this WebApplication app)
-        => app.MapFallback(async context =>
+    {
+        var index = app.Environment.WebRootFileProvider.GetFileInfo("index.html");
+        if (!index.Exists) return;
+
+        using var reader = new StreamReader(index.CreateReadStream());
+        var template = reader.ReadToEnd();
+        var english = Encoding.UTF8.GetBytes(template);
+        var serbian = Encoding.UTF8.GetBytes(template.Replace(
+            "<html lang=\"en\" data-default-language=\"en\">",
+            "<html lang=\"sr-Latn\" data-default-language=\"sr-Latn\">",
+            StringComparison.Ordinal));
+
+        app.MapFallback("/index.html", ServeIndex);
+        app.MapFallback(ServeIndex);
+
+        async Task ServeIndex(HttpContext context)
         {
             var path = context.Request.Path;
-            var index = app.Environment.WebRootFileProvider.GetFileInfo("index.html");
             if ((!HttpMethods.IsGet(context.Request.Method) && !HttpMethods.IsHead(context.Request.Method)) ||
                 path.StartsWithSegments("/api") || path.StartsWithSegments("/hubs") ||
-                path.StartsWithSegments("/assets") || !index.Exists)
+                path.StartsWithSegments("/assets"))
             {
                 context.Response.StatusCode = StatusCodes.Status404NotFound;
                 return;
             }
 
+            var country = context.Request.Headers["CF-IPCountry"];
+            var html = country.Count == 1 && string.Equals(country[0], "RS", StringComparison.OrdinalIgnoreCase)
+                ? serbian : english;
             context.Response.ContentType = "text/html; charset=utf-8";
-            context.Response.Headers.CacheControl = "no-cache";
-            await context.Response.SendFileAsync(index, context.RequestAborted);
-        });
+            context.Response.Headers.CacheControl = "private, no-cache, no-store";
+            context.Response.ContentLength = html.Length;
+            if (HttpMethods.IsGet(context.Request.Method))
+                await context.Response.Body.WriteAsync(html, context.RequestAborted);
+        }
+    }
 
     internal static async Task<IResult> ReadinessAsync(HttpContext context, IConfiguration configuration)
     {

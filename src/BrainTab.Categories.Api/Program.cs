@@ -136,8 +136,9 @@ static WebApplication BuildApi(WebApplicationBuilder builder, string? postgres)
     builder.Services.AddHttpRequestLogging();
     builder.Services.AddScoped<OperationContext>();
     var app = builder.Build();
-    app.UseFrontendFiles();
     app.UseRouting();
+    // Let the /index.html endpoint handle direct requests before static files.
+    app.UseFrontendFiles();
     app.UseMiddleware<HttpRequestLoggingMiddleware>();
     app.UseMiddleware<RequestExceptionMiddleware>();
     app.UseAuthentication();

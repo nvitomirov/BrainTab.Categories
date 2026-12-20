@@ -15,7 +15,7 @@
   "ready": "Ready to play",
   "firstVisit": "First visit",
   "language": "Language",
-  "deviceLanguage": "Device language",
+  "automaticLanguage": "Automatic",
   "nickname": "Nickname",
   "required": "Required",
   "nicknameExample": "e.g. Ana or Alex",

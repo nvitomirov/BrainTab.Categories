@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import template from '../../index.html?raw';
 
 const key = 'braintab.categories.language';
 
@@ -9,24 +10,34 @@ afterEach(() => {
   vi.resetModules();
 });
 
-async function start(languages: string[], stored?: string) {
-  vi.spyOn(navigator, 'languages', 'get').mockReturnValue(languages);
+async function start(suggestion?: string, stored?: string) {
+  if (suggestion) document.documentElement.dataset.defaultLanguage = suggestion;
+  else delete document.documentElement.dataset.defaultLanguage;
+  const device = suggestion === 'sr-Latn' ? 'en-US' : 'sr-RS';
+  vi.spyOn(navigator, 'languages', 'get').mockReturnValue([device]);
   if (stored) localStorage.setItem(key, stored);
   return import('./index');
 }
 
-it('uses Serbian for unsupported preferences and devices without persisting a default', async () => {
-  const { i18n } = await start(['fr-FR']);
-  expect(i18n.resolvedLanguage).toBe('sr-Latn');
+it('keeps the HTML language marker used by the ASP.NET host', () => {
+  expect(template).toContain('<html lang="en" data-default-language="en">');
+});
+
+it('recomputes the automatic choice on navigation without persisting a default', async () => {
+  const first = await start('sr-Latn');
+  expect(first.i18n.resolvedLanguage).toBe('sr-Latn');
+  vi.resetModules();
+  const next = await start('en');
+  expect(next.i18n.resolvedLanguage).toBe('en');
   expect(localStorage.getItem(key)).toBeNull();
 });
 
-it('ignores an English choice from storage, the device or the selector without a bundled catalog', async () => {
+it('ignores an English choice from storage, the server or the selector without a bundled catalog', async () => {
   vi.doMock('./resources', async importOriginal => {
     const { resources } = await importOriginal<typeof import('./resources')>();
     return { resources: { 'sr-Latn': resources['sr-Latn'] } };
   });
-  const { i18n, setLanguage } = await start(['en-US'], 'en');
+  const { i18n, setLanguage } = await start('en', 'en');
   expect(i18n.language).toBe('sr-Latn');
   await setLanguage('sr-Latn');
   await setLanguage('en');
@@ -34,27 +45,21 @@ it('ignores an English choice from storage, the device or the selector without a
   expect(localStorage.getItem(key)).toBe('sr-Latn');
 });
 
-it('uses the single device language when the preference list is empty', async () => {
-  vi.spyOn(navigator, 'language', 'get').mockReturnValue('en-CA');
-  const { i18n } = await start([]);
-  expect(i18n.resolvedLanguage).toBe('en');
-});
-
 it.each([
-  [['de-DE', 'en-GB'], 'invalid', 'en'],
-  [['en-US'], undefined, 'en'],
-  [['sr-RS', 'en-US'], undefined, 'sr-Latn'],
-  [['en-US'], 'sr-Latn', 'sr-Latn'],
-  [['sr-Latn-RS'], 'en', 'en'],
-  [['de-DE'], 'toString', 'sr-Latn'],
-] as const)('resolves %j with stored preference %s to %s', async (languages, stored, expected) => {
-  const { i18n } = await start([...languages], stored);
+  [undefined, undefined, 'en'],
+  ['unknown', 'toString', 'en'],
+  ['en', undefined, 'en'],
+  ['sr-Latn', 'invalid', 'sr-Latn'],
+  ['en', 'sr-Latn', 'sr-Latn'],
+  ['sr-Latn', 'en', 'en'],
+] as const)('resolves suggestion %s with stored preference %s to %s', async (suggestion, stored, expected) => {
+  const { i18n } = await start(suggestion, stored);
   expect(i18n.resolvedLanguage).toBe(expected);
   expect(document.documentElement.lang).toBe(expected);
 });
 
-it('restores an explicit choice after reload and can return to the device language', async () => {
-  const first = await start(['sr-RS']);
+it('restores an explicit choice after reload and can return to the server suggestion', async () => {
+  const first = await start('sr-Latn');
   await first.setLanguage('en');
   expect(localStorage.getItem(key)).toBe('en');
   vi.resetModules();
@@ -68,8 +73,10 @@ it('restores an explicit choice after reload and can return to the device langua
 
 it('keeps the choice in memory when accessing storage throws', async () => {
   vi.spyOn(window, 'localStorage', 'get').mockImplementation(() => { throw new Error('blocked'); });
-  const { i18n, setLanguage } = await start(['en-US']);
+  const { i18n, setLanguage } = await start('en');
   expect(i18n.resolvedLanguage).toBe('en');
   await setLanguage('sr-Latn');
   expect(i18n.resolvedLanguage).toBe('sr-Latn');
+  await setLanguage(null);
+  expect(i18n.resolvedLanguage).toBe('en');
 });

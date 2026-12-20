@@ -20,16 +20,19 @@ it('loads the supplied hedgehog on the home screen under a distinct URL from the
   expect(logo.getAttribute('src')).toContain('braintab-hedgehog-logo-v5');
 });
 
-it('offers only bundled languages and remembers an explicit choice even when it matches the device', async () => {
+it('offers only bundled languages and remembers an explicit choice even when it matches the suggestion', async () => {
   vi.mocked(getProfile).mockResolvedValue(null);
   render(<App />);
   const selector = await screen.findByRole('combobox', { name: 'Jezik' });
+  fireEvent.click(selector);
   const english = screen.queryByRole('option', { name: 'English' });
   expect(english !== null).toBe(Object.hasOwn(resources, 'en'));
-  fireEvent.change(selector, { target: { value: 'sr-Latn' } });
-  expect(screen.getByDisplayValue('Srpski (latinica)')).toBe(selector);
+  fireEvent.click(screen.getByRole('option', { name: 'Srpski (latinica)' }));
+  expect(selector.textContent).toContain('Srpski (latinica)');
   expect(localStorage.getItem('braintab.categories.language')).toBe('sr-Latn');
-  fireEvent.change(selector, { target: { value: '' } });
+  fireEvent.click(selector);
+  fireEvent.click(screen.getByRole('option', { name: 'Automatski' }));
+  expect(selector.textContent).toContain('Automatski');
   expect(localStorage.getItem('braintab.categories.language')).toBeNull();
 });
 
