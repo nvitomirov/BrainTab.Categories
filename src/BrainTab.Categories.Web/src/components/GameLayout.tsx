@@ -3,6 +3,7 @@ import type { PlayerProfile } from '../api/profile';
 import { AVATAR_OPTIONS } from '../constants/assets';
 import { t } from '../i18n';
 import { AvatarImage, BrandLogo } from '../screens/BrandAndAvatars';
+import { LanguageSelector } from './LanguageSelector';
 
 export const PlayerContext = createContext<PlayerProfile | null>(null);
 
@@ -37,7 +38,10 @@ export function GameLayout({ children, homeActions, stickyContent, onHome, compa
         {onHome
           ? <button type="button" className="flex min-w-0 flex-col items-start text-left" onClick={onHome}>{brand}</button>
           : <div className="flex min-w-0 flex-col items-start">{brand}</div>}
-        {player && <div className="flex min-w-0 max-w-[46%]"><ProfileChip player={player} /></div>}
+        <div className="relative flex min-w-0 max-w-[60%] items-center gap-gutter-xs">
+          <LanguageSelector compact />
+          {player && <ProfileChip player={player} />}
+        </div>
       </div>}
       {stickyContent}
     </header>

@@ -3,13 +3,15 @@ import { afterEach, expect, it, vi } from 'vitest';
 import App from './App';
 import { getProfile, createProfile } from './api/profile';
 import { resources } from './i18n/resources';
+import { setLanguage } from './i18n';
 
 vi.mock('./api/profile', () => ({ getProfile: vi.fn(), createProfile: vi.fn(), renewSession: vi.fn(async () => ({
   participant: { playerId: 'server-id', nickname: 'Iva', avatar: null, mock: false },
   expiresAt: new Date(Date.now() + 86400000).toISOString(),
 })) }));
-afterEach(() => {
+afterEach(async () => {
   cleanup();
+  await setLanguage(null);
   window.history.replaceState(null, '', '/');
 });
 
@@ -27,13 +29,11 @@ it('offers only bundled languages and remembers an explicit choice even when it 
   fireEvent.click(selector);
   const english = screen.queryByRole('option', { name: 'English' });
   expect(english !== null).toBe(Object.hasOwn(resources, 'en'));
+  expect(screen.getAllByRole('option')).toHaveLength(2);
+  expect(screen.getByRole('option', { selected: true }).lang).toBe('sr-Latn');
   fireEvent.click(screen.getByRole('option', { name: 'Srpski (latinica)' }));
   expect(selector.textContent).toContain('Srpski (latinica)');
   expect(localStorage.getItem('braintab.categories.language')).toBe('sr-Latn');
-  fireEvent.click(selector);
-  fireEvent.click(screen.getByRole('option', { name: 'Automatski' }));
-  expect(selector.textContent).toContain('Automatski');
-  expect(localStorage.getItem('braintab.categories.language')).toBeNull();
 });
 
 it('creates the profile before opening the room form', async () => {

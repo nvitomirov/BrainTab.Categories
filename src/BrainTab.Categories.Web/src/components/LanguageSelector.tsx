@@ -1,15 +1,16 @@
 import { useId, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { languagePreference, setLanguage } from '../i18n';
-import { availableLanguages, resolveLanguage } from '../i18n/language';
+import { setLanguage } from '../i18n';
+import { availableLanguages as options } from '../i18n/language';
+import { MaterialIcon } from '../screens/BrandAndAvatars';
 import { LanguageFlag } from './LanguageFlag';
 
 export function LanguageSelector({ compact = false }: { compact?: boolean }) {
-  const { t } = useTranslation('profile');
+  const { t, i18n } = useTranslation('profile');
   const id = useId();
   const [active, setActive] = useState<number | null>(null);
-  const options = [{ id: null, name: t('automaticLanguage') }, ...availableLanguages];
-  const selected = options.findIndex(option => option.id === languagePreference);
+  const selected = options.findIndex(option => option.id === i18n.resolvedLanguage);
+  const current = options[selected];
 
   function choose(index: number) {
     setActive(null);
@@ -41,34 +42,35 @@ export function LanguageSelector({ compact = false }: { compact?: boolean }) {
     event.preventDefault();
   }
 
-  return <div className={compact ? 'relative min-w-0 font-label text-label-sm' : 'relative flex flex-col gap-1 font-label text-label-lg'}>
+  return <div className={compact ? 'shrink-0 md:relative' : 'relative flex flex-col gap-1 font-label text-label-lg'}>
     <label htmlFor={id} className={compact ? 'sr-only' : undefined}>{t('language')}</label>
     <button id={id} type="button" role="combobox" aria-expanded={active !== null}
-      aria-controls={`${id}-list`} aria-activedescendant={active === null ? undefined : `${id}-${active}`}
+      aria-describedby={`${id}-value`} aria-controls={`${id}-list`}
+      aria-activedescendant={active === null ? undefined : `${id}-${active}`}
       onBlur={() => setActive(null)} onKeyDown={handleKey}
       onClick={event => {
         event.currentTarget.focus();
         setActive(active === null ? selected : null);
       }}
-      className={`flex items-center gap-2 border border-outline-variant ${compact
-        ? 'min-h-10 max-w-full rounded-full bg-surface-container-low px-3'
-        : 'w-full rounded-md bg-surface-container-lowest px-4 py-3 text-body-lg'}`}>
-      <LanguageFlag language={resolveLanguage(languagePreference)} />
-      <span className="truncate">{options[selected].name}</span>
-      <span aria-hidden="true" className="ml-auto size-2 -translate-y-0.5 rotate-45 border-b-2 border-r-2" />
+      className={`flex items-center rounded-full border border-outline-variant bg-pastel-sky text-on-pastel-sky transition-opacity hover:opacity-90 ${compact
+        ? 'gap-1 py-1 pl-1.5 pr-2' : 'w-full gap-2 py-2 pl-2 pr-4'}`}>
+      <LanguageFlag language={current.id} current />
+      <span id={`${id}-value`} lang={current.id} className={compact ? 'sr-only' : 'truncate'}>{current.name}</span>
+      <svg aria-hidden="true" className="ml-auto size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+        <path d="m6 9 6 6 6-6" />
+      </svg>
     </button>
     <ul id={`${id}-list`} role="listbox" aria-label={t('language')} hidden={active === null}
-      className={`absolute top-full z-10 mt-1 rounded-md border border-outline-variant bg-surface-container-lowest p-1 shadow-lg ${compact ? 'right-0 w-max max-w-[calc(100%+1.5rem)]' : 'inset-x-0'}`}>
-      {options.map((option, index) => <li key={option.id ?? 'auto'} id={`${id}-${index}`}
-        role="option" lang={option.id ?? undefined} aria-selected={index === selected}
+      className={`lined-paper absolute top-full z-50 mt-2 space-y-1 rounded-xl border-2 border-outline-variant p-1.5 font-label text-label-lg ${compact ? 'right-0 w-52' : 'inset-x-0'}`}>
+      {options.map((option, index) => <li key={option.id} id={`${id}-${index}`}
+        role="option" lang={option.id} aria-selected={index === selected}
         onMouseDown={event => event.preventDefault()} onClick={() => choose(index)}
-        className={`flex min-h-11 cursor-pointer items-center gap-2 rounded px-3 hover:bg-surface-container ${index === active ? 'bg-surface-container ring-1 ring-primary' : ''}`}>
-        {option.id ? <LanguageFlag language={option.id} /> :
-          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="w-6">
-            <circle cx="12" cy="12" r="9" /><ellipse cx="12" cy="12" rx="4" ry="9" /><path d="M3 12h18" />
-          </svg>}
+        className={`flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-2 transition-colors ${index === selected
+          ? 'border-outline-variant bg-pastel-mint text-on-pastel-mint'
+          : 'border-transparent hover:bg-surface-container-low'} ${index === active ? 'ring-1 ring-primary' : ''}`}>
+        <LanguageFlag language={option.id} />
         {option.name}
-        {index === selected && <span className="ml-auto" aria-hidden="true">✓</span>}
+        {index === selected && <MaterialIcon name="check" className="ml-auto text-body-md" />}
       </li>)}
     </ul>
   </div>;

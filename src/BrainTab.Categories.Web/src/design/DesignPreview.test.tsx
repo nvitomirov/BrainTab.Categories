@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
 import { DesignPreview, previewScreens } from './DesignPreview';
 import { setLanguage } from '../i18n';
@@ -17,6 +17,8 @@ it('renders all seven screens in English while preserving game content', async (
       rerender(<DesignPreview key={name} screen={name} />);
       expect(screen.getByRole('heading', { level: 1 }).textContent?.trim(), name).toBe(heading);
       expect(screen.getByRole('img', { name: 'BrainTab – Categories' })).toBeTruthy();
+      const language = within(screen.getByRole('banner')).getByRole('combobox', { name: 'Language' });
+      expect(language.querySelector('[data-flag="GB"]'), name).toBeTruthy();
       if (name === 'create') expect(screen.getByRole('slider', { name: 'Answer time in seconds' })).toBeTruthy();
       if (name === 'waiting') expect(screen.getByText('90 seconds')).toBeTruthy();
       if (name === 'round') {
@@ -28,6 +30,20 @@ it('renders all seven screens in English while preserving game content', async (
     }
     rerender(<DesignPreview screen="results-tie" />);
     expect(screen.getByText('Ana and Iva share first place with 10 points each.')).toBeTruthy();
+  } finally {
+    cleanup();
+    await setLanguage(null);
+  }
+});
+
+it('updates the whole preview when the player switches language in the header', async () => {
+  render(<DesignPreview screen="round" />);
+  const answer = screen.getByDisplayValue('Beograd');
+  try {
+    fireEvent.click(screen.getByRole('combobox', { name: 'Jezik' }));
+    fireEvent.click(screen.getByRole('option', { name: 'English' }));
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Round letter');
+    expect(screen.getByDisplayValue('Beograd')).toBe(answer);
   } finally {
     cleanup();
     await setLanguage(null);
@@ -76,6 +92,13 @@ it.each(['home', 'create', 'join', 'waiting', 'round', 'voting', 'results'])(
     render(<DesignPreview screen={name} />);
     expect(screen.getByRole('main').textContent?.length).toBeGreaterThan(0);
     expect(screen.getByRole('banner').textContent).toContain('Ana');
+    const header = within(screen.getByRole('banner'));
+    const language = header.getByRole('combobox', { name: 'Jezik' });
+    expect(language.querySelector('[data-flag="RS"]')).toBeTruthy();
+    fireEvent.click(language);
+    expect(header.getAllByRole('option').map(option => option.lang)).toEqual(['sr-Latn', 'en']);
+    expect(header.getByRole('option', { selected: true }).lang).toBe('sr-Latn');
+    fireEvent.keyDown(language, { key: 'Escape' });
     expect(screen.getByRole('img', { name: 'BrainTab – Zanimljiva geografija' })).toBeTruthy();
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);

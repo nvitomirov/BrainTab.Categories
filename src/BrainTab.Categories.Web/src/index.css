@@ -211,9 +211,8 @@
   }
 
   @media (height < 35rem) {
-    .game-header:has(.round-info) > :first-child { display: none; }
     .round-info h1 { @apply sr-only; }
-    .game-sheet:has(.round-info) :is(input, button) { scroll-margin-top: 6rem; }
+    .game-sheet:has(.round-info) :is(input, button) { scroll-margin-top: 9rem; }
   }
 
   @media (prefers-reduced-motion: no-preference) {

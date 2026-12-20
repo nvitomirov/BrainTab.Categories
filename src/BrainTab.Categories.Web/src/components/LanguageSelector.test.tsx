@@ -37,7 +37,7 @@ it('switches the open dialog and errors without losing the draft, focus or invit
   vi.stubGlobal('fetch', request);
   render(<App />);
   const selector = await screen.findByRole('combobox', { name: 'Jezik' });
-  expect(selector.textContent).toContain('Automatski');
+  expect(selector.textContent).toContain('Srpski (latinica)');
   expectFlag(selector, 'RS');
   fireEvent.click(screen.getByText('Sačuvaj profil'));
   fireEvent.click(screen.getByRole('radio', { name: 'Medved' }));
@@ -90,10 +90,12 @@ it('lets a returning player change language without modifying their profile or s
   expect(document.title).toBe('BrainTab – Categories');
   expect(localStorage.getItem('braintab.categories.language')).toBe('en');
   fireEvent.click(selector);
-  fireEvent.click(screen.getByRole('option', { name: 'Automatic' }));
+  expect(screen.getAllByRole('option')).toHaveLength(2);
+  expect(screen.getByRole('option', { selected: true }).lang).toBe('en');
+  fireEvent.click(screen.getByRole('option', { name: 'Srpski (latinica)' }));
   expectFlag(selector, 'RS');
   expect(document.documentElement.lang).toBe('sr-Latn');
-  expect(localStorage.getItem('braintab.categories.language')).toBeNull();
+  expect(localStorage.getItem('braintab.categories.language')).toBe('sr-Latn');
   expect(screen.getByText('Ana').closest('button')).toBeNull();
   expect(request).toHaveBeenCalledTimes(2);
 });

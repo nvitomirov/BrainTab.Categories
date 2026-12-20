@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { PlayerContext } from '../components/GameLayout';
 import { HomeScreen } from '../screens/HomeScreen';
 import { CreateRoomScreen } from '../screens/CreateRoomScreen';
@@ -44,6 +45,7 @@ export function DesignPreview({ screen }: { screen: string }) {
 }
 
 function PreviewContent({ screen, room, playerId }: { screen: string; room: RoomStateView; playerId: string }) {
+  useTranslation();
   const offline = screen === 'round-offline';
   const closed = screen === 'voting-closed';
   const tie = screen === 'results-tie';
