@@ -119,10 +119,16 @@ helper image and migrator have been built.
 
 ### Deployment target validation
 
+The [verification workflow](../../.github/workflows/verify.yml) runs the
+[validator tests](../../tests/supabase-connections.test.mjs) in a separate
+`deployment-policy` job at `github.workflow_sha`. The .NET, frontend and image
+jobs still verify the selected application SHA. This lets the workflow verify
+an older release that predates the validator and its tests.
+
 The [deployment workflow](../../.github/workflows/deploy-render.yml) runs the
-[validator](../../scripts/validate-supabase-connections.mjs) from the workflow
-commit even when deploying an older application SHA. It checks both connections
-before export, including runs with `deploy_service=false`. A failure stops the
+[validator](../../scripts/validate-supabase-connections.mjs) from the same workflow
+commit. It checks both connections before export, including runs with
+`deploy_service=false`. A failure stops the
 job before backup, artifact upload, either permissions script, EF migrations
 or the Render hook. The check is offline. Authentication and certificate
 verification occur when the clients connect.

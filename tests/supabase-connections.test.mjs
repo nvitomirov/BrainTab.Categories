@@ -133,5 +133,24 @@ test('deployment always runs the workflow revision validator before any hosted d
     assert.ok(index > guard, marker);
     assert.doesNotMatch(steps[index], /always\(\)|failure\(\)/);
   }
-  assert.match(workflow('verify'), /node --test [^\n]*tests\/supabase-connections\.test\.mjs/);
+});
+
+test('verification tests the validator from the workflow SHA even when the selected application predates it', () => {
+  const jobs = workflow('verify').split('\njobs:\n')[1].split(/(?=^  [\w-]+:$)/m);
+  const policyJobs = jobs.filter(job => job.includes('tests/supabase-connections.test.mjs'));
+  assert.equal(policyJobs.length, 1, 'only the workflow revision should run the validator tests');
+  const [policy] = policyJobs;
+  assert.doesNotMatch(policy, /inputs\.revision/, 'older application revisions lack the validator test file');
+  const steps = policy.split('\n      - ');
+  const checkout = steps.findIndex(step => step.includes('uses: actions/checkout@'));
+  assert.ok(checkout > 0 && steps[checkout].includes('ref: ${{ github.workflow_sha }}'));
+  const run = steps.findIndex(step => step.includes('run: node --test tests/supabase-connections.test.mjs'));
+  assert.ok(run > checkout, 'check out the workflow revision before testing its validator');
+  assert.doesNotMatch(policy, /^\s*(if|continue-on-error):/m);
+
+  for (const name of ['dotnet', 'web', 'image']) {
+    const job = jobs.find(block => block.startsWith('  ' + name + ':'));
+    assert.ok(job?.includes('ref: ${{ inputs.revision }}'), name + ' must verify the selected application SHA');
+    assert.doesNotMatch(job, /github\.workflow_sha/);
+  }
 });
