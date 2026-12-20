@@ -3,6 +3,7 @@ import { useRef, useState } from 'react';
 import type { PlayerProfile } from '../api/profile';
 import { GameLayout, ProfileChip } from '../components/GameLayout';
 import { ProfileDialog } from '../components/ProfileDialog';
+import { LanguageSelector } from '../components/LanguageSelector';
 import { t } from '../i18n';
 import { BrandLogo, MaterialIcon } from './BrandAndAvatars';
 
@@ -44,10 +45,11 @@ export function HomeScreen({ profile, profileReadOnly, onProfileChange, invitedR
   );
 
   return <GameLayout homeActions={
-    <div className="flex items-center justify-end gap-3 pb-2">
+    <div className="flex flex-wrap items-center justify-end gap-3 pb-2">
       <span className="hidden sm:inline-flex items-center gap-1 rounded-full bg-surface-container-low border border-outline-variant px-2 py-1 text-label-sm text-on-surface-variant">
         <MaterialIcon name="group" className="text-body-md" />{t('profile:playerRange')}
       </span>
+      {!dialogOpen && <LanguageSelector compact />}
       {profileReadOnly ? <ProfileChip player={profile} /> :
         <button ref={profileButton} type="button" aria-haspopup="dialog" onClick={event => choose('resume', event.currentTarget)}
           className="flex items-center gap-1 rounded-full bg-pastel-lemon border border-outline-variant px-3 py-2 text-on-pastel-lemon text-label-lg">
