@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, expect, it, vi } from 'vitest';
 import App from './App';
 import { getProfile, createProfile } from './api/profile';
+import { resources } from './i18n/resources';
 
 vi.mock('./api/profile', () => ({ getProfile: vi.fn(), createProfile: vi.fn(), renewSession: vi.fn(async () => ({
   participant: { playerId: 'server-id', nickname: 'Iva', avatar: null, mock: false },
@@ -17,6 +18,19 @@ it('loads the supplied hedgehog on the home screen under a distinct URL from the
   render(<App />);
   const logo = await screen.findByRole('img', { name: 'BrainTab – Zanimljiva geografija' });
   expect(logo.getAttribute('src')).toContain('braintab-hedgehog-logo-v5');
+});
+
+it('offers only bundled languages and remembers an explicit choice even when it matches the device', async () => {
+  vi.mocked(getProfile).mockResolvedValue(null);
+  render(<App />);
+  const selector = await screen.findByRole('combobox', { name: 'Jezik' });
+  const english = screen.queryByRole('option', { name: 'English' });
+  expect(english !== null).toBe(Object.hasOwn(resources, 'en'));
+  fireEvent.change(selector, { target: { value: 'sr-Latn' } });
+  expect(screen.getByDisplayValue('Srpski (latinica)')).toBe(selector);
+  expect(localStorage.getItem('braintab.categories.language')).toBe('sr-Latn');
+  fireEvent.change(selector, { target: { value: '' } });
+  expect(localStorage.getItem('braintab.categories.language')).toBeNull();
 });
 
 it('creates the profile before opening the room form', async () => {

@@ -3,6 +3,7 @@ import type { PlayerProfile } from '../api/profile';
 import { AVATAR_OPTIONS } from '../constants/assets';
 import { t } from '../i18n';
 import { AvatarImage, MaterialIcon } from '../screens/BrandAndAvatars';
+import { LanguageSelector } from './LanguageSelector';
 
 interface ProfileDialogProps {
   profile: PlayerProfile;
@@ -54,6 +55,7 @@ export function ProfileDialog({ profile, invitation, onChange, onClose, onSave, 
         </button>
       </div>
       {invitation && <div id="profile-invitation">{invitation}</div>}
+      <LanguageSelector />
       <div>
         <label htmlFor="nickname" className="flex justify-between items-center gap-2 font-label text-label-lg">
           {t('profile:nickname')}

@@ -45,7 +45,15 @@ Coordinate with [observability phase 7](../../observability/implementation-plan.
 
 ## FE-10 Language selection
 
-After MVP, add English and evaluate Serbian Cyrillic with local font coverage tests. Resolve the explicit choice first, then a stored preference, a supported browser language and finally `sr-Latn`. Persist locally until a profile preference contract exists. Fall back safely when storage is unavailable.
+The [language selector](../../../src/BrainTab.Categories.Web/src/components/LanguageSelector.tsx) is available in the first-visit dialog and in the home header when the dialog is closed. A selection takes effect immediately, even if the player cancels profile creation. The profile API continues to receive only the nickname and avatar.
+
+The [language resolver](../../../src/BrainTab.Categories.Web/src/i18n/language.ts) stores an explicit choice in `localStorage` under `braintab.categories.language`. This preference applies to the current browser and origin. Choosing the device language removes the override. On startup, use the first available match in this order.
+
+1. A saved language with a registered catalog.
+2. The first supported language in the device preference list, including regional variants.
+3. Serbian Latin (`sr-Latn`).
+
+If storage is blocked, the choice still applies until the page reloads. The selector offers only languages registered in [resources.ts](../../../src/BrainTab.Categories.Web/src/i18n/resources.ts). Register `en` when the English catalog is complete. Evaluate Serbian Cyrillic separately with local font coverage tests.
 
 The server owns game language, letters, validation, examples and category rules. Switching the interface language must never change those values or restart a round. Test two players with different locales in one room, switching during an unsaved edit, refresh, fallback, keyboard navigation and long labels on narrow screens.
 

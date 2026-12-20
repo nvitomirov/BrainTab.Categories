@@ -14,6 +14,8 @@
   "title": "Tvoj profil za igru",
   "ready": "Spremno za igru",
   "firstVisit": "Prva poseta",
+  "language": "Jezik",
+  "deviceLanguage": "Jezik uređaja",
   "nickname": "Nadimak",
   "required": "Obavezno",
   "nicknameExample": "npr. Milica, Stefan...",
