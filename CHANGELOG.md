@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0 — Unreleased
+## 0.1.0 — 2026-12-20
 
 This first release pairs backend 0.1.0 with frontend 0.1.0 in one Docker image.
 
