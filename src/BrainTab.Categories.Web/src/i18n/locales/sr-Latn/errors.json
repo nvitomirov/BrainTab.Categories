@@ -10,7 +10,7 @@
   "INVALID_CODE": "Kod sobe mora imati šest slova ili cifara.",
   "NICKNAME_REQUIRED": "Unesi nadimak.",
   "ROOM_INVALID": "Proveri kod i podešavanja sobe.",
-  "NOT_MEMBER": "Nisi član ove sobe. Pridruži se pomoću koda.",
+  "NOT_MEMBER": "Nisi član ove sobe.",
   "ROOM_NOT_FOUND": "Soba nije pronađena.",
   "ROOM_FULL": "Soba je puna.",
   "GAME_STARTED": "Igra je već počela.",

@@ -160,7 +160,7 @@ function setup() {
   const status = vi.fn();
   const wake = new EventTarget();
   const dispose = watchRoom('ABC123', 'r1', refresh, status, wake);
-  return { wake, start, stop, invoke, on, reconnecting, reconnected, refresh, status, dispose };
+  return { connection, wake, start, stop, invoke, on, reconnecting, reconnected, refresh, status, dispose };
 }
 
 it('subscribes before the first refresh, filters events and resubscribes after disconnection', async () => {
@@ -256,6 +256,24 @@ it('checks only inactive tab conflicts and never repeats a write or takes over',
     expect(invoke).toHaveBeenLastCalledWith('Resume', 'ABC123', expect.any(String));
     expect(fetch).toHaveBeenCalledTimes(2);
   } finally { vi.unstubAllGlobals(); dispose(); }
+});
+
+it('immediately resumes a disconnected transport when the phone wakes just before the deadline', async () => {
+  vi.useFakeTimers();
+  const { connection, wake, start, invoke, refresh, status, dispose } = setup();
+  try {
+    await vi.advanceTimersByTimeAsync(0);
+    const state = vi.spyOn(connection, 'state', 'get').mockReturnValue(HubConnectionState.Disconnected);
+    start.mockImplementation(async () => { state.mockReturnValue(HubConnectionState.Connected); });
+    wake.dispatchEvent(new Event('resume'));
+    wake.dispatchEvent(new Event('resume'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(start).toHaveBeenCalledOnce();
+    expect(invoke).toHaveBeenCalledTimes(2);
+    expect(invoke).toHaveBeenLastCalledWith('Resume', 'ABC123', expect.any(String));
+    expect(refresh).toHaveBeenCalledTimes(2);
+    expect(status).toHaveBeenLastCalledWith('online');
+  } finally { dispose(); }
 });
 
 it('resumes once after session validation and waits for the personalized snapshot', async () => {

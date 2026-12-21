@@ -48,6 +48,8 @@ sequenceDiagram
 
 **Expiration and reserved place.** From the moment a session expires, the server rejects commands and stops delivering data over connections using it. When a player loses their last valid connection, their place remains reserved for the return period. If that period began after a network interruption, the original deadline still applies. Returning to the same place requires a valid session for the same participant. If the only cookie has expired, the user may receive a new anonymous identity and request a new place under the room's joining rules.
 
-**End of return period.** If the player does not return, the membership ends and the place becomes available. If the host left, the earliest joined active member takes over the role. Earlier answers and points remain attached to the original membership. The return period's duration is an open pilot setting. [Pilot rules](../08-plan/21-rules-and-scope.md)
+**End of return period.** If the player does not return, the membership ends and the place becomes available. If the host left, the earliest joined active member takes over the role. Earlier answers and points remain attached to the original membership. The default return period is five minutes from the recorded disconnect or, for silent connection loss, from the expiration of the 45-second connection lease. The player must reconnect before the deadline. Renewing the session alone does not extend it.
+
+**When access ends.** If the room read returns HTTP 403 or SignalR reports that the seat is unavailable, the client stops polling and offers a way back to the home screen. The player cannot reclaim the same seat by submitting the room code after departure from an ongoing game. A missing room (HTTP 404), an expired session (HTTP 401) and a tab replaced by another tab have separate recovery paths. [Pilot rules](../08-plan/21-rules-and-scope.md)
 
 [← Documentation index](../00-index.md)

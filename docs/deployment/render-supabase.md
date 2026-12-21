@@ -314,7 +314,7 @@ database, use a browser or access unrelated rooms.
 - Workers stop when the process sleeps. Stored deadlines and data survive, but
   processing resumes only after startup. A long interruption may expire presence
   leases, transfer the host, or close a room under the existing game rules.
-- The current reconnect grace period is 60 seconds. A restart test inside that
+- The default reconnect grace period is five minutes. A restart test inside that
   period is not a guarantee of seamless recovery after a long cold start.
 - Supabase Free can pause after a week of low activity. Resume it in Supabase before
   expecting readiness to recover. Monitor the 500 MB database and egress limits.

@@ -635,6 +635,62 @@ function resultsRoom(ready = false) {
     members: [{ ...host, readyForNext: ready }, guest], round: { ...round, results: { players, mock: false } } };
 }
 
+it.each(['http', 'signalr', 'missing'] as const)('stops reading cached results after access ends via %s', async source => {
+  const request = visit('/room/ABC123', Response.json(resultsRoom()));
+  await screen.findByText('Primer za slovo A: Austrija');
+  const [, , refresh, status] = vi.mocked(watchRoom).mock.calls.at(-1)!;
+  vi.useFakeTimers();
+  try {
+    request.mockImplementation(() => Promise.resolve(new Response(null, { status: source === 'missing' ? 404 : 403 })));
+    if (source === 'signalr') {
+      // A successful read just before losing the subscription also schedules the results timer.
+      request.mockResolvedValueOnce(Response.json(resultsRoom()));
+      await act(async () => { await refresh(); await vi.advanceTimersByTimeAsync(5); });
+      act(() => status('unavailable'));
+    } else {
+      await act(async () => { await refresh(); await vi.advanceTimersByTimeAsync(5); });
+    }
+    const calls = request.mock.calls.length;
+    await act(async () => { await vi.advanceTimersByTimeAsync(31000); });
+    expect(request).toHaveBeenCalledTimes(calls);
+    expect(screen.queryByText('Primer za slovo A: Austrija')).toBeNull();
+    const message = screen.getByRole('alert').textContent;
+    expect(message).toMatch(source === 'missing' ? /Soba nije pronađena/ : /5 minuta/);
+    expect(message).not.toMatch(/pridruži|pomoću koda/i);
+    fireEvent.click(screen.getByRole('button', { name: 'Nazad na početnu stranicu' }));
+    expect(window.location.pathname).toBe('/');
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('keeps the English recovery screen when a delayed snapshot arrives after SignalR denial', async () => {
+  await setLanguage('en');
+  try {
+    const request = visit('/room/ABC123', Response.json(resultsRoom()));
+    await screen.findByText('Atina');
+    const [, , refresh, status] = vi.mocked(watchRoom).mock.calls.at(-1)!;
+    let finish!: (value: Response) => void;
+    request.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    act(() => { void refresh(); });
+    act(() => status('unavailable'));
+    await act(async () => { finish(Response.json(resultsRoom())); });
+    expect(screen.getByRole('alert').textContent).toMatch(/5 minutes/);
+    expect(screen.getByRole('button', { name: 'Back to home' })).toBeTruthy();
+    expect(screen.queryByText('Atina')).toBeNull();
+    expect(request.mock.calls.at(-1)![1].signal.aborted).toBe(true);
+  } finally {
+    cleanup();
+    await setLanguage(null);
+  }
+});
+
+it('does not suggest joining by code when the initial room read is forbidden', async () => {
+  visit('/room/ABC123', new Response(null, { status: 403 }));
+  expect((await screen.findByRole('alert')).textContent).not.toMatch(/pridruži|pomoću koda/i);
+  expect(screen.getByRole('button', { name: 'Nazad na početnu stranicu' })).toBeTruthy();
+});
+
 it('shows the selected player, examples only when supplied and actual rejection counts', async () => {
   visit('/room/ABC123', Response.json(resultsRoom(true)));
   await screen.findByText('Primer za slovo A: Austrija');
