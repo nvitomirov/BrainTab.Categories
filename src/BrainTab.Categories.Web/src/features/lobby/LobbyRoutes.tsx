@@ -1,4 +1,5 @@
-import { PlayerContext } from '../../components/GameLayout';
+import { RoomActionsContext } from '../../components/RoomActions';
+import { GameLayout, PlayerContext } from '../../components/GameLayout';
 import { discardDraft } from '../round/draftStorage';
 import { LifecycleControls } from './LifecycleControls';
 import { LiveResults } from '../../screens/LiveResults';
@@ -221,6 +222,13 @@ function RoomSession({ expire, wake, checking, onEnd }: RecoveryProps & { onEnd:
     }
   }
   const [action, choose] = useState<'leave' | 'finish' | null>(null);
+  const returnFocus = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    if (!action) {
+      returnFocus.current?.focus();
+      returnFocus.current = null;
+    }
+  }, [action]);
   const httpStatus = query.error instanceof ApiError ? query.error.status : undefined;
   const denied = httpStatus === 403 || httpStatus === 404;
   const room = denied ? undefined : query.data;
@@ -241,6 +249,11 @@ function RoomSession({ expire, wake, checking, onEnd }: RecoveryProps & { onEnd:
       <button onClick={() => void query.refetch()}>{t('common:retry')}</button>}
     <button onClick={home}>{t('common:home')}</button></main>;
   const leave = () => choose('leave');
+  const canFinish = room.hostPlayerId === room.currentPlayerId && ['answering', 'reviewing', 'results'].includes(room.phase);
+  function requestAction(kind: 'leave' | 'finish', trigger: HTMLButtonElement) {
+    returnFocus.current = trigger;
+    choose(kind);
+  }
   return <>
     {query.isError && room.phase !== 'lobby' && <p role="alert" className="game-message text-error">
       {roomError(query.error)} <button disabled={query.isFetching} onClick={() => void refetch()}>{t('common:retry')}</button>
@@ -255,32 +268,37 @@ function RoomSession({ expire, wake, checking, onEnd }: RecoveryProps & { onEnd:
       home();
     }} refresh={refresh} />
     <PlayerContext value={room.members.find(member => member.playerId === room.currentPlayerId) ?? null}>
-      <div inert={!!action}>{renderRoom(room)}</div>
+      <RoomActionsContext value={{
+        leave: trigger => requestAction('leave', trigger),
+        finish: canFinish ? trigger => requestAction('finish', trigger) : undefined,
+      }}>
+        <div inert={!!action}>{renderRoom(room)}</div>
+      </RoomActionsContext>
     </PlayerContext>
   </>;
 
   function renderRoom(room: Room) {
-  if (room.phase === 'finished') return <h1 className="game-message font-headline text-headline-md">{t('lobby:finished')}</h1>;
+  if (room.phase === 'finished') return <GameLayout><h1 className="font-headline text-headline-md">{t('lobby:finished')}</h1></GameLayout>;
   if (room.phase === 'reviewing' && room.round?.waitingForNext)
-    return <p className="game-message">{t('lobby:waitNext')}</p>;
+    return <GameLayout><p>{t('lobby:waitNext')}</p></GameLayout>;
   if (room?.phase === 'results' && room.round?.results)
     return <LiveResults key={room.round.roundId} offline={recovering}
       refresh={refresh} expire={expire} room={room} round={room.round} results={room.round.results} home={leave} />;
-  if (room?.phase === 'results') return <main className="lined-paper max-w-md mx-auto rounded-lg p-6">
+  if (room?.phase === 'results') return <GameLayout><main>
     <h1 className="font-headline text-headline-lg">{t('review:complete')}</h1>
     <button className="underline mt-4" onClick={leave}>{t('review:home')}</button>
-  </main>;
+  </main></GameLayout>;
   if (room?.round && (room.phase === 'answering' || room.phase === 'reviewing')) {
     return <ActiveGame key={JSON.stringify([room.roomId, room.round.roundId, room.currentPlayerId])} room={room} round={room.round}
       refresh={refresh} expire={expire} offline={recovering}
       refreshing={status === 'refreshing' && !query.isError} />;
   }
   if (!room || query.isError || room.phase !== 'lobby') {
-    return <main className="lined-paper max-w-md mx-auto p-6 rounded-lg">
+    return <GameLayout><main>
       <p role="alert">{roomError(query.error) ?? t('lobby:started')}</p>
       {query.isError && <button onClick={() => void query.refetch()}>{t('common:retry')}</button>}
       <button onClick={home}>{t('common:home')}</button>
-    </main>;
+    </main></GameLayout>;
   }
   return <>
     {start.error && <p role="alert">{roomError(start.error)}</p>}

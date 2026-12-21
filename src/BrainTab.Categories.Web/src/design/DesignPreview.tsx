@@ -1,3 +1,4 @@
+import { RoomActionsContext } from '../components/RoomActions';
 import { useTranslation } from 'react-i18next';
 import { catalog } from './previewLanguages';
 import { PlayerContext } from '../components/GameLayout';
@@ -41,7 +42,10 @@ export function DesignPreview({ screen }: { screen: string }) {
   }
   const playerId = room.hostId;
   return <PlayerContext value={room.players[0]}>
-    <PreviewContent screen={screen} room={room} playerId={playerId} />
+    <RoomActionsContext value={/^(waiting|round|voting|results)/.test(screen)
+      ? { leave: noop, finish: screen.startsWith('waiting') ? undefined : noop } : null}>
+      <PreviewContent screen={screen} room={room} playerId={playerId} />
+    </RoomActionsContext>
   </PlayerContext>;
 }
 

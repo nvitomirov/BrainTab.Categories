@@ -1,3 +1,4 @@
+import { MobileRoomActions } from '../components/RoomActions';
 import { GameLayout, LetterTile, StatusBanner } from '../components/GameLayout';
 import { t } from '../i18n';
 import React from 'react';
@@ -40,21 +41,22 @@ export const RoundScreen: React.FC<RoundScreenProps> = ({
   const locked = room.phase !== 'answering' || submitted || sending || secondsLeft === 0;
 
   return (
-    <GameLayout compact stickyContent={
-      <div className="round-info flex flex-col gap-1 border-b border-outline-variant py-2">
+    <GameLayout compact timed stickyContent={
+      <div className="round-info grid grid-cols-[1fr_auto] items-center gap-x-2 gap-y-1 border-b border-outline-variant py-2 md:grid-cols-3 md:py-4">
         <h1 className="font-headline text-headline-lg-mobile md:text-headline-lg">{t('game:letter')}</h1>
-        <div className="flex items-center gap-2 sm:gap-4">
-          <LetterTile letter={room.letter} />
+        <div className="col-start-2 row-start-1 flex flex-col items-end md:row-span-2 md:items-center">
+          <span className="text-label-sm text-on-surface-variant">{t('game:remaining')}</span>
+          <span role="timer" className={`font-mono text-mono-lg tabular-nums ${secondsLeft <= 10 ? 'text-error' : 'text-secondary'}`}>
+            {formatted}
+          </span>
+        </div>
+        <div className="col-span-2 row-start-2 flex min-w-0 flex-wrap items-center gap-2 md:col-span-1 md:gap-4">
+          <LetterTile compact letter={room.letter} />
           <div className="flex flex-col">
             <span className="font-title text-title-md">{t('game:round', { roundNumber: room.roundNumber })}</span>
             <span className="text-label-sm text-on-surface-variant">{t('game:categories', { count: room.categories.length })}</span>
           </div>
-          <div className="ml-auto flex flex-col items-end text-right">
-            <span className="text-label-sm text-on-surface-variant">{t('game:remaining')}</span>
-            <span role="timer" className={`font-mono text-mono-lg tabular-nums ${secondsLeft <= 10 ? 'text-error' : 'text-secondary'}`}>
-              {formatted}
-            </span>
-          </div>
+          <MobileRoomActions />
         </div>
       </div>
     }>

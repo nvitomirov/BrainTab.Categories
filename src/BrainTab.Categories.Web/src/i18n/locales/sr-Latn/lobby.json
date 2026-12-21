@@ -1,4 +1,8 @@
 {
+  "options": "Opcije sobe",
+  "everyone": "Za sve igrače",
+  "leaveShort": "Napusti",
+  "finishShort": "Kraj igre",
   "leave": "Napusti sobu",
   "finishGame": "Prekini igru",
   "endQuestion": "Prekini igru za sve igrače? Nedovršena runda neće biti bodovana.",
