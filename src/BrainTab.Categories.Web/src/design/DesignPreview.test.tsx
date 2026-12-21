@@ -19,6 +19,8 @@ it('renders all seven screens in English while preserving game content', async (
       expect(screen.getByRole('img', { name: 'BrainTab – Categories' })).toBeTruthy();
       const language = within(screen.getByRole('banner')).getByRole('combobox', { name: 'Language' });
       expect(language.querySelector('[data-flag="GB"]'), name).toBeTruthy();
+      const inRoom = ['waiting', 'round', 'voting', 'results'].includes(name);
+      expect(!!within(screen.getByRole('banner')).queryByRole('button', { name: 'Room options' }), name).toBe(inRoom);
       if (name === 'create') {
         expect(screen.getByRole('slider', { name: 'Answer time in seconds' })).toBeTruthy();
         expect(screen.getByRole<HTMLInputElement>('radio', { name: 'English' }).checked).toBe(true);

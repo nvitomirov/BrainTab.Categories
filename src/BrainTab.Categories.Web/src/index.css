@@ -157,9 +157,10 @@
 }
 
 .atlas-frame {
+  --atlas-pattern: url('./assets/textures/pattern_atlas_christmas.webp');
   background-color: #FFFDF7;
-  background-image: url('./assets/textures/pattern_atlas_frame.jpg');
-  background-size: 280px auto;
+  background-image: var(--atlas-pattern);
+  background-size: 340px auto;
   background-repeat: repeat;
 }
 
@@ -192,6 +193,14 @@
   }
 
   .game-message button { @apply underline underline-offset-4; }
+
+  .room-option {
+    @apply grid w-full grid-cols-[20px_1fr] items-start gap-2.5 rounded-[10px] px-3 py-[9px] text-left font-label text-label-lg;
+  }
+
+  .room-pill {
+    @apply min-h-9 rounded-full border bg-surface px-2.5 py-2 font-label text-label-sm hover:bg-surface-container-low;
+  }
 
   .game-action {
     @apply inline-flex items-center justify-center gap-gutter-sm rounded-full border border-outline-variant px-gutter-lg py-3.5 font-label text-label-lg transition-opacity duration-100 ease-state-change;

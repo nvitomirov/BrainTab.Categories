@@ -1,4 +1,8 @@
 {
+  "options": "Room options",
+  "everyone": "For all players",
+  "leaveShort": "Leave",
+  "finishShort": "End game",
   "leave": "Leave room",
   "finishGame": "End game",
   "endQuestion": "End the game for everyone? The unfinished round won’t count toward the score.",

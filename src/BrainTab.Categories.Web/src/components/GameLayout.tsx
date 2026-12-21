@@ -1,3 +1,4 @@
+import { RoomOptions } from './RoomActions';
 import { createContext, useContext, type ReactNode } from 'react';
 import type { PlayerProfile } from '../api/profile';
 import { AVATAR_OPTIONS } from '../constants/assets';
@@ -23,9 +24,10 @@ interface LayoutProps {
   stickyContent?: ReactNode;
   onHome?: () => void;
   compact?: boolean;
+  timed?: boolean;
 }
 
-export function GameLayout({ children, homeActions, stickyContent, onHome, compact }: LayoutProps) {
+export function GameLayout({ children, homeActions, stickyContent, onHome, compact, timed = false }: LayoutProps) {
   const player = useContext(PlayerContext);
   const brand = <>
     <BrandLogo compact />
@@ -38,9 +40,10 @@ export function GameLayout({ children, homeActions, stickyContent, onHome, compa
         {onHome
           ? <button type="button" className="flex min-w-0 flex-col items-start text-left" onClick={onHome}>{brand}</button>
           : <div className="flex min-w-0 flex-col items-start">{brand}</div>}
-        <div className="relative flex min-w-0 max-w-[60%] items-center gap-gutter-xs">
+        <div className="relative flex min-w-0 max-w-[65%] items-center self-stretch gap-gutter-xs md:max-w-[60%]">
           <LanguageSelector compact />
           {player && <ProfileChip player={player} />}
+          <RoomOptions timed={timed} />
         </div>
       </div>}
       {stickyContent}
@@ -49,8 +52,8 @@ export function GameLayout({ children, homeActions, stickyContent, onHome, compa
   </div>;
 }
 
-export function LetterTile({ letter }: { letter: string }) {
-  return <span className="flex size-14 md:size-16 shrink-0 items-center justify-center rounded-lg border border-outline-variant bg-pastel-mint text-on-pastel-mint font-display text-display-lg-mobile md:text-display-lg">
+export function LetterTile({ letter, compact = false }: { letter: string; compact?: boolean }) {
+  return <span className={`flex ${compact ? 'size-12' : 'size-14'} md:size-16 shrink-0 items-center justify-center rounded-lg border border-outline-variant bg-pastel-mint text-on-pastel-mint font-display text-display-lg-mobile md:text-display-lg`}>
     {letter}
   </span>;
 }
