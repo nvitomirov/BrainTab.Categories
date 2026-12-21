@@ -15,15 +15,29 @@ it('ships a local PNG for the brand and each selectable avatar', () => {
   }
 });
 
-it('loads styles, fonts and the frame texture without external requests', () => {
+it('loads styles and fonts without external requests', () => {
   const html = readFileSync('index.html', 'utf8');
   expect(html).not.toMatch(/<link\b[^>]*href=["'](?:https?:)?\/\//i);
   const css = readFileSync('src/index.css', 'utf8');
   expect(css).toContain('@import "./fonts.css"');
-  const texture = css.match(/\.atlas-frame\s*\{[^}]*url\(['"]?([^'")]+)/)?.[1];
-  expect(texture).toMatch(/^\.\/assets\/textures\//);
-  expect(texture).toContain('pattern_atlas_frame.jpg');
-  expect(readFileSync(join('src', texture!)).length).toBeGreaterThan(0);
+});
+
+it('tiles a local atlas pattern on the shared page frame', () => {
+  const html = readFileSync('index.html', 'utf8');
+  expect(html).toMatch(/<body\b[^>]*class="[^"]*\batlas-frame\b/);
+  const css = readFileSync('src/index.css', 'utf8');
+  const frame = css.match(/\.atlas-frame\s*\{([^}]*)\}/)?.[1];
+  expect(frame).toContain('background-size: 340px auto');
+  expect(frame).toContain('background-repeat: repeat;');
+  expect(frame).toContain('background-image: var(--atlas-pattern)');
+  const pattern = frame?.match(/--atlas-pattern:\s*url\(['"]?([^'")]+)/)?.[1];
+  expect(pattern).toMatch(/^\.\/assets\/textures\/pattern_atlas_(christmas|classic)\.webp$/);
+});
+
+it.each(['christmas', 'classic'])('includes the %s atlas pattern as a local WebP', variant => {
+  const image = readFileSync('src/assets/textures/pattern_atlas_' + variant + '.webp');
+  expect(image.toString('ascii', 0, 4)).toBe('RIFF');
+  expect(image.toString('ascii', 8, 12)).toBe('WEBP');
 });
 
 it('ships local WOFF2 files for Latin text, extended Latin and Material Symbols', () => {

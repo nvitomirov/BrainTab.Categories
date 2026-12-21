@@ -157,9 +157,10 @@
 }
 
 .atlas-frame {
+  --atlas-pattern: url('./assets/textures/pattern_atlas_christmas.webp');
   background-color: #FFFDF7;
-  background-image: url('./assets/textures/pattern_atlas_frame.jpg');
-  background-size: 280px auto;
+  background-image: var(--atlas-pattern);
+  background-size: 340px auto;
   background-repeat: repeat;
 }
 
