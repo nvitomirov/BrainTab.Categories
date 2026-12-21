@@ -95,6 +95,8 @@ public sealed class DeploymentHostingTests
         Assert.That(response.Headers.CacheControl?.ToString(), Does.Contain("immutable"));
     }
 
+    [TestCase("/api/rooms/GEOG42/resync")]
+    [TestCase("/api/rooms/GEOG42/resync?phase=answering")]
     [TestCase("/api/does-not-exist")]
     [TestCase("/api/does-not-exist.txt")]
     [TestCase("/hubs/does-not-exist")]
@@ -118,8 +120,22 @@ public sealed class DeploymentHostingTests
         using var client = app.CreateClient();
         using var response = await client.GetAsync("/api/health");
         var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        Assert.That(response.Content.Headers.ContentType?.MediaType, Is.EqualTo("application/json"));
+        Assert.That(response.Headers.Contains("X-Mock-Api"), Is.False);
+        Assert.That(body.GetProperty("status").GetString(), Is.EqualTo("ok"));
+        Assert.That(body.GetProperty("mock").GetBoolean(), Is.False);
         Assert.That(body.GetProperty("revision").GetString(), Is.EqualTo(revision));
         Assert.That(response.Headers.CacheControl?.NoStore, Is.True);
+    }
+
+    [Test]
+    public async Task LivenessHidesAnInvalidRevision()
+    {
+        using var app = CreateApp(("BRAINTAB_BUILD_REVISION", "invalid-revision"));
+        using var client = app.CreateClient();
+        var body = await client.GetFromJsonAsync<JsonElement>("/api/health");
+        Assert.That(body.GetProperty("revision").GetString(), Is.EqualTo("unknown"));
     }
 
     [Test]

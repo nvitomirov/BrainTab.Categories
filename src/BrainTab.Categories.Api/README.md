@@ -2,15 +2,19 @@
 
 For a hosted test deployment, see the
 [Render Free and Supabase Free runbook](../../docs/deployment/render-supabase.md).
-The combined image also serves React routes and static assets. `/api/health/ready`
+The combined image also serves React routes and static assets.
+
+`GET /api/health` returns HTTP 200 with `status: "ok"`, `mock: false` and `revision` when the process can serve requests, even if PostgreSQL is offline. The revision is a lowercase 40-character commit SHA or `unknown` if validation fails.
+
+`GET /api/health/ready`
 returns 200 only when the database is reachable and expected EF migrations are
 applied, otherwise 503. Both health endpoints include a validated image revision
 and bypass session lookup. They never run migrations. `Deployment__RequireDatabase=true`
 rejects startup when PostgreSQL configuration is missing.
 
-This ASP.NET Core API serves a multiplayer geography quiz. Profiles, anonymous sessions, lobby creation, membership, game start, draft saves, submissions, room reads, review reads, votes, results, continuation, departure and host termination use PostgreSQL. Resync still serves sample responses.
+This ASP.NET Core API serves a multiplayer geography quiz. Profiles, anonymous sessions, lobby creation, membership, game start, draft saves, submissions, room reads, review reads, votes, results, continuation, departure and host termination use PostgreSQL.
 
-Run it with `dotnet run --project src/BrainTab.Categories.Api`. The API disables caching. The example room code is `GEOG42`, the sample round ID is `round-001`, and the sample players are Ana, Marko, and Iva.
+Run it with `dotnet run --project src/BrainTab.Categories.Api`. The API disables caching.
 
 ## HTTP request logs
 
@@ -32,7 +36,9 @@ Use the session cookie from `POST /api/profile` for all room commands and reads.
 
 Share the returned `snapshot.invitationPath` or six-character `snapshot.roomCode`. A second session joins through `POST /api/rooms/{code}/join`. Codes are case-insensitive. Joining again keeps the same membership and version, including when the room is full or play has started. A new membership increments the version and records a pending `PlayerJoined` outbox event in the same transaction.
 
-Members can refresh with `GET /api/rooms/{code}`. The player IDs in a room identify memberships. The server derives `currentPlayerId` from the session. A lobby has `round: null`. During `answering`, `round.myAnswers` contains only your saved answers. During `reviewing`, `round.review` exposes filled answers for the active column only. The `isActive` flag represents membership. Use `status` and `reconnectDeadline` for presence.
+**Migration from v0.1.0.** The former `GET /api/rooms/{code}/resync` route now returns HTTP 404. Use `GET /api/rooms/{code}` with the player's session cookie for initial reads and [recovery after reconnection](../../docs/01-interesting-geography-quiz/05-sequences/15-disconnect-and-reconnect.md). Omit `X-Mock-Player` and `?phase=`. The server determines the player from the session and the phase from persisted state.
+
+The room response includes the current `stateVersion`. The player IDs in a room identify memberships. The server derives `currentPlayerId` from the session. A lobby has `round: null`. During `answering`, `round.myAnswers` contains only your saved answers. During `reviewing`, `round.review` exposes filled answers for the active column only. The `isActive` flag represents membership. Use `status` and `reconnectDeadline` for presence.
 
 Create, join, start, save, submit, vote, continue, finish and leave require a non-empty UUID in `commandId`. Generate a new UUID for each user action, for example with `crypto.randomUUID()`. Missing, malformed and all-zero values return HTTP 400. Create, join, start, save, submit, finish, leave and continue store a receipt per participant. Retry with the original ID and payload to recover a lost response. Reusing a stored ID with different input returns HTTP 409. Refresh the room to get the latest snapshot.
 
@@ -50,7 +56,7 @@ The transaction advances the room version once and saves the first round, its pl
 
 ## Live room updates
 
-Connect to `/hubs/game` with the anonymous session cookie and register listeners for `PlayerJoined`, `GameStarted`, `AnswersSubmitted`, `RoundReviewStarted`, `RoundReviewCompleted`, `ResultsReady`, `PlayerReady` and `RoundStarted`. Invoke `Subscribe(roomCode)` after connecting and after each reconnect. The hub verifies membership and acknowledges the subscription with `roomCode`, `subscribed: true` and `mock: false`. Invoke `Unsubscribe(roomCode)` to stop receiving updates for that room.
+Connect to `/hubs/game` with the anonymous session cookie and register listeners for `PlayerJoined`, `GameStarted`, `AnswersSubmitted`, `RoundReviewStarted`, `RoundReviewCompleted`, `ResultsReady`, `PlayerReady` and `RoundStarted`. Invoke `TakeOver(roomCode, tabId)` on entry and `Resume(roomCode, tabId)` on reconnect. The hub verifies membership and acknowledges the subscription with `roomCode`, `subscribed: true` and `mock: false`. Invoke `Unsubscribe(roomCode)` to stop receiving updates for that room.
 
 After each successful subscription, refresh the room with `GET /api/rooms/{code}` to catch changes made while disconnected. A committed join produces a `PlayerJoined` notification with `eventId`, `roomId`, `memberId` and `roomVersion`. A committed start produces `GameStarted` with `eventId`, `roomId`, `roundId` and `roomVersion`. Refresh for legacy events without a version or when the version exceeds the displayed `stateVersion`. Ignore duplicate notifications and older snapshots.
 
@@ -104,22 +110,18 @@ Both routes accept the anonymous session cookie and return HTTP 401 without a va
 
 The HTTP contract is available as an OpenAPI 3 document at `/swagger/v1/swagger.json`. Open `/swagger` for the Swagger UI, where every HTTP route has a summary and description. The SignalR hub is listed below but is not part of the OpenAPI HTTP document.
 
-On sample routes, set `X-Mock-Player: marko` or `X-Mock-Player: iva` to select another player's perspective. Omitting the header selects host Ana. The resync route accepts `?phase=lobby`, `?phase=answering`, `?phase=reviewing`, or `?phase=results`. The default is `lobby`.
-
 ## Routes
-
-The sample round uses one timeline per API process. Its entry period starts on the first request for sample round data. The first category's sample review deadline falls 15 seconds after entry closes.
 
 | Method | Path | Description |
 |---|---|---|
-| GET | `/api/health` | Returns service health and the mock indicator. |
+| GET | `/api/health` | Reports API liveness and revision without a database query. |
+| GET | `/api/health/ready` | Reports database and migration readiness and revision (200 or 503). |
 | GET | `/api/profile` | Returns the participant for the current session. |
 | POST | `/api/profile` | Creates a profile and issues a session cookie, or returns the profile for an existing valid session. |
 | POST | `/api/session/renew` | Extends a valid session and returns the participant and updated expiry. |
 | POST | `/api/rooms` | Creates a lobby and host membership and returns a snapshot with an invitation path. |
 | POST | `/api/rooms/{code}/join` | Creates or restores a membership and returns a personalized snapshot. |
 | GET | `/api/rooms/{code}` | Returns room settings, version, memberships and the personalized current round, if started. |
-| GET | `/api/rooms/{code}/resync` | Returns a sample snapshot for the selected phase. |
 | POST | `/api/rooms/{code}/start` | Starts the game and returns the persisted first round in the host's snapshot. |
 | PUT | `/api/rooms/{code}/rounds/{roundId}/answers/{columnId}` | Saves or clears the current member's draft for one column. |
 | POST | `/api/rooms/{code}/rounds/{roundId}/submit` | Finalizes saved answers and opens review when everyone has submitted. |
@@ -132,8 +134,6 @@ The sample round uses one timeline per API process. Its entry period starts on t
 | SignalR | `/hubs/game` | Authenticated room members can subscribe to and unsubscribe from `PlayerJoined`, `GameStarted`, `AnswersSubmitted`, `RoundReviewStarted`, `RoundReviewCompleted`, `ResultsReady`, `PlayerReady` and `RoundStarted` notifications. |
 
 Request bodies are JSON. `POST /api/profile` accepts `{ "nickname": "Ana", "avatar": "fox" }`. The optional `avatar` string is an image key for the frontend. Room creation accepts `{ "commandId": "80fe90ca-7aa5-4732-90a2-01e38fa53775", "configuration": { "playerCapacity": 4, "roundDurationSeconds": 90, "columns": [{ "id": "city", "name": "Grad" }] } }`. Configuration is optional. Create, join and start wrap the room snapshot in `snapshot`.
-
-The sample entry snapshot includes only the selected player's answer text. The review snapshot exposes answers for the active category. The results fixture demonstrates a rejected answer worth 0, an accepted duplicate worth 5, and a unique answer worth 10.
 
 ## Room lifecycle
 

@@ -1,6 +1,6 @@
 # 15. Disconnection and reconnection
 
-How the browser resumes the phase currently recorded on the server after a disconnection.
+After a successful SignalR subscription, the client loads `GET /api/rooms/{code}` with the existing session cookie. The [room endpoint](../../../src/BrainTab.Categories.Api/README.md#rooms) returns the current `stateVersion`, phase and server deadlines. During answer entry, `round.myAnswers` contains only the returning member's saved answers.
 
 ```mermaid
 sequenceDiagram
@@ -25,22 +25,24 @@ sequenceDiagram
     Browser->>Hub: Connection lost
     Browser->>Browser: Shows reconnect state
 
-    Browser->>Hub: Attempts reconnect
-
-    alt Reconnect succeeds
-        Hub-->>Browser: Reconnected
-        Browser->>API: Resync room snapshot
-    else Reconnect fails
-        Browser->>API: HTTP resync fallback
+    loop Until the transport reconnects
+        Browser->>Hub: Attempt reconnect
     end
-
-    API->>DB: Checks session, room, and<br/>membership
-    alt Valid session, open room,<br/>and active membership
-        API-->>Browser: Current room state for<br/>existing member
-    else Session expired
-        API-->>Browser: 401, valid session<br/>required
-    else Room closed or membership<br/>ended
-        API-->>Browser: Return to this place is no<br/>longer possible
+    Browser->>Hub: Resume(roomCode, tabId)
+    alt Slot unavailable or tab replaced
+        Hub-->>Browser: Subscription denied
+        Browser->>Browser: Stop room synchronization
+    else Subscription restored
+        Hub-->>Browser: Subscribed
+        Browser->>API: GET /api/rooms/{code}
+        API->>DB: Checks session, room, and<br/>membership
+        alt Valid session, open room,<br/>and active membership
+            API-->>Browser: Current room state for<br/>existing member
+        else Session expired
+            API-->>Browser: 401, valid session<br/>required
+        else Room closed or membership<br/>ended
+            API-->>Browser: Return to this place is no<br/>longer possible
+        end
     end
 ```
 

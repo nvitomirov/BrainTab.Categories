@@ -140,6 +140,56 @@ public sealed partial class AnonymousSessionTests
     }
 
     [Test]
+    public async Task Recovery_ResumeReadsCurrentMembershipAndOnlyTheReturningPlayersDraft()
+    {
+        var clock = new TestClock(DateTimeOffset.UtcNow);
+        using var app = CreateApp(clock);
+        using var anon = CreateClient(app);
+        using var host = CreateClient(app, (await CreateProfileAsync(anon, "Ana")).Token);
+        var token = (await CreateProfileAsync(anon, "Marko")).Token;
+        using var guest = CreateClient(app, token);
+        using var newcomer = CreateClient(app, (await CreateProfileAsync(anon, "Iva")).Token);
+        var game = await StartForAnswersAsync(host, guest);
+        var tab = Guid.NewGuid();
+        guest.DefaultRequestHeaders.Add("X-Game-Tab", tab.ToString());
+        await using var live = GameConnection(app, token);
+        await live.StartAsync();
+        await live.InvokeAsync("TakeOver", game.Code, tab);
+        using var hostEdit = await host.PutAsJsonAsync(game.Answers + "/city", new { commandId = Guid.NewGuid(), answer = "Amsterdam" });
+        using var guestEdit = await guest.PutAsJsonAsync(game.Answers + "/city", new { commandId = Guid.NewGuid(), answer = "Atina" });
+        hostEdit.EnsureSuccessStatusCode();
+        guestEdit.EnsureSuccessStatusCode();
+        var before = await guest.GetFromJsonAsync<JsonElement>(game.Room);
+        await live.InvokeAsync("Unsubscribe", game.Code);
+        await live.StopAsync();
+
+        newcomer.DefaultRequestHeaders.Add("X-Mock-Player", "host");
+        using var denied = await newcomer.GetAsync(game.Room);
+        denied.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        await JoinRoomAsync(newcomer, game.Code, Guid.NewGuid());
+        clock.Now = clock.Now.AddSeconds(5);
+        await live.StartAsync();
+        var resumed = await live.InvokeAsync<JsonElement>("Resume", game.Code, tab);
+        resumed.GetProperty("subscribed").GetBoolean().Should().BeTrue();
+
+        guest.DefaultRequestHeaders.Add("X-Mock-Player", "host");
+        var snapshot = await guest.GetFromJsonAsync<JsonElement>(game.Room + "?phase=reviewing");
+        var current = await host.GetFromJsonAsync<JsonElement>(game.Room);
+        snapshot.GetProperty("mock").GetBoolean().Should().BeFalse();
+        snapshot.GetProperty("currentPlayerId").GetGuid().Should().Be(game.GuestId);
+        snapshot.GetProperty("members").GetArrayLength().Should().Be(3);
+        snapshot.GetProperty("stateVersion").GetInt32().Should().BeGreaterThan(before.GetProperty("stateVersion").GetInt32())
+            .And.Be(current.GetProperty("stateVersion").GetInt32());
+        snapshot.GetProperty("phase").GetString().Should().Be("answering");
+        var round = snapshot.GetProperty("round");
+        round.GetProperty("roundId").GetGuid().Should().Be(game.RoundId);
+        round.GetProperty("endsAt").GetDateTimeOffset().Should().Be(before.GetProperty("round").GetProperty("endsAt").GetDateTimeOffset());
+        round.GetProperty("myAnswers").EnumerateArray().Single().GetProperty("answer").GetString().Should().Be("Atina");
+        snapshot.GetRawText().Should().NotContain("Amsterdam");
+        current.GetRawText().Should().Contain("Amsterdam").And.NotContain("Atina");
+    }
+
+    [Test]
     public async Task Recovery_ResumeAfterMissingReviewStartRestoresTheServerDeadline()
     {
         var clock = new TestClock(DateTimeOffset.UtcNow);

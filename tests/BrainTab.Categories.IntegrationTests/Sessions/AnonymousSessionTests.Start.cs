@@ -136,7 +136,19 @@ public sealed partial class AnonymousSessionTests
         } while (review.GetProperty("phase").GetString() == "answering");
         review.GetProperty("phase").GetString().Should().Be("reviewing");
         review.GetProperty("stateVersion").GetInt32().Should().Be(4);
-        review.GetProperty("round").GetProperty("activeColumnId").GetString().Should().Be("city");
+        var reviewing = review.GetProperty("round");
+        reviewing.GetProperty("activeColumnId").GetString().Should().Be("city");
+        reviewing.GetProperty("startedAt").GetDateTimeOffset().Should().Be(round.GetProperty("startedAt").GetDateTimeOffset());
+        reviewing.GetProperty("endsAt").GetDateTimeOffset().Should().Be(round.GetProperty("endsAt").GetDateTimeOffset());
+        var category = reviewing.GetProperty("review");
+        category.GetProperty("mock").GetBoolean().Should().BeFalse();
+        category.GetProperty("endsAt").GetDateTimeOffset().Should().Be(reviewing.GetProperty("reviewEndsAt").GetDateTimeOffset());
+        var author = room.GetProperty("hostPlayerId").GetGuid();
+        bool CanVoteOnHostAnswer(JsonElement activeReview) => activeReview.GetProperty("answers").EnumerateArray()
+            .Single(answer => answer.GetProperty("authorId").GetGuid() == author).GetProperty("canVote").GetBoolean();
+        CanVoteOnHostAnswer(category).Should().BeTrue();
+        var own = await host.GetFromJsonAsync<JsonElement>(path);
+        CanVoteOnHostAnswer(own.GetProperty("round").GetProperty("review")).Should().BeFalse();
         review.GetRawText().Should().Contain("Private City").And.NotContain("Hidden Country");
         using var replay = await host.PostAsJsonAsync(path + "/start", command);
         (await replay.Content.ReadFromJsonAsync<JsonElement>()).GetRawText().Should().Be(original.GetRawText());

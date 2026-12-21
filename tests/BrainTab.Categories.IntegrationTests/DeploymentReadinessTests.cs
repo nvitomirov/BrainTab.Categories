@@ -46,6 +46,11 @@ public sealed class DeploymentReadinessTests
         Assert.That(same.GetProperty("playerId").GetGuid(), Is.EqualTo(profile.GetProperty("playerId").GetGuid()));
 
         await postgres.StopAsync();
+        using var live = await restored.GetAsync("/api/health");
+        Assert.That(live.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        var process = await live.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.That(process.GetProperty("status").GetString(), Is.EqualTo("ok"));
+        Assert.That(process.GetProperty("mock").GetBoolean(), Is.False);
         using var unavailable = await restored.GetAsync("/api/health/ready");
         Assert.That(unavailable.StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable));
         var body = await unavailable.Content.ReadAsStringAsync();
