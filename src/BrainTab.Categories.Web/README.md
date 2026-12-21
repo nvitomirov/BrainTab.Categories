@@ -105,8 +105,13 @@ contains the 23 icon names used by the screens. When adding an icon, update the
 sorted `icon_names` list in this link and replace the WOFF2 file with the one
 referenced by the new stylesheet. Keep the weight and fill axes.
 
-Vite bundles the illustrated [atlas pattern](src/assets/textures/pattern_atlas_frame.jpg)
-from the Stitch export. The app loads its fonts, icons and artwork locally.
+The shared `.atlas-frame` on the page body repeats the [Christmas pattern](src/assets/textures/pattern_atlas_christmas.webp)
+every 340 CSS pixels in both directions. To restore the [classic pattern](src/assets/textures/pattern_atlas_classic.webp)
+after the holidays, change the filename in `--atlas-pattern` in [index.css](src/index.css)
+to `pattern_atlas_classic.webp` and rebuild. Vite bundles only the selected pattern.
+Both WebP files retain the 1254 × 1254 resolution of the [Stitch originals](https://stitch.google.com/projects/654413114053651465).
+The app loads its fonts, icons and artwork locally.
+
 The first visit opens a profile dialog. After creation, the header shows the
 saved nickname and avatar in read-only mode.
 

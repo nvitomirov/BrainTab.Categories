@@ -1030,6 +1030,30 @@ it.each([['Atina', ''], ['', 'Atina']])('recovers an edit before debounce on rel
   await waitFor(() => expect(sessionStorage.getItem('roundDraft')).toBeNull());
 });
 
+it('keeps saved labels on other answers while editing and clearing a field', async () => {
+  const columns = [...room.configuration.columns, { id: 'country', name: 'Država' }, { id: 'river', name: 'Reka' }];
+  const myAnswers = [{ columnId: 'country', answer: 'Austrija' }, { columnId: 'river', answer: 'Amazon' }];
+  const request = visit('/room/ABC123', Response.json({ ...active, configuration: { ...room.configuration, columns },
+    round: { ...round, myAnswers } }));
+  const [city, country, river] = await screen.findAllByRole('textbox');
+  expect(city.closest('label')?.textContent).toContain('Čeka unos');
+  expect(country.closest('label')?.textContent).toContain('Sačuvano');
+  expect(river.closest('label')?.textContent).toContain('Sačuvano');
+  request.mockImplementationOnce(saved);
+
+  fireEvent.change(city, { target: { value: 'A' } });
+  fireEvent.change(city, { target: { value: 'Atina' } });
+  expect(city.closest('label')?.textContent).toContain('Uneto');
+  expect(country.closest('label')?.textContent).toContain('Sačuvano');
+  expect(river.closest('label')?.textContent).toContain('Sačuvano');
+  await waitFor(() => expect(city.closest('label')?.textContent).toContain('Sačuvano'));
+
+  fireEvent.change(country, { target: { value: '' } });
+  expect(country.closest('label')?.textContent).toContain('Čeka unos');
+  expect(city.closest('label')?.textContent).toContain('Sačuvano');
+  expect(river.closest('label')?.textContent).toContain('Sačuvano');
+});
+
 it('recognizes a lost save receipt without sending another write', async () => {
   const first = await typeDraft('Atina');
   first.mockRejectedValueOnce(new Error('offline'));

@@ -13,6 +13,7 @@ interface RoundScreenProps {
   };
   playerId: string;
   labels?: Record<string, string>;
+  pendingColumns: ReadonlySet<string>;
   sending?: boolean;
   retry?: boolean;
   error?: string;
@@ -28,7 +29,7 @@ interface RoundScreenProps {
 
 export const RoundScreen: React.FC<RoundScreenProps> = ({
   room,
-  playerId, labels, sending, retry, error, notice, conflicts, onResolve,
+  playerId, labels, pendingColumns, sending, retry, error, notice, conflicts, onResolve,
   connectionStatus,
   autosaveState,
   clockOffsetMs,
@@ -114,7 +115,7 @@ export const RoundScreen: React.FC<RoundScreenProps> = ({
                     filled ? 'text-success' : 'text-on-surface-variant'
                   }`}
                 >
-                  {filled ? (autosaveState === 'saved' ? t('game:saved') : t('game:entered')) : t('game:pending')}
+                  {!filled ? t('game:pending') : pendingColumns.has(category) ? t('game:entered') : t('game:saved')}
                 </span>
               </div>
               <input
