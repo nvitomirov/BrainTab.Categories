@@ -22,6 +22,14 @@ it('loads the supplied hedgehog on the home screen under a distinct URL from the
   expect(logo.getAttribute('src')).toContain('braintab-hedgehog-logo-v5');
 });
 
+it.each(['sr-Latn', 'en'] as const)('shows the home screen without a footer in %s', async language => {
+  vi.mocked(getProfile).mockResolvedValue(null);
+  await setLanguage(language);
+  render(<App />);
+  await screen.findByRole('heading', { name: resources[language].profile.headline });
+  expect(screen.queryByRole('contentinfo', { hidden: true })).toBeNull();
+});
+
 it('offers only bundled languages and remembers an explicit choice even when it matches the suggestion', async () => {
   vi.mocked(getProfile).mockResolvedValue(null);
   render(<App />);

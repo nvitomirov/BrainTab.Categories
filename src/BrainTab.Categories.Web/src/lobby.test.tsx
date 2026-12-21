@@ -136,6 +136,18 @@ it.each(['capacity', 'duration', 'categories', 'language', 'code'])('starts a ne
   if (join) expect(url).toBe('/api/rooms/XYZ789/join');
 });
 
+it('dims only the room code example when the input is empty', async () => {
+  visit('/join');
+  const input = await screen.findByPlaceholderText<HTMLInputElement>('npr. BEO742');
+  expect(input.value).toBe('');
+  expect(input.classList.contains('placeholder:text-on-surface-variant/45')).toBe(true);
+  fireEvent.change(input, { target: { value: 'ABC123' } });
+  expect(input.value).toBe('ABC123');
+  expect(input.classList.contains('text-on-surface')).toBe(true);
+  fireEvent.change(input, { target: { value: '' } });
+  expect(input.matches(':placeholder-shown')).toBe(true);
+});
+
 it('blocks simultaneous submissions and discards a rejected command', async () => {
   const request = visit('/join/ABC123', new Response(null, { status: 409 }), new Response(null, { status: 409 }));
   const input = await screen.findByPlaceholderText('npr. BEO742');
