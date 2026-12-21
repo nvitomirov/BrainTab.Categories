@@ -22,7 +22,9 @@
 | **Documentation and implementation** | Link relevant documentation, source files and the PR when available. |
 
 - Leave the card in its current list during research and planning. When implementation starts after plan approval, move the matching Trello card to `Doing` before the first file change, including writing a test. If the card is already in `Doing`, leave it there.
-- After confirming that the PR completing the task has been merged, add or update its link under **Documentation and implementation** using the PR number as the link text (e.g. `PR #123`). Avoid duplicate links. Move the matching Trello card to `Done`. Do not move the card if the PR is still open or was closed without merging.
+- When implementation is complete, push the task branch and open a PR targeting `main`. If the task already has an open PR, update the existing PR instead of creating a duplicate.
+- Move the matching card to `Code Review` only after confirming that the PR is open and all applicable tests have passed for its latest commit. Keep the card in `Doing` while tests are pending or if any test fails, is canceled, or cannot be verified. Recheck the results after each new commit. If the card is already in `Code Review`, skip the move.
+- After confirming that the PR completing the task has been merged, add or update its link under **Documentation and implementation** using the PR number as the link text (e.g. `PR #123`). Avoid duplicate links. Move the matching Trello card to `Done`. Do not move the card to `Done` if the PR is still open or was closed without merging.
 
 ## Plan approval and test-driven development
 
@@ -57,6 +59,7 @@
 - The agent may create a branch for its work and commit only the changes it makes to that branch.
 - The agent may update its branch from `main` and run the project's tests.
 - Leave pre-existing uncommitted changes untouched unless the user explicitly asks to work on them.
-- Do not commit directly to `main`, push changes, or merge a branch into `main` without an explicit user instruction.
+- For approved tasks, the agent has standing permission to push only the task branch and to open or update its PR.
+- Do not commit or push directly to `main` or merge into `main` without an explicit user instruction.
 - Do not use a browser, including browser automation.
 - Do not use computer-control tools to interact with the user's desktop, windows, applications, keyboard, or mouse.
