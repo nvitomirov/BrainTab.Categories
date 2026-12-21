@@ -20,12 +20,12 @@ public class HttpRequestLoggingTests
         {
             await Task.WhenAll(traces.Select(async trace =>
             {
-                using var request = new HttpRequestMessage(HttpMethod.Get, $"/api/rooms/{Marker}/resync?token={Marker}");
+                using var request = new HttpRequestMessage(HttpMethod.Get, $"/api/rooms/{Marker}?token={Marker}");
                 request.Headers.Add("traceparent", $"00-{trace}-{ActivitySpanId.CreateRandom()}-01");
                 request.Headers.Add("Authorization", "Bearer " + Marker);
                 request.Headers.Add("Cookie", "__Host-braintab-session=" + Marker);
                 using var response = await client.SendAsync(request);
-                response.EnsureSuccessStatusCode();
+                Assert.That((int)response.StatusCode, Is.EqualTo(503));
             }));
         });
 
@@ -36,10 +36,10 @@ public class HttpRequestLoggingTests
             Assert.That(e.GetProperty("@sp").GetString(), Has.Length.EqualTo(16));
             Assert.That(e.GetProperty("eventId").GetInt32(), Is.Positive);
             Assert.That(e.GetProperty("requestMethod").GetString(), Is.EqualTo("GET"));
-            Assert.That(e.GetProperty("routeTemplate").GetString(), Is.EqualTo("/api/rooms/{code}/resync"));
-            Assert.That(e.GetProperty("statusCode").GetInt32(), Is.EqualTo(200));
+            Assert.That(e.GetProperty("routeTemplate").GetString(), Is.EqualTo("/api/rooms/{code}"));
+            Assert.That(e.GetProperty("statusCode").GetInt32(), Is.EqualTo(503));
             Assert.That(e.GetProperty("durationMs").GetDouble(), Is.GreaterThanOrEqualTo(0));
-            Assert.That(e.GetProperty("outcome").GetString(), Is.EqualTo("Success"));
+            Assert.That(e.GetProperty("outcome").GetString(), Is.EqualTo("Failed"));
         }
     }
 
@@ -70,6 +70,8 @@ public class HttpRequestLoggingTests
         Assert.That(disabled, Is.Empty);
         var health = await Capture(client => client.GetAsync("/api/health"), "LogSuccessfulHealthChecks", "true");
         Assert.That(health, Has.Length.EqualTo(1));
+        Assert.That(health[0].GetProperty("statusCode").GetInt32(), Is.EqualTo(200));
+        Assert.That(health[0].GetProperty("outcome").GetString(), Is.EqualTo("Success"));
         var swagger = await Capture(client => client.GetAsync("/swagger/index.html"), "LogSuccessfulSwaggerRequests", "true");
         Assert.That(swagger.Single().GetProperty("routeTemplate").GetString(), Is.EqualTo("swagger"));
     }

@@ -1,6 +1,6 @@
 # 20. Coverage by layer
 
-The diagram shows planned coverage. Current tests cover domain, application, infrastructure, mock API, and PostgreSQL integration behavior. Frontend, security, and operational suites remain planned.
+The diagram shows planned coverage. Current tests cover domain, application, infrastructure, HTTP contracts, frontend behavior and PostgreSQL integration.
 
 ```mermaid
 flowchart LR
@@ -47,8 +47,10 @@ flowchart LR
 | [`CategoriesDbContextTests`](../../../tests/BrainTab.Categories.Infrastructure.UnitTests/Persistence/CategoriesDbContextTests.cs) | Persistence mapping |
 | [`StartGamePersistenceTests`](../../../tests/BrainTab.Categories.IntegrationTests/Games/StartGamePersistenceTests.cs) | Transactional game start and rollback |
 | [`OutboxDispatchTests`](../../../tests/BrainTab.Categories.IntegrationTests/Outbox/OutboxDispatchTests.cs) | Event dispatch after persistence |
-| [`MockResponsesTests`](../../../tests/BrainTab.Categories.ApiTests/MockResponsesTests.cs) | Mock lobby, private entry answers, review voting eligibility, and sample scoring results |
-| [`ApiRoutesTests`](../../../tests/BrainTab.Categories.ApiTests/ApiRoutesTests.cs) | HTTP routes, room capacity, round deadlines across reads and resync, continuation acknowledgements, OpenAPI snapshot schemas, and avatar image keys |
+| [`ApiRoutesTests`](../../../tests/BrainTab.Categories.ApiTests/ApiRoutesTests.cs) | HTTP routes and OpenAPI schemas for room reads and liveness |
+| [`DeploymentHostingTests`](../../../tests/BrainTab.Categories.ApiTests/DeploymentHostingTests.cs) | Revision validation, caching and HTTP 404 for the retired recovery route |
+| [`DeploymentReadinessTests`](../../../tests/BrainTab.Categories.IntegrationTests/DeploymentReadinessTests.cs) | Readiness before and after migrations, liveness during database failure |
+| [`AnonymousSessionTests`](../../../tests/BrainTab.Categories.IntegrationTests/Sessions/AnonymousSessionTests.Recovery.cs) | SignalR recovery, membership, room versions, private drafts and deadlines |
 | [`GameHubTests`](../../../tests/BrainTab.Categories.ApiTests/GameHubTests.cs) | Group membership calls for the subscribing connection and room code normalization |
 
 [← Documentation index](../00-index.md)

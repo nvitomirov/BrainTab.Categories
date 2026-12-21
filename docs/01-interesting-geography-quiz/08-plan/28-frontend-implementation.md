@@ -35,7 +35,7 @@ Keep one cached copy of each personalized server snapshot. Keep unsaved edits an
 
 ## API dependencies
 
-The [HTTP routes](../../../src/BrainTab.Categories.Api/Program.cs) expose a mix of persisted operations and fixtures. Contract tests should distinguish them explicitly. A fixture can support development while a real integration check remains pending.
+The table records the historical baseline. For the current [HTTP contract](../../../src/BrainTab.Categories.Api/README.md#rooms), use the same personalized room read on entry and after reconnecting.
 
 | Capability | Status at the baseline | Consequence for the client |
 |---|---|---|

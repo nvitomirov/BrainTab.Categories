@@ -101,7 +101,7 @@ internal static class RoomEndpoints
             room.Members.Single(m => m.MemberId == p.MemberId).Nickname, p.Total, p.Rank,
             p.Cells.Select(c => new ScoreCell(c.ColumnId, c.Answer, c.Points, c.Reason.ToString().ToLowerInvariant(),
                 c.RejectionVotes, c.EligibleVoters)).ToArray())).ToArray();
-        return new RoundResults(room.Code, round.Id.ToString(), room.Version, GamePhase.Results, round.Letter, players, Mock: false);
+        return new RoundResults(room.Code, round.Id.ToString(), room.Version, GamePhase.Results, round.Letter, players);
     }
 
     private static RoomSnapshot Snapshot(RoomView room)
@@ -129,7 +129,7 @@ internal static class RoomEndpoints
                     new ColumnRequest(active.Column.Id, active.Column.Name), active.EndsAt,
                     active.Answers.Select(answer => new ReviewAnswer(answer.AuthorId.ToString(),
                         answer.AuthorId.ToString(), room.Members.Single(m => m.MemberId == answer.AuthorId).Nickname,
-                        answer.Text, answer.CanVote, answer.MyVote)).ToArray(), Mock: false)
+                        answer.Text, answer.CanVote, answer.MyVote)).ToArray())
                 : null;
             snapshot = new RoundSnapshot(roundId, round.Number, round.Letter, round.StartedAt, round.EndsAt,
                 review?.Column.Id, review?.EndsAt,
@@ -138,6 +138,6 @@ internal static class RoomEndpoints
         }
 
         return new RoomSnapshot(room.Id.ToString(), room.Code, $"/join/{room.Code}", room.Version,
-            phase, room.CurrentMemberId.ToString(), room.HostMemberId.ToString(), settings, members, snapshot, Mock: false);
+            phase, room.CurrentMemberId.ToString(), room.HostMemberId.ToString(), settings, members, snapshot);
     }
 }

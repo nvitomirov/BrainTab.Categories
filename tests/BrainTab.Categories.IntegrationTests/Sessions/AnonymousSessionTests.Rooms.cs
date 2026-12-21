@@ -94,6 +94,8 @@ public sealed partial class AnonymousSessionTests
         settings.GetProperty("playerCapacity").GetInt32().Should().Be(4);
         settings.GetProperty("roundDurationSeconds").GetInt32().Should().Be(90);
         settings.GetProperty("columns").GetArrayLength().Should().Be(7);
+        room.GetProperty("phase").GetString().Should().Be("lobby");
+        room.GetProperty("round").ValueKind.Should().Be(JsonValueKind.Null);
         room.GetProperty("members")[0].GetProperty("avatar").GetString().Should().Be("koala");
     }
 

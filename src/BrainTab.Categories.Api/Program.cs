@@ -8,7 +8,6 @@ using BrainTab.Categories.Api.Contracts;
 using BrainTab.Categories.Api.Endpoints;
 using BrainTab.Categories.Api.Filters;
 using BrainTab.Categories.Api.Middleware;
-using BrainTab.Categories.Api.Mocks;
 using BrainTab.Categories.Api.Observability.Logging;
 using BrainTab.Categories.Api.Realtime;
 using BrainTab.Categories.Application.Abstractions;
@@ -154,10 +153,10 @@ static WebApplication BuildApi(WebApplicationBuilder builder, string? postgres)
 
     var api = app.MapGroup("/api").WithTags("Game API");
     api.AddEndpointFilter<CommandCorrelationFilter>();
-    api.MapGet("/health", () => Results.Ok(new { status = "ok", mock = true, revision = DeploymentHosting.Revision(app.Configuration) }))
+    api.MapGet("/health", () => TypedResults.Ok(new HealthResponse(DeploymentHosting.Revision(app.Configuration))))
         .AllowAnonymous()
-        .WithSummary("Check API health")
-        .WithDescription("Returns the service health status.");
+        .WithSummary("Check API liveness")
+        .WithDescription("Returns process status and the deployed revision without checking the database.");
     api.MapGet("/health/ready", DeploymentHosting.ReadinessAsync)
         .AllowAnonymous()
         .WithSummary("Check database and migration readiness")
@@ -188,13 +187,7 @@ static WebApplication BuildApi(WebApplicationBuilder builder, string? postgres)
     rooms.MapGet("/{code}", RoomEndpoints.GetAsync)
         .Produces<RoomSnapshot>().Produces(400).Produces(401).Produces(403).Produces(404).Produces(503)
         .WithSummary("Get a personalized room snapshot")
-        .WithDescription("Returns the current member, host, members, settings and room version for a room member.");
-    api.MapGet("/rooms/{code}/resync", (string code, string? phase, HttpContext context) =>
-        MockResponses.Snapshot(code, phase, MockResponses.Player(context)))
-        .Produces<RoomSnapshot>()
-        .ProducesValidationProblem()
-        .WithSummary("Reload a room snapshot")
-        .WithDescription("Returns the latest personalized room snapshot after a connection interruption.");
+        .WithDescription("Returns the current room version, members, settings and personalized round for the session member. Read again after reconnecting to recover missed updates.");
     rooms.MapPost("/{code}/start", RoomEndpoints.StartAsync)
         .WithMetadata(new CommandMetadata(GameCommand.StartGame))
         .Produces<RoomCommandResponse>().Produces(400).Produces(401).Produces(403).Produces(404).Produces(409).Produces(503)

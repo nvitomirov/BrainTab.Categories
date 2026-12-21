@@ -3,7 +3,7 @@ namespace BrainTab.Categories.Api.Contracts;
 public sealed record RoomSnapshot(
     string RoomId, string RoomCode, string InvitationPath, int StateVersion, GamePhase Phase,
     string CurrentPlayerId, string HostPlayerId, RoomSettings Configuration,
-    MemberSnapshot[] Members, RoundSnapshot? Round, bool Mock = true);
+    MemberSnapshot[] Members, RoundSnapshot? Round, bool Mock = false);
 
 public sealed record RoomSettings(
     int PlayerCapacity, int RoundDurationSeconds, int ReviewDurationSeconds, ColumnRequest[] Columns, string GameLanguage);
@@ -20,7 +20,7 @@ public sealed record SavedAnswer(string ColumnId, string Answer, bool Saved);
 
 public sealed record RoundResults(
     string RoomCode, string RoundId, int StateVersion, GamePhase Phase, string Letter,
-    PlayerResult[] Players, bool Mock = true);
+    PlayerResult[] Players, bool Mock = false);
 
 public sealed record PlayerResult(string PlayerId, string Nickname, int Total, int Rank, ScoreCell[] Cells);
 

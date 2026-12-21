@@ -69,13 +69,21 @@ docker compose -f compose.yaml -f compose.observability.yaml up --build
 
 ## Health contract
 
+Both current probes allow anonymous requests, skip session lookup and return a validated revision or `unknown`. Responses disable caching.
+
+| Current route | Healthy response | Failure behavior |
+|---|---|---|
+| `/api/health` | 200 with `status: "ok"` and `mock: false` | A database outage does not affect process liveness. |
+| `/api/health/ready` | 200 with `status: "ready"` | 503 with `status: "unavailable"` if PostgreSQL is missing, unreachable, times out or has pending migrations. |
+
+Render checks `/api/health/ready`. The following routes are proposals for a later migration.
+
 | Proposed route | Healthy response | Failure behavior |
 |---|---|---|
 | `/health/live` | 200 when the process can serve a probe | No dependency calls |
 | `/health/startup` | 200 after host initialization | 503 while initialization is incomplete if reachable |
 | `/health/ready` | 200 when the selected mode can serve traffic | 503 on missing required configuration, dependency failure or timeout |
-| `/api/health` | Preserve the existing mock contract during migration | Keep legacy consumers separate from deployment probes |
 
-Use bounded PostgreSQL checks in database mode. Explicit mock mode can run without PostgreSQL. A production deployment requiring persistence must fail closed if configuration is missing. Keep the one-shot migration job separate and verify its exit status before starting the API. Add Redis checks only when Redis becomes a required dependency. Monitor worker progress separately.
+A production deployment requiring persistence must fail closed if configuration is missing. Keep the one-shot migration job separate and verify its exit status before starting the API. Add Redis checks only when Redis becomes a required dependency. Monitor worker progress separately.
 
 Return minimal public responses without exceptions, hostnames or credentials. Exclude probes from command metrics and suppress repetitive success logs. Move deployment checks to the new routes before reviewing retirement of the legacy contract.

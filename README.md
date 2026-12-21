@@ -4,7 +4,7 @@
 
 Categories is a multiplayer game prototype that explores the engineering challenges behind a shared, real-time experience. Players join a room, answer categories using a common letter, and review their results together. The project demonstrates my approach to software design, with particular attention to reliability, reconciliation, and observability.
 
-The backend is designed as a single ASP.NET Core microservice following Clean Architecture. Domain and application logic are separated from infrastructure concerns such as PostgreSQL persistence and event dispatch. The planned React client will use HTTP for commands and snapshots and SignalR for live updates.
+The backend is designed as a single ASP.NET Core microservice following Clean Architecture. Domain and application logic are separated from infrastructure concerns such as PostgreSQL persistence and event dispatch. The React client uses HTTP for commands and snapshots and SignalR for live updates.
 
 ## Engineering practices and progress
 
@@ -14,7 +14,7 @@ The checklist reflects the current implementation and the work planned for the p
 - [x] **Retry with backoff** — Publication timeouts schedule another attempt using exponential backoff and jitter, with the delay capped at 60 seconds. Retries retain the event ID so consumers can identify repeat deliveries.
 - [ ] **Idempotent event processing** — Handle repeat event deliveries without applying the same effect more than once.
 - [x] **Room management** — Players with anonymous sessions can create, join and read rooms. PostgreSQL stores memberships, versioned join events and receipts for commands with IDs.
-- [x] **Sample responses** — The API provides sample responses for game routes still under development.
+- [x] **Health checks** — `/api/health` reports process liveness and `/api/health/ready` verifies PostgreSQL and migrations.
 - [x] **SignalR room subscriptions** — The hub checks session identity and room membership. A worker delivers committed `PlayerJoined`, `GameStarted`, `AnswersSubmitted` and `RoundReviewStarted` events to subscribed connections on the same API instance.
 - [x] **Game start** — The host can start a lobby with at least two players. Members can read the saved letter, deadline and personalized round snapshot.
 - [x] **Private answer entry** — Players can save, edit and clear individual cells. PostgreSQL stores the draft and retry receipt in one transaction.
@@ -22,7 +22,7 @@ The checklist reflects the current implementation and the work planned for the p
 - [ ] **Live game updates** — Publish subsequent category changes and results to subscribed clients through SignalR.
 - [x] **React frontend foundation** — Build the browser client, local artwork, and anonymous profile session flow. Room and live game integration remain in progress.
 - [ ] **Caching** — Use Redis for short-lived game data and coordination.
-- [ ] **Reconciliation** — Restore a player's view from a personalized snapshot after reconnection and use versions to avoid applying stale responses.
+- [x] **Reconciliation** — After reconnecting, the client reads [the current room](src/BrainTab.Categories.Api/README.md#rooms) with the player's session and ignores older snapshots.
 - [x] **Failure logging** — The outbox worker logs dispatch failures.
 - [ ] **[Observability](docs/observability/README.md)** — Measure command duration and correlate operations by room, round, and command ID to support investigation of delays and failures.
 - [x] **Integration tests** — Tests cover transaction rollback and failed event publication.
