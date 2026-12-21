@@ -21,6 +21,7 @@
 | **Kriterijumi prihvatanja** | List expected behavior, edge cases and the tests or checks that demonstrate completion. |
 | **Dokumentacija i implementacija** | Link relevant documentation, source files and the PR when available. |
 
+- Leave the card in its current list during research and planning. When implementation starts after plan approval, move the matching Trello card to `Doing` before the first file change, including writing a test. If the card is already in `Doing`, leave it there.
 - After confirming that the PR completing the task has been merged, add or update its link under **Dokumentacija i implementacija** using the PR number as the link text (e.g. `PR #123`). Avoid duplicate links. Move the matching Trello card to `Done`. Do not move the card if the PR is still open or was closed without merging.
 
 ## Plan approval and test-driven development
