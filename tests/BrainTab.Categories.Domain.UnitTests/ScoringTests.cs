@@ -11,7 +11,7 @@ public class ScoringTests
     [Test]
     public void ScoresAcceptedDuplicatesOnlyAndRanksTies()
     {
-        var room = Room.Create(Guid.NewGuid(), "K7M4PX", RoomConfiguration.Create(columns: [new("city", "City"), new("name", "Name")]));
+        var room = Room.Create(Guid.NewGuid(), "K7M4PX", TestGame.Configuration(columns: [new("city", "City"), new("name", "Name")]));
         for (var i = 0; i < 3; i++) room.Join(Guid.NewGuid());
         var ids = room.Members.Select(m => m.Id).ToArray();
         var round = Round.Start(room, DateTimeOffset.UtcNow);

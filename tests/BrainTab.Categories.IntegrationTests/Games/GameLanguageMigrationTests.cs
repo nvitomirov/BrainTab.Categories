@@ -35,5 +35,9 @@ public sealed class GameLanguageMigrationTests
             FROM rooms r JOIN room_columns c ON c.room_id = r.id JOIN rounds d ON d.room_id = r.id
             """).SingleAsync();
         result.Should().Be("sr-Latn/Mesto/Lj");
+        var letters = await db.Database.SqlQueryRaw<string>("""
+            SELECT array_to_string(alphabet, ' ') AS "Value" FROM rooms WHERE code = 'LEGACY'
+            """).SingleAsync();
+        letters.Should().Be("A B C Č Ć D Dž Đ E F G H I J K L Lj M N Nj O P R S Š T U V Z Ž");
     }
 }

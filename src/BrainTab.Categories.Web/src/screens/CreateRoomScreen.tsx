@@ -4,20 +4,11 @@ import { useTranslation } from 'react-i18next';
 import React, { useState } from 'react';
 import { HomeButton } from './HomeButton';
 import { MaterialIcon } from './BrandAndAvatars';
-import type { GameLanguage, RoomColumn } from '../api/rooms';
+import type { GameLanguage, LanguageOption, RoomColumn } from '../api/rooms';
 import { GameLanguageField } from './GameLanguageField';
 
-const defaults = [
-  { id: 'city', 'sr-Latn': 'Grad', en: 'City' },
-  { id: 'country', 'sr-Latn': 'Država', en: 'Country' },
-  { id: 'mountain', 'sr-Latn': 'Planina', en: 'Mountain' },
-  { id: 'animal', 'sr-Latn': 'Životinja', en: 'Animal' },
-  { id: 'plant', 'sr-Latn': 'Biljka', en: 'Plant' },
-  { id: 'object', 'sr-Latn': 'Predmet', en: 'Object' },
-  { id: 'name', 'sr-Latn': 'Ime', en: 'Name' },
-];
-
 interface CreateRoomScreenProps {
+  languages: LanguageOption[];
   onBack: () => void;
   onCreateRoom: (maxSeats: number, roundDurationSec: number, columns: RoomColumn[], gameLanguage: GameLanguage) => void;
   serverError: string | null;
@@ -31,6 +22,7 @@ function formatDuration(sec: number): string {
 }
 
 export const CreateRoomScreen: React.FC<CreateRoomScreenProps> = ({
+  languages,
   onBack,
   onCreateRoom,
   serverError,
@@ -39,13 +31,10 @@ export const CreateRoomScreen: React.FC<CreateRoomScreenProps> = ({
   const [durationSec, setDurationSec] = useState(90);
   const { i18n } = useTranslation();
   const [chosenLanguage, setChosenLanguage] = useState<GameLanguage | null>(null);
-  const gameLanguage = chosenLanguage ?? (i18n.resolvedLanguage === 'en' ? 'en' : 'sr-Latn');
+  const language = languages.find(item => item.locale === (chosenLanguage ?? i18n.resolvedLanguage)) ?? languages[0];
   const [custom, setCustom] = useState<RoomColumn[]>([]);
-  const [selected, setSelected] = useState(() => defaults.map(c => c.id));
-  const allCategories = [
-    ...defaults.map(c => ({ id: c.id, name: c[gameLanguage] })),
-    ...custom,
-  ];
+  const [selected, setSelected] = useState(() => language.columns.map(c => c.id));
+  const allCategories = [...language.columns, ...custom];
   const [customInput, setCustomInput] = useState('');
   const [validationError, setValidationError] = useState(false);
 
@@ -74,7 +63,7 @@ export const CreateRoomScreen: React.FC<CreateRoomScreenProps> = ({
     }
     setValidationError(false);
     const byId = new Map(allCategories.map(c => [c.id, c]));
-    onCreateRoom(seats, durationSec, selected.map(id => byId.get(id)!), gameLanguage);
+    onCreateRoom(seats, durationSec, selected.map(id => byId.get(id)!), language.locale);
   };
 
   const errorMessage = validationError ? t('lobby:chooseCategory') : serverError;
@@ -95,7 +84,7 @@ export const CreateRoomScreen: React.FC<CreateRoomScreenProps> = ({
 
       <main className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-6 flex-1 items-start">
         <article className="min-w-0 py-4 sm:px-4 flex flex-col gap-6">
-          <GameLanguageField value={gameLanguage} onSelect={setChosenLanguage} />
+          <GameLanguageField languages={languages} value={language} onSelect={setChosenLanguage} />
           <div className="border-t border-outline-variant" />
 
           <div className="flex items-center justify-between gap-4 flex-wrap">

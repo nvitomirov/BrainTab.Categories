@@ -8,7 +8,7 @@ import { Navigate, Route, Routes, useLocation, useNavigate, useParams } from 're
 import { QueryClient, QueryClientProvider, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '../../api/http';
 import { ActiveGame } from './ActiveGame';
-import { startRound, prepareCreateRoom, getRoom, prepareJoinRoom, type Room } from '../../api/rooms';
+import { startRound, prepareCreateRoom, getGameLanguages, getRoom, prepareJoinRoom, type Room } from '../../api/rooms';
 import { CreateRoomScreen } from '../../screens/CreateRoomScreen';
 import { JoinRoomScreen } from '../../screens/JoinRoomScreen';
 import { WaitingRoomScreen } from '../../screens/WaitingRoomScreen';
@@ -110,11 +110,27 @@ function RoomForm({ expire, create, checking }: SessionProps & { create?: boolea
   const { code } = useParams();
   const navigate = useNavigate();
   const { command, clearError, onCreateRoom, onJoinRoom } = useRoomCommand(checking);
+  const catalog = useQuery({
+    queryKey: ['game-languages'], queryFn: ({ signal }) => getGameLanguages(signal),
+    enabled: !!create, retry: false, staleTime: Infinity, gcTime: 0,
+  });
   useExpiry(command.error, expire);
+  useExpiry(catalog.error, expire);
   const common = { onBack: () => navigate('/'), serverError: roomError(command.error) };
+  if (create && !catalog.data) {
+    return <main className="game-sheet lined-paper mx-auto max-w-md p-6 space-y-4">
+      <button type="button" className="underline" onClick={common.onBack}>{t('common:home')}</button>
+      {catalog.isError ? <>
+        <p role="alert">{t('lobby:catalogError')}</p>
+        <button type="button" className="game-action bg-primary text-on-primary" onClick={() => void catalog.refetch()}>
+          {t('lobby:catalogRetry')}
+        </button>
+      </> : <p role="status">{t('lobby:catalogLoading')}</p>}
+    </main>;
+  }
   return <fieldset disabled={checking || command.isPending} className="min-w-0 border-0 p-0 m-0">
     {command.isPending && <p role="status" className="game-message">{t('lobby:connecting')}</p>}
-    {create ? <CreateRoomScreen {...common} onCreateRoom={onCreateRoom} />
+    {create && catalog.data ? <CreateRoomScreen {...common} languages={catalog.data} onCreateRoom={onCreateRoom} />
       : <JoinRoomScreen {...common} initialCode={code} onGoCreate={() => navigate('/create')}
           onJoinRoom={onJoinRoom} onClearError={clearError} />}
   </fieldset>;
@@ -273,6 +289,7 @@ function RoomSession({ expire, wake, checking, onEnd }: RecoveryProps & { onEnd:
       code: room.roomCode, invitationPath: room.invitationPath, hostId: room.hostPlayerId,
       maxSeats: room.configuration.playerCapacity, roundDurationSec: room.configuration.roundDurationSeconds,
       categories: room.configuration.columns, gameLanguage: room.configuration.gameLanguage,
+      alphabet: room.configuration.alphabet,
       players: room.members.filter(m => m.isActive).map(member => ({
         id: member.playerId, nickname: member.nickname, connected: member.status === 'connected',
         avatar: AVATAR_OPTIONS.find(a => a.id === member.avatar)?.id ?? 'koala',

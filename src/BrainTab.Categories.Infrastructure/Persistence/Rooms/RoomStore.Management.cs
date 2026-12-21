@@ -35,16 +35,37 @@ public sealed partial class RoomStore
             return await ReadViewAsync(room, version + 1, participantId, cancellationToken);
         }, cancellationToken);
 
-    public Task<RoomView> CreateAsync(Guid participantId, RoomConfiguration configuration, Guid commandId,
+    public Task<RoomView> CreateAsync(Guid participantId, RoomSelection selection, Guid commandId,
         CancellationToken cancellationToken)
     {
-        // Keep the original serialized request shape for retries of pre-upgrade Serbian rooms.
-        object create = configuration.GameLanguage == GameLanguages.Serbian
-            ? new { configuration.PlayerCapacity, configuration.Columns, configuration.RoundDuration,
-                configuration.ReviewDurationPerCategory }
-            : configuration;
-        return commands.ExecuteAsync(participantId, commandId, new { create },
-            () => CreateRoomAsync(participantId, configuration, cancellationToken), cancellationToken);
+        // Resolve labels and letters only on a new command, never when replaying a saved response.
+        return commands.ExecuteAsync(participantId, commandId, new { create = selection }, async () =>
+        {
+            var languages = await ReadLanguagesAsync(cancellationToken);
+            var language = languages.SingleOrDefault(item => item.Locale == selection.Locale)
+                ?? throw new ApplicationRequestException(ApplicationRequestFailure.Invalid, "Choose a supported game language.");
+            return await CreateRoomAsync(participantId, RoomConfiguration.Create(language, selection), cancellationToken);
+        }, cancellationToken, receipt => LegacyCreateRequestAsync(selection, receipt, cancellationToken));
+    }
+
+    private async Task<object?> LegacyCreateRequestAsync(RoomSelection selection, RoomView receipt, CancellationToken token)
+    {
+        if (receipt.Alphabet is not null || receipt.Columns is null || receipt.GameLanguage != selection.Locale) return null;
+        // Before the catalog, the request hash used the resolved defaults in their original property order.
+        var keys = await database.Set<DefaultCategory>().OrderBy(c => c.SortOrder).Select(c => c.Id).ToArrayAsync(token);
+        if (selection.Columns is null && !receipt.Columns.Select(c => c.Key).SequenceEqual(keys)) return null;
+        var columns = selection.Columns ?? receipt.Columns;
+        if (selection.GameLanguage is not null)
+        {
+            var original = receipt.Columns.Where(c => keys.Contains(c.Key)).ToDictionary(c => c.Key);
+            columns = columns.Select(c => original.GetValueOrDefault(c.Key, c)).ToArray();
+        }
+        var reviewDurationPerCategory = RoomConfiguration.DefaultReviewDurationPerCategory;
+        object create = selection.Locale == GameLanguage.DefaultLocale
+            ? new { selection.PlayerCapacity, Columns = columns, selection.RoundDuration, ReviewDurationPerCategory = reviewDurationPerCategory }
+            : new { selection.PlayerCapacity, GameLanguage = selection.Locale, Columns = columns,
+                selection.RoundDuration, ReviewDurationPerCategory = reviewDurationPerCategory };
+        return new { create };
     }
 
     public Task<RoomView> JoinAsync(Guid participantId, string code, Guid commandId,
@@ -194,7 +215,7 @@ public sealed partial class RoomStore
         return new RoomView(room.Id, room.Code, version, room.Status, current.Id, room.HostMemberId,
             room.PlayerCapacity, (int)room.Configuration.RoundDuration.TotalSeconds,
             (int)room.Configuration.ReviewDurationPerCategory.TotalSeconds, room.Columns.ToArray(), members, round,
-            room.Configuration.GameLanguage);
+            room.Configuration.GameLanguage, room.Configuration.Alphabet.ToArray());
     }
 
     private async Task<RoomRoundView?> ReadRoundAsync(Room room, Guid memberId, CancellationToken cancellationToken, Guid? roundId)

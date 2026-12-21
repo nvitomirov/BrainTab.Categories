@@ -12,12 +12,12 @@ namespace BrainTab.Categories.Infrastructure.UnitTests.Persistence;
 public class CategoriesDbContextTests
 {
     [Test]
-    public void RoundLetter_AllowsSerbianDigraphs()
+    public void RoundLetter_StoresCatalogEntriesIncludingDigraphsAndTrigraphs()
     {
         using var db = CreateContext();
         var letter = db.Model.FindEntityType(typeof(Round))!.FindProperty("Letter");
         letter.Should().NotBeNull();
-        letter!.GetMaxLength().Should().Be(2);
+        letter!.GetColumnType().Should().Be("text");
         letter.IsNullable.Should().BeFalse();
     }
 

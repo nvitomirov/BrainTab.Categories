@@ -63,7 +63,7 @@ public sealed class RoomHandlerTests
 
     private sealed class UnexpectedStore : IRoomStore
     {
-        public Task<RoomView> CreateAsync(Guid participantId, RoomConfiguration configuration, Guid commandId,
+        public Task<RoomView> CreateAsync(Guid participantId, RoomSelection selection, Guid commandId,
             CancellationToken cancellationToken) => throw new AssertionException("Unexpected room creation.");
 
         public Task<RoomView> JoinAsync(Guid participantId, string code, Guid commandId,

@@ -19,7 +19,7 @@ On the first visit, a player chooses a nickname and optional avatar. With that p
 | Capacity | 2–8 players; default 4 |
 | Answer entry | Default 90 seconds; configurable from 30 seconds to 5 minutes |
 | Review | Up to 15 seconds per category, 3 seconds if empty |
-| Alphabet | English uses 26 letters A–Z. Serbian Latin uses 30 letters including Č, Ć, Dž, Đ, Lj, Nj, Š and Ž. |
+| Alphabet | The server copies the selected catalog alphabet when the host creates a room. The initial catalog has 26 English letters and 30 Serbian Latin letters including Č, Ć, Dž, Đ, Lj, Nj, Š and Ž. |
 | Entry | Case-insensitive short code and invitation route containing the code |
 | Return | The same valid session restores the player's place |
 | Host departure | The earliest joined active player takes over the role |

@@ -98,7 +98,7 @@ public sealed class ReviewHandlerTests
 
     private static (Room Room, Round Round, RoomMember Guest) PrepareRound(bool guestAnswersCity = true)
     {
-        var configuration = RoomConfiguration.Create(columns: [new("city", "City"), new("country", "Country")]);
+        var configuration = TestGame.Configuration(columns: [new("city", "City"), new("country", "Country")]);
         var room = Room.Create(Guid.NewGuid(), "K7M4PX", configuration);
         room.Join(Guid.NewGuid());
         var guest = room.Members[1];

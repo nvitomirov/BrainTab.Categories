@@ -21,6 +21,7 @@ public sealed class CategoriesDbContext(DbContextOptions<CategoriesDbContext> op
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.ApplyConfiguration(new RoomMapping());
+        GameCatalogMapping.Configure(modelBuilder);
         modelBuilder.Entity<RoomConnection>().HasOne<RoomMember>().WithOne().HasForeignKey<RoomConnection>(c => c.MemberId);
         modelBuilder.Entity<RoomConnection>().HasIndex(c => c.ConnectionId);
         modelBuilder.Entity<RoomConnection>().HasIndex(c => c.ExpiresAt);

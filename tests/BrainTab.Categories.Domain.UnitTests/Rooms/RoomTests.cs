@@ -13,7 +13,7 @@ public class RoomTests
     [Test]
     public void Join_AfterStartAllowsNewMembersUpToCapacity()
     {
-        var room = Room.Create(Guid.NewGuid(), InvitationCode);
+        var room = TestGame.CreateRoom(Guid.NewGuid(), InvitationCode);
         var guest = Guid.NewGuid();
         room.Join(guest);
         room.StartGame(room.HostMemberId);
@@ -28,7 +28,7 @@ public class RoomTests
     [Test]
     public void Create_AssignsProvidedCode()
     {
-        var room = Room.Create(Guid.NewGuid(), InvitationCode);
+        var room = TestGame.CreateRoom(Guid.NewGuid(), InvitationCode);
 
         room.Code.Should().Be(InvitationCode);
     }
@@ -36,7 +36,7 @@ public class RoomTests
     [Test]
     public void Create_StartsRoomInLobby()
     {
-        var room = Room.Create(Guid.NewGuid(), InvitationCode);
+        var room = TestGame.CreateRoom(Guid.NewGuid(), InvitationCode);
 
         room.Status.Should().Be(RoomStatus.Lobby);
     }
@@ -44,7 +44,7 @@ public class RoomTests
     [Test]
     public void Create_SetsDefaultColumnsInOrder()
     {
-        var room = Room.Create(Guid.NewGuid(), InvitationCode);
+        var room = TestGame.CreateRoom(Guid.NewGuid(), InvitationCode);
 
         room.Columns.Should().Equal(
             new RoomColumn("city", "Grad"),
@@ -60,12 +60,12 @@ public class RoomTests
     public void Create_AllowsAppendingACustomColumnToTheDefaultColumns()
     {
         var river = new RoomColumn("custom-river", "Reka");
-        var configuration = RoomConfiguration.Create(
-            columns: [.. RoomConfiguration.DefaultColumns, river]);
+        var configuration = TestGame.Configuration(
+            columns: [.. TestGame.Serbian.Columns, river]);
 
         var room = Room.Create(Guid.NewGuid(), InvitationCode, configuration);
 
-        room.Columns.Should().Equal(RoomConfiguration.DefaultColumns.Append(river));
+        room.Columns.Should().Equal(TestGame.Serbian.Columns.Append(river));
     }
 
     [Test]
@@ -74,7 +74,7 @@ public class RoomTests
         var country = new RoomColumn("country", "Država");
         var city = new RoomColumn("city", "Grad");
         var columns = new List<RoomColumn> { country, city };
-        var configuration = RoomConfiguration.Create(playerCapacity: 3, columns: columns);
+        var configuration = TestGame.Configuration(playerCapacity: 3, columns: columns);
 
         var room = Room.Create(Guid.NewGuid(), InvitationCode, configuration);
 
@@ -87,7 +87,7 @@ public class RoomTests
     {
         var city = new RoomColumn("city", "Grad");
         var columns = new List<RoomColumn> { city };
-        var configuration = RoomConfiguration.Create(columns: columns);
+        var configuration = TestGame.Configuration(columns: columns);
         var room = Room.Create(Guid.NewGuid(), InvitationCode, configuration);
 
         columns.Clear();
@@ -100,7 +100,7 @@ public class RoomTests
     {
         var participantId = Guid.NewGuid();
 
-        var room = Room.Create(participantId, InvitationCode);
+        var room = TestGame.CreateRoom(participantId, InvitationCode);
 
         var host = room.Members.Should().ContainSingle().Which;
         host.ParticipantId.Should().Be(participantId);
@@ -111,7 +111,7 @@ public class RoomTests
     [Test]
     public void Create_RejectsAnEmptyParticipantId()
     {
-        Action createRoom = () => Room.Create(Guid.Empty, InvitationCode);
+        Action createRoom = () => TestGame.CreateRoom(Guid.Empty, InvitationCode);
 
         createRoom.Should().Throw<ArgumentException>()
             .WithParameterName("participantId");
@@ -122,8 +122,8 @@ public class RoomTests
     {
         var participant = Participant.Create("Ana");
 
-        var firstRoom = Room.Create(participant.Id, InvitationCode);
-        var secondRoom = Room.Create(participant.Id, "M3X7KP");
+        var firstRoom = TestGame.CreateRoom(participant.Id, InvitationCode);
+        var secondRoom = TestGame.CreateRoom(participant.Id, "M3X7KP");
 
         var firstMember = firstRoom.Members.Single();
         var secondMember = secondRoom.Members.Single();
@@ -137,7 +137,7 @@ public class RoomTests
     [TestCase(8)]
     public void Create_CountsTheHostAsOnePlayerWithinTheSelectedCapacity(int playerCapacity)
     {
-        var room = Room.Create(Guid.NewGuid(), InvitationCode, playerCapacity);
+        var room = TestGame.CreateRoom(Guid.NewGuid(), InvitationCode, playerCapacity);
 
         room.PlayerCapacity.Should().Be(playerCapacity);
         room.PlayerCount.Should().Be(1);
@@ -146,7 +146,7 @@ public class RoomTests
     [Test]
     public void Create_DefaultsToFourPlayerCapacity()
     {
-        var room = Room.Create(Guid.NewGuid(), InvitationCode);
+        var room = TestGame.CreateRoom(Guid.NewGuid(), InvitationCode);
 
         room.PlayerCapacity.Should().Be(4);
     }
@@ -155,7 +155,7 @@ public class RoomTests
     [TestCase(9)]
     public void Create_RejectsCapacityOutsideTwoToEightPlayers(int playerCapacity)
     {
-        Action createRoom = () => Room.Create(Guid.NewGuid(), InvitationCode, playerCapacity);
+        Action createRoom = () => TestGame.CreateRoom(Guid.NewGuid(), InvitationCode, playerCapacity);
 
         createRoom.Should().Throw<ArgumentOutOfRangeException>()
             .WithParameterName("playerCapacity");
@@ -166,7 +166,7 @@ public class RoomTests
     {
         var host = Participant.Create("Ana");
         var guest = Participant.Create("Ana");
-        var room = Room.Create(host.Id, InvitationCode);
+        var room = TestGame.CreateRoom(host.Id, InvitationCode);
 
         var added = room.Join(guest.Id);
 
@@ -182,7 +182,7 @@ public class RoomTests
     [Test]
     public void Join_KeepsTheExistingMembershipWhenRetriedInAFullRoom()
     {
-        var room = Room.Create(Guid.NewGuid(), InvitationCode, playerCapacity: 2);
+        var room = TestGame.CreateRoom(Guid.NewGuid(), InvitationCode, playerCapacity: 2);
         var guestId = Guid.NewGuid();
         room.Join(guestId);
         var guestMemberId = room.Members.Single(member => member.ParticipantId == guestId).Id;
@@ -198,7 +198,7 @@ public class RoomTests
     [Test]
     public void Join_RejectsANewParticipantWhenTheRoomIsFull()
     {
-        var room = Room.Create(Guid.NewGuid(), InvitationCode, playerCapacity: 2);
+        var room = TestGame.CreateRoom(Guid.NewGuid(), InvitationCode, playerCapacity: 2);
         room.Join(Guid.NewGuid());
         var thirdParticipantId = Guid.NewGuid();
 
@@ -214,7 +214,7 @@ public class RoomTests
     [Test]
     public void Join_RejectsAnEmptyParticipantId()
     {
-        var room = Room.Create(Guid.NewGuid(), InvitationCode);
+        var room = TestGame.CreateRoom(Guid.NewGuid(), InvitationCode);
 
         Action join = () => room.Join(Guid.Empty);
 
@@ -226,7 +226,7 @@ public class RoomTests
     [Test]
     public void StartGame_RejectsAGuestWithoutChangingTheRoomStatus()
     {
-        var room = Room.Create(Guid.NewGuid(), InvitationCode);
+        var room = TestGame.CreateRoom(Guid.NewGuid(), InvitationCode);
         var guestParticipantId = Guid.NewGuid();
         room.Join(guestParticipantId);
         var guestMember = room.Members.Single(member => member.ParticipantId == guestParticipantId);
@@ -240,7 +240,7 @@ public class RoomTests
     [Test]
     public void StartGame_MovesTheRoomToInGameAndReturnsAnEventWhenTheHostStartsIt()
     {
-        var room = Room.Create(Guid.NewGuid(), InvitationCode, playerCapacity: 4);
+        var room = TestGame.CreateRoom(Guid.NewGuid(), InvitationCode, playerCapacity: 4);
         room.Join(Guid.NewGuid());
 
         var gameStarted = room.StartGame(room.HostMemberId);
@@ -252,7 +252,7 @@ public class RoomTests
     [Test]
     public void StartGame_RejectsTheHostWhenThereIsOnlyOnePlayer()
     {
-        var room = Room.Create(Guid.NewGuid(), InvitationCode);
+        var room = TestGame.CreateRoom(Guid.NewGuid(), InvitationCode);
 
         Action start = () => room.StartGame(room.HostMemberId);
 
@@ -263,7 +263,7 @@ public class RoomTests
     [Test]
     public void StartGame_RejectsASecondStart()
     {
-        var room = Room.Create(Guid.NewGuid(), InvitationCode);
+        var room = TestGame.CreateRoom(Guid.NewGuid(), InvitationCode);
         room.Join(Guid.NewGuid());
         room.StartGame(room.HostMemberId);
 

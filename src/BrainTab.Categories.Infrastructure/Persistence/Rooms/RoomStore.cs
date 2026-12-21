@@ -6,7 +6,7 @@ using BrainTab.Categories.Infrastructure.Persistence.Configurations;
 namespace BrainTab.Categories.Infrastructure.Persistence.Rooms;
 
 public sealed partial class RoomStore(CategoriesDbContext database, CommandExecutor commands,
-    IGameStore games, TimeProvider clock, LifecycleSettings? settings = null) : IRoomStore, IRoomLifecycle
+    IGameStore games, TimeProvider clock, LifecycleSettings? settings = null) : IRoomStore, IRoomLifecycle, IGameLanguageCatalog
 {
     private LifecycleSettings Settings { get; } = settings ?? new();
 

@@ -21,4 +21,7 @@
     <ProjectReference Include="../../src/BrainTab.Categories.Api/BrainTab.Categories.Api.csproj" />
     <ProjectReference Include="../../src/BrainTab.Categories.Infrastructure/BrainTab.Categories.Infrastructure.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../TestGame.cs" Link="TestGame.cs" />
+  </ItemGroup>
 </Project>

@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next';
+import { catalog } from './previewLanguages';
 import { PlayerContext } from '../components/GameLayout';
 import { HomeScreen } from '../screens/HomeScreen';
 import { CreateRoomScreen } from '../screens/CreateRoomScreen';
@@ -52,12 +53,14 @@ function PreviewContent({ screen, room, playerId }: { screen: string; room: Room
   switch (screen) {
     case 'home-first': return <HomeScreen profile={{ nickname: '', avatar: 'koala' }} onProfileChange={noop}
       invitedRoomCode={null} profileReadOnly={false} onContinue={noop} />;
-    case 'create': return <CreateRoomScreen onBack={noop} onCreateRoom={noop} serverError={null} />;
+    case 'create': return <CreateRoomScreen onBack={noop} onCreateRoom={noop} serverError={null}
+      languages={catalog} />;
     case 'join': return <JoinRoomScreen onBack={noop} onGoCreate={noop} onJoinRoom={noop}
       serverError={null} onClearError={noop} />;
     case 'waiting-full':
     case 'waiting': return <WaitingRoomScreen room={{
-      ...room, gameLanguage: 'sr-Latn', categories: room.categories.map(name => ({ id: name, name })),
+      ...room, gameLanguage: catalog[0].locale, alphabet: catalog[0].alphabet,
+      categories: room.categories.map(name => ({ id: name, name })),
     }} playerId={playerId} onLeave={noop} onStartRound={noop} />;
     case 'round-offline':
     case 'round': return <RoundScreen room={{ ...room, phase: 'answering' }} playerId={playerId}

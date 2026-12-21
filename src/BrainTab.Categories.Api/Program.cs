@@ -15,6 +15,7 @@ using BrainTab.Categories.Application.Diagnostics;
 using BrainTab.Categories.Application.Games.Commands.StartGame;
 using BrainTab.Categories.Application.Participants;
 using BrainTab.Categories.Application.Rooms;
+using BrainTab.Categories.Application.Rooms.Queries.GetGameLanguages;
 using BrainTab.Categories.Application.Rounds.Commands.SaveAnswer;
 using BrainTab.Categories.Application.Rounds.Commands.SubmitRoundAnswers;
 using BrainTab.Categories.Infrastructure.Persistence;
@@ -111,6 +112,8 @@ static WebApplication BuildApi(WebApplicationBuilder builder, string? postgres)
         builder.Services.AddHostedService<RoomLifecycleWorker>();
         builder.Services.AddOutboxProcessing<LifecycleOutboxHandler>();
         builder.Services.AddScoped<CreateRoomHandler>();
+        builder.Services.AddScoped<IGameLanguageCatalog>(sp => sp.GetRequiredService<RoomStore>());
+        builder.Services.AddScoped<GetGameLanguagesHandler>();
         builder.Services.AddScoped<JoinRoomHandler>();
         builder.Services.AddScoped<GetRoomHandler>();
         builder.Services.AddScoped<IParticipantSessionStore, ParticipantSessionStore>();
@@ -173,6 +176,11 @@ static WebApplication BuildApi(WebApplicationBuilder builder, string? postgres)
         .WithSummary("Renew the participant session")
         .WithDescription("Renews the participant session and returns the participant profile and expiration time.");
 
+    api.MapGet("/game-languages", async ([FromServices] GetGameLanguagesHandler? handler, CancellationToken token) =>
+        handler is null ? Results.StatusCode(503) : Results.Ok(await handler.HandleAsync(token)))
+        .Produces<GameLanguageOption[]>().Produces(503)
+        .WithSummary("List playable game languages")
+        .WithDescription("Returns each available locale, its ordered alphabet and translated default categories. Use the locale when creating a room.");
     var rooms = api.MapGroup("/rooms").AddEndpointFilter(ApplicationRequestFilter.InvokeAsync);
     rooms.MapPost("", RoomEndpoints.CreateAsync)
         .WithMetadata(new CommandMetadata(GameCommand.CreateRoom))

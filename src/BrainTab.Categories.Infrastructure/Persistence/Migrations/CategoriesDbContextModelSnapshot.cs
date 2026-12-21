@@ -164,8 +164,7 @@ namespace BrainTab.Categories.Infrastructure.Persistence.Migrations
 
                     b.Property<string>("Letter")
                         .IsRequired()
-                        .HasMaxLength(2)
-                        .HasColumnType("character varying(2)")
+                        .HasColumnType("text")
                         .HasColumnName("letter");
 
                     b.Property<int>("Number")
@@ -220,6 +219,62 @@ namespace BrainTab.Categories.Infrastructure.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("rounds", (string)null);
+                });
+
+            modelBuilder.Entity("BrainTab.Categories.Infrastructure.Persistence.Configurations.DefaultCategory", b =>
+                {
+                    b.Property<string>("Id")
+                        .HasColumnType("text")
+                        .HasColumnName("id");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer")
+                        .HasColumnName("sort_order");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SortOrder")
+                        .IsUnique();
+
+                    b.ToTable("default_categories", (string)null);
+                });
+
+            modelBuilder.Entity("BrainTab.Categories.Infrastructure.Persistence.Configurations.DefaultCategoryTranslation", b =>
+                {
+                    b.Property<string>("CategoryId")
+                        .HasColumnType("text")
+                        .HasColumnName("category_id");
+
+                    b.Property<string>("Locale")
+                        .HasColumnType("text")
+                        .HasColumnName("locale");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("name");
+
+                    b.HasKey("CategoryId", "Locale");
+
+                    b.HasIndex("Locale");
+
+                    b.ToTable("default_category_translations", (string)null);
+                });
+
+            modelBuilder.Entity("BrainTab.Categories.Infrastructure.Persistence.Configurations.GameAlphabet", b =>
+                {
+                    b.Property<string>("Locale")
+                        .HasColumnType("text")
+                        .HasColumnName("locale");
+
+                    b.PrimitiveCollection<string[]>("Alphabet")
+                        .IsRequired()
+                        .HasColumnType("text[]")
+                        .HasColumnName("alphabet");
+
+                    b.HasKey("Locale");
+
+                    b.ToTable("game_alphabets", (string)null);
                 });
 
             modelBuilder.Entity("BrainTab.Categories.Infrastructure.Persistence.Outbox.OutboxMessage", b =>
@@ -412,8 +467,7 @@ namespace BrainTab.Categories.Infrastructure.Persistence.Migrations
                             b1.Property<string>("GameLanguage")
                                 .IsRequired()
                                 .ValueGeneratedOnAdd()
-                                .HasMaxLength(7)
-                                .HasColumnType("character varying(7)")
+                                .HasColumnType("text")
                                 .HasDefaultValue("sr-Latn")
                                 .HasColumnName("game_language");
 
@@ -424,6 +478,11 @@ namespace BrainTab.Categories.Infrastructure.Persistence.Migrations
                             b1.Property<long>("RoundDuration")
                                 .HasColumnType("bigint")
                                 .HasColumnName("round_duration_ticks");
+
+                            b1.PrimitiveCollection<string[]>("_alphabet")
+                                .IsRequired()
+                                .HasColumnType("text[]")
+                                .HasColumnName("alphabet");
 
                             b1.HasKey("RoomId");
 
@@ -585,6 +644,21 @@ namespace BrainTab.Categories.Infrastructure.Persistence.Migrations
                     b.Navigation("Submissions");
 
                     b.Navigation("Votes");
+                });
+
+            modelBuilder.Entity("BrainTab.Categories.Infrastructure.Persistence.Configurations.DefaultCategoryTranslation", b =>
+                {
+                    b.HasOne("BrainTab.Categories.Infrastructure.Persistence.Configurations.DefaultCategory", null)
+                        .WithMany()
+                        .HasForeignKey("CategoryId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("BrainTab.Categories.Infrastructure.Persistence.Configurations.GameAlphabet", null)
+                        .WithMany()
+                        .HasForeignKey("Locale")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("BrainTab.Categories.Infrastructure.Persistence.Rooms.RoomCommandReceipt", b =>

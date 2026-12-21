@@ -396,7 +396,7 @@ public class OutboxDispatchTests
 
     private async Task<(StartGameResult Result, Guid MessageId)> StartGameAsync(DateTimeOffset? startedAt = null)
     {
-        var room = Room.Create(Guid.NewGuid(), Guid.NewGuid().ToString("N"));
+        var room = TestGame.CreateRoom(Guid.NewGuid(), Guid.NewGuid().ToString("N"));
         room.Join(Guid.NewGuid());
         await using var database = new CategoriesDbContext(_options);
         await RoomStoreFactory.Create(database).AddRoomAsync(room);

@@ -125,7 +125,7 @@ public class StartGamePersistenceTests
     [Test]
     public async Task AddRoomAsync_PersistsSeparateRoomsCreatedWithTheSameConfiguration()
     {
-        var configuration = RoomConfiguration.Create();
+        var configuration = TestGame.Configuration();
         var first = Room.Create(Guid.NewGuid(), Guid.NewGuid().ToString("N"), configuration);
         var second = Room.Create(Guid.NewGuid(), Guid.NewGuid().ToString("N"), configuration);
         await using (var db = new CategoriesDbContext(_options))
@@ -753,7 +753,7 @@ public class StartGamePersistenceTests
 
     private async Task<Room> SaveLobbyAsync()
     {
-        var configuration = RoomConfiguration.Create(
+        var configuration = TestGame.Configuration(
             columns: [new("country", "Država"), new("city", "Grad")],
             roundDuration: TimeSpan.FromMinutes(2));
         var room = Room.Create(Guid.NewGuid(), Guid.NewGuid().ToString("N"), configuration);

@@ -62,7 +62,7 @@ public sealed class Round
     public static Round Start(Room room, DateTimeOffset startedAt)
     {
         ArgumentNullException.ThrowIfNull(room);
-        var alphabet = GameLanguages.AlphabetFor(room.Configuration.GameLanguage);
+        var alphabet = room.Configuration.Alphabet;
         var index = System.Security.Cryptography.RandomNumberGenerator.GetInt32(alphabet.Count);
         return Start(room, startedAt, alphabet[index]);
     }
@@ -70,7 +70,7 @@ public sealed class Round
     public static Round Start(Room room, DateTimeOffset startedAt, string letter)
     {
         ArgumentNullException.ThrowIfNull(room);
-        if (!GameLanguages.AlphabetFor(room.Configuration.GameLanguage).Contains(letter, StringComparer.Ordinal))
+        if (!room.Configuration.Alphabet.Contains(letter, StringComparer.Ordinal))
         {
             throw new ArgumentException("Choose a letter from the current alphabet.", nameof(letter));
         }

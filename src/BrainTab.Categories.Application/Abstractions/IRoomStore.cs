@@ -7,7 +7,7 @@ namespace BrainTab.Categories.Application.Abstractions;
 
 public interface IRoomStore
 {
-    Task<RoomView> CreateAsync(Guid participantId, RoomConfiguration configuration, Guid commandId, CancellationToken cancellationToken);
+    Task<RoomView> CreateAsync(Guid participantId, RoomSelection selection, Guid commandId, CancellationToken cancellationToken);
     Task<RoomView> JoinAsync(Guid participantId, string code, Guid commandId, CancellationToken cancellationToken);
     Task<RoomView> StartAsync(Guid participantId, string code, Guid commandId,
         Func<Room, StartGameResult> start, CancellationToken cancellationToken);

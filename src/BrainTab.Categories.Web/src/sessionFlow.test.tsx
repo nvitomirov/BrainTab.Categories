@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import App from './App';
+import { catalog } from './design/previewLanguages';
 
 const profile = { playerId: 'participant', nickname: 'Ana', avatar: 'fox', mock: false };
 afterEach(() => {
@@ -13,7 +14,8 @@ it('opens a direct create link after restoring and renewing the session', async 
   window.history.replaceState(null, '', '/create');
   const request = vi.fn().mockResolvedValueOnce(Response.json(profile))
     .mockResolvedValueOnce(Response.json({ participant: profile, expiresAt: new Date(Date.now() + 86400000), mock: false }));
-  vi.stubGlobal('fetch', request);
+  vi.stubGlobal('fetch', (url: string, ...args: unknown[]) =>
+    url === '/api/game-languages' ? Promise.resolve(Response.json(catalog)) : request(url, ...args));
   render(<App />);
   await waitFor(() => expect(request).toHaveBeenCalledWith('/api/session/renew',
     expect.objectContaining({ method: 'POST', credentials: 'include' })));
@@ -24,7 +26,8 @@ function firstVisit(path: string) {
   window.history.replaceState(null, '', path);
   const request = vi.fn().mockResolvedValueOnce(new Response(null, { status: 401 }))
     .mockResolvedValueOnce(Response.json(profile));
-  vi.stubGlobal('fetch', request);
+  vi.stubGlobal('fetch', (url: string, ...args: unknown[]) =>
+    url === '/api/game-languages' ? Promise.resolve(Response.json(catalog)) : request(url, ...args));
   render(<App />);
 }
 

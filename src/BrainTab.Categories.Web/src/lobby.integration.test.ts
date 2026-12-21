@@ -2,7 +2,7 @@
 import { HubConnectionBuilder } from '@microsoft/signalr';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createProfile, getProfile, renewSession } from './api/profile';
-import { type Room, prepareCreateRoom, getRoom, prepareJoinRoom, startRound, saveAnswer, submitAnswers, castVote, confirmNextRound } from './api/rooms';
+import { type Room, getGameLanguages, prepareCreateRoom, getRoom, prepareJoinRoom, startRound, saveAnswer, submitAnswers, castVote, confirmNextRound } from './api/rooms';
 
 const origin = process.env.BRAINTAB_LOBBY_TEST_URL;
 const http = globalThis.fetch;
@@ -73,8 +73,12 @@ it.skipIf(!origin)('persists two independent memberships across fresh reads', as
   host.use();
   const ana = await createProfile({ nickname: 'Ana', avatar: 'fox' });
   expect((await renewSession()).participant).toEqual(ana);
-  const columns = [{ id: 'city', name: 'City' }, { id: 'custom-1', name: 'Reka' }];
-  const room = await prepareCreateRoom(4, 90, columns, 'en')();
+  const languages = await getGameLanguages();
+  const english = languages.find(item => item.locale === 'en')!;
+  expect(english.columns[0]).toEqual({ id: 'city', name: 'City' });
+  const columns = [english.columns[0], { id: 'custom-1', name: 'Reka' }];
+  const room = await prepareCreateRoom(4, 90, columns, english.locale)();
+  expect(room.configuration.alphabet).toEqual(english.alphabet);
   expect(room.currentPlayerId).toBe(room.hostPlayerId);
   const read = () => getRoom(room.roomCode, AbortSignal.timeout(5000));
   guest.use();

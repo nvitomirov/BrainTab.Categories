@@ -17,4 +17,7 @@
   <ItemGroup>
     <ProjectReference Include="../../src/BrainTab.Categories.Application/BrainTab.Categories.Application.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../TestGame.cs" Link="TestGame.cs" />
+  </ItemGroup>
 </Project>

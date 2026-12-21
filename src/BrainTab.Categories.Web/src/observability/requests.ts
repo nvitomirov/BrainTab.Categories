@@ -4,6 +4,7 @@ import { logger } from './logger';
 
 const outcomes: Record<Operation, { success?: EventName; failure: EventName }> = {
   profile: { failure: 'session.load_failed' },
+  gameLanguages: { failure: 'room.catalog_load_failed' },
   createProfile: { success: 'session.created', failure: 'session.create_failed' },
   renew: { success: 'session.renewed', failure: 'session.renew_failed' },
   createRoom: { success: 'room.created', failure: 'room.create_failed' },

@@ -98,7 +98,7 @@ public class RoundAnsweringHandlerTests
 
     private static (Round Round, Guid Host, Guid Guest) StartRound()
     {
-        var room = Room.Create(Guid.NewGuid(), "K7M4PX");
+        var room = TestGame.CreateRoom(Guid.NewGuid(), "K7M4PX");
         room.Join(Guid.NewGuid());
         return (Round.Start(room, StartedAt), room.HostMemberId, room.Members[1].Id);
     }

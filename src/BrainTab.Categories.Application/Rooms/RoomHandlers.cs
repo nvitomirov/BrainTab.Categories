@@ -10,22 +10,18 @@ public sealed class CreateRoomHandler(ICurrentParticipant current, IRoomStore ro
         IReadOnlyList<RoomColumn>? columns, string? gameLanguage, CancellationToken cancellationToken)
     {
         var participantId = RoomRequest.RequireParticipant(current);
-        RoomConfiguration configuration;
+        RoomSelection selection;
         try
         {
-            configuration = RoomConfiguration.Create(capacity ?? RoomConfiguration.DefaultPlayerCapacity,
+            selection = new RoomSelection(capacity ?? RoomConfiguration.DefaultPlayerCapacity,
                 columns, seconds is int duration ? TimeSpan.FromSeconds(duration) : null, gameLanguage);
-        }
-        catch (ArgumentOutOfRangeException error) when (error.ParamName == nameof(gameLanguage))
-        {
-            throw new ApplicationRequestException(ApplicationRequestFailure.Invalid, "Choose a supported game language.");
         }
         catch (ArgumentException)
         {
             throw new ApplicationRequestException(ApplicationRequestFailure.Invalid, "Check the room capacity, round duration and selected columns.");
         }
 
-        return rooms.CreateAsync(participantId, configuration, RoomRequest.ValidateCommandId(commandId), cancellationToken);
+        return rooms.CreateAsync(participantId, selection, RoomRequest.ValidateCommandId(commandId), cancellationToken);
     }
 }
 

@@ -15,6 +15,7 @@ interface WaitingRoomScreenProps {
     roundDurationSec: number;
     categories: RoomColumn[];
     gameLanguage: GameLanguage;
+    alphabet?: string[] | null;
     hostId: string;
     players: { id: string; nickname: string; avatar: AvatarId; connected: boolean }[];
   };
@@ -113,7 +114,7 @@ export const WaitingRoomScreen: React.FC<WaitingRoomScreenProps> = ({
                 {t('lobby:duration', { roundDurationSec: room.roundDurationSec })}
               </span>
             </div>
-            <GameLanguageSummary language={room.gameLanguage} />
+            <GameLanguageSummary language={room.gameLanguage} alphabet={room.alphabet} />
             <div className="flex flex-wrap gap-1.5">
               {room.categories.map((cat) => (
                 <span

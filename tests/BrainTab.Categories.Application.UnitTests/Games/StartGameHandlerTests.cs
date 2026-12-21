@@ -15,7 +15,7 @@ public class StartGameHandlerTests
     [Test]
     public async Task HandleAsync_StartsTheGameAndSavesTheFirstRoundAndEvent()
     {
-        var configuration = RoomConfiguration.Create(roundDuration: TimeSpan.FromMinutes(2));
+        var configuration = TestGame.Configuration(roundDuration: TimeSpan.FromMinutes(2));
         var room = Room.Create(Guid.NewGuid(), "K7M4PX", configuration);
         room.Join(Guid.NewGuid());
         var handler = new StartGameHandler(() => "Dž");
@@ -46,7 +46,7 @@ public class StartGameHandlerTests
     [Test]
     public async Task HandleAsync_LeavesTheRoomInTheLobbyWhenTheGuestTriesToStart()
     {
-        var room = Room.Create(Guid.NewGuid(), "K7M4PX");
+        var room = TestGame.CreateRoom(Guid.NewGuid(), "K7M4PX");
         var guestParticipantId = Guid.NewGuid();
         room.Join(guestParticipantId);
         var guest = room.Members.Single(member => member.ParticipantId == guestParticipantId);
@@ -63,7 +63,7 @@ public class StartGameHandlerTests
     [Test]
     public async Task HandleAsync_LeavesTheRoomInTheLobbyWhenTheDeadlineCannotBeCreated()
     {
-        var room = Room.Create(Guid.NewGuid(), "K7M4PX");
+        var room = TestGame.CreateRoom(Guid.NewGuid(), "K7M4PX");
         room.Join(Guid.NewGuid());
         var handler = new StartGameHandler();
         var store = new TestGameStore(room);

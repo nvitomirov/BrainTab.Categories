@@ -34,7 +34,7 @@ public class RoomRecoveryTests
     public void ReturnDeadlineIsExclusive(int elapsedSeconds, bool allowed)
     {
         var now = DateTimeOffset.UnixEpoch;
-        var room = Room.Create(Guid.NewGuid(), "ABC123");
+        var room = TestGame.CreateRoom(Guid.NewGuid(), "ABC123");
         var member = room.Members.Single();
         var grace = TimeSpan.FromSeconds(new LifecycleSettings().ReconnectGracePeriodSeconds);
         member.Disconnect(now, grace);
