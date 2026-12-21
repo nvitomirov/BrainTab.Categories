@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import App from './App';
+import { setLanguage } from './i18n';
 import { logger } from './observability/logger';
 import { watchRoom } from './realtime/watchRoom';
 import { onlineManager } from '@tanstack/react-query';
@@ -287,6 +288,27 @@ const round = {
 const active = { ...room, phase: 'answering', stateVersion: 3, members: [host, guest], round };
 const receipt = { roundId: round.roundId, roomCode: room.roomCode, stateVersion: 4, submitted: true,
   submittedAt: new Date().toISOString(), phase: 'answering', mock: false };
+
+it('changes language during a round without restarting the room or losing the unsent answer', async () => {
+  const request = visit('/room/ABC123', Response.json(active));
+  const answer = await screen.findByRole('textbox');
+  const subscriptions = vi.mocked(watchRoom).mock.calls.length;
+  const requests = request.mock.calls.length;
+  try {
+    fireEvent.change(answer, { target: { value: 'Atina' } });
+    fireEvent.click(screen.getByRole('combobox', { name: 'Jezik' }));
+    fireEvent.click(screen.getByRole('option', { name: 'English' }));
+    expect(screen.getByRole('heading', { name: 'Round letter' })).toBeTruthy();
+    expect(screen.getByDisplayValue('Atina')).toBe(answer);
+    expect(screen.getByText('Grad')).toBeTruthy();
+    expect(window.location.pathname).toBe('/room/ABC123');
+    expect(watchRoom).toHaveBeenCalledTimes(subscriptions);
+    expect(request).toHaveBeenCalledTimes(requests);
+  } finally {
+    cleanup();
+    await setLanguage(null);
+  }
+});
 
 it('requires a successful read after an error even if cached data matches the event', async () => {
   const request = visit('/room/ABC123', Response.json(room));

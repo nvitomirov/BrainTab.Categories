@@ -16,7 +16,7 @@ public sealed class DeploymentHostingTests
     {
         _webRoot = Directory.CreateTempSubdirectory("categories-hosting-").FullName;
         Directory.CreateDirectory(Path.Combine(_webRoot, "assets"));
-        File.WriteAllText(Path.Combine(_webRoot, "index.html"), "<html>Categories deployment</html>");
+        File.WriteAllText(Path.Combine(_webRoot, "index.html"), "<html lang=\"en\" data-default-language=\"en\">Categories deployment</html>");
         File.WriteAllText(Path.Combine(_webRoot, "assets", "app-abc123.js"), "console.log('categories');");
         File.WriteAllText(Path.Combine(_webRoot, "assets", "index-Beepe-li.js"), "export default 1;");
         File.WriteAllText(Path.Combine(_webRoot, "assets", "app-abc123.css"), "body { color: green; }");
@@ -43,6 +43,42 @@ public sealed class DeploymentHostingTests
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
         Assert.That(await response.Content.ReadAsStringAsync(), Does.Contain("Categories deployment"));
         Assert.That(response.Headers.CacheControl?.NoCache, Is.True);
+    }
+
+    [TestCase("/")]
+    [TestCase("/index.html")]
+    [TestCase("/join/ABC123")]
+    [TestCase("/room/ABC123")]
+    public async Task SuggestsLanguageForEachNavigationWithoutSharingOrReflectingCountry(string path)
+    {
+        using var app = CreateApp();
+        using var client = app.CreateClient();
+        foreach (var country in new[] { "RS", "DE", "rs", null, "XX", "T1", "RS, US", "RS<script>" })
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, path);
+            if (country is not null) request.Headers.Add("CF-IPCountry", country);
+            using var response = await client.SendAsync(request);
+            var language = country is "RS" or "rs" ? "sr-Latn" : "en";
+            Assert.That(await response.Content.ReadAsStringAsync(),
+                Is.EqualTo($"<html lang=\"{language}\" data-default-language=\"{language}\">Categories deployment</html>"), country);
+            Assert.That(response.Headers.CacheControl?.Private, Is.True);
+            Assert.That(response.Headers.CacheControl?.NoStore, Is.True);
+        }
+    }
+
+    [Test]
+    public async Task HeadDescribesTheLocalizedDocumentWithoutSendingABody()
+    {
+        using var app = CreateApp();
+        using var client = app.CreateClient();
+        client.DefaultRequestHeaders.Add("CF-IPCountry", "RS");
+        using var get = await client.GetAsync("/");
+        using var request = new HttpRequestMessage(HttpMethod.Head, "/index.html");
+        using var head = await client.SendAsync(request);
+        Assert.That(head.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        Assert.That(head.Content.Headers.ContentLength, Is.EqualTo((await get.Content.ReadAsByteArrayAsync()).Length));
+        Assert.That(head.Headers.CacheControl?.NoStore, Is.True);
+        Assert.That(await head.Content.ReadAsByteArrayAsync(), Is.Empty);
     }
 
     [TestCase("index-Beepe-li.js", "javascript")]
