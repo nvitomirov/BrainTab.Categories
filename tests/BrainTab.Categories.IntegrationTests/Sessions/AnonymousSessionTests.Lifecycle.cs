@@ -115,7 +115,7 @@ public sealed partial class AnonymousSessionTests
     }
 
     [Test]
-    public async Task Lifecycle_SoloPlayerFinishesAndNewMemberCanStartTheNextRound()
+    public async Task GameLanguage_SoloPlayerFinishesAndNewMemberCanStartTheNextRound()
     {
         var clock = new TestClock(DateTimeOffset.UtcNow);
         using var app = CreateApp(clock);
@@ -124,12 +124,18 @@ public sealed partial class AnonymousSessionTests
         using var guest = CreateClient(app, (await CreateProfileAsync(anonymous, "Guest")).Token);
         using var late = CreateClient(app, (await CreateProfileAsync(anonymous, "Late")).Token);
         var created = await CreateRoomAsync(host, new { commandId = Guid.NewGuid(), configuration = new
-            { playerCapacity = 2, columns = new[] { new { id = "city", name = "Grad" } } } });
+            { playerCapacity = 2, gameLanguage = "en", columns = new[] { new { id = "city", name = "Grad" } } } });
         var code = created.GetProperty("roomCode").GetString()!;
         var room = $"/api/rooms/{code}";
         await JoinRoomAsync(guest, code, Guid.NewGuid());
         using var start = await host.PostAsJsonAsync(room + "/start", new { commandId = Guid.NewGuid() });
         var round = (await start.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("snapshot").GetProperty("round");
+        var first = await guest.GetFromJsonAsync<JsonElement>(room);
+        first.GetProperty("configuration").GetProperty("gameLanguage").GetString().Should().Be("en");
+        first.GetProperty("configuration").GetProperty("columns")[0].GetProperty("name").GetString().Should().Be("City");
+        var letter = round.GetProperty("letter").GetString();
+        letter.Should().MatchRegex("^[A-Z]$");
+        first.GetProperty("round").GetProperty("letter").GetString().Should().Be(letter);
         var path = $"{room}/rounds/{round.GetProperty("roundId").GetGuid()}";
         using var leave = await guest.PostAsJsonAsync(room + "/leave", new { commandId = Guid.NewGuid() });
         leave.EnsureSuccessStatusCode();
@@ -149,6 +155,10 @@ public sealed partial class AnonymousSessionTests
         next.EnsureSuccessStatusCode();
         var fresh = await late.GetFromJsonAsync<JsonElement>(room);
         fresh.GetProperty("round").GetProperty("number").GetInt32().Should().Be(2);
+        fresh.GetProperty("configuration").GetRawText().Should().Be(first.GetProperty("configuration").GetRawText());
+        fresh.GetProperty("round").GetProperty("letter").GetString().Should().MatchRegex("^[A-Z]$");
+        var hostView = await host.GetFromJsonAsync<JsonElement>(room);
+        hostView.GetProperty("round").GetProperty("letter").GetString().Should().Be(fresh.GetProperty("round").GetProperty("letter").GetString());
     }
 
     [Test]

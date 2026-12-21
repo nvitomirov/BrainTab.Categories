@@ -7,6 +7,32 @@ namespace BrainTab.Categories.Domain.UnitTests.Rounds;
 
 public class RoundTests
 {
+    [TestCase("en", "A B C D E F G H I J K L M N O P Q R S T U V W X Y Z", "Č Ć Dž Đ Lj Nj Š Ž")]
+    [TestCase("sr-Latn", "A B C Č Ć D Dž Đ E F G H I J K L Lj M N Nj O P R S Š T U V Z Ž", "Q W X Y")]
+    public void GameLanguage_CopiedRoomUsesExactlyItsAlphabet(string language, string allowed, string rejected)
+    {
+        var room = Room.Create(Guid.NewGuid(), "ABC123", RoomConfiguration.Create(gameLanguage: language));
+        room.Configuration.GameLanguage.Should().Be(language);
+        var letters = allowed.Split(' ');
+        GameLanguages.AlphabetFor(language).Should().Equal(letters);
+        foreach (var letter in letters)
+            Round.Start(room, DateTimeOffset.UnixEpoch, letter).Letter.Should().Be(letter);
+        foreach (var letter in rejected.Split(' '))
+        {
+            Action start = () => Round.Start(room, DateTimeOffset.UnixEpoch, letter);
+            start.Should().Throw<ArgumentException>().WithParameterName("letter");
+        }
+    }
+
+    [Test]
+    public void GameLanguage_OnlyLocalizesBuiltInKeysForLanguageAwareClients()
+    {
+        RoomColumn[] columns = [new("custom-1", "City"), new("city", "Mesto"), new("custom-2", "Grad")];
+        RoomConfiguration.Create(columns: columns, gameLanguage: "sr-Latn").Columns
+            .Should().Equal(columns[0], new RoomColumn("city", "Grad"), columns[2]);
+        RoomConfiguration.Create(columns: columns).Columns.Should().Equal(columns);
+    }
+
     [TestCase("Č")]
     [TestCase("Ć")]
     [TestCase("Dž")]

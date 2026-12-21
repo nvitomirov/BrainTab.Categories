@@ -31,7 +31,7 @@ it.skipIf(!origin)('recovers lost create and join responses without duplicating 
   const guest = participant();
   host.use();
   await createProfile({ nickname: 'Ana', avatar: 'fox' });
-  const create = prepareCreateRoom(4, 90, ['Grad', 'Reka']);
+  const create = prepareCreateRoom(4, 90, [{ id: 'city', name: 'Grad' }, { id: 'custom-1', name: 'Reka' }], 'sr-Latn');
   const created = await loseResponse(create);
 
   guest.use();
@@ -73,7 +73,8 @@ it.skipIf(!origin)('persists two independent memberships across fresh reads', as
   host.use();
   const ana = await createProfile({ nickname: 'Ana', avatar: 'fox' });
   expect((await renewSession()).participant).toEqual(ana);
-  const room = await prepareCreateRoom(4, 90, ['Grad', 'Reka'])();
+  const columns = [{ id: 'city', name: 'City' }, { id: 'custom-1', name: 'Reka' }];
+  const room = await prepareCreateRoom(4, 90, columns, 'en')();
   expect(room.currentPlayerId).toBe(room.hostPlayerId);
   const read = () => getRoom(room.roomCode, AbortSignal.timeout(5000));
   guest.use();
@@ -89,7 +90,8 @@ it.skipIf(!origin)('persists two independent memberships across fresh reads', as
   expect(restored.currentPlayerId).toBe(room.currentPlayerId);
   expect(restored.members).toHaveLength(2);
   expect(restored.members).toEqual(joined.members);
-  expect(restored.configuration.columns.map(c => c.name)).toEqual(['Grad', 'Reka']);
+  expect(restored.configuration).toMatchObject({ gameLanguage: 'en', columns });
+  expect(joined.configuration).toEqual(restored.configuration);
 }, 20000);
 
 it.skipIf(!origin)('delivers a committed join to the subscribed host', async () => {
@@ -97,7 +99,7 @@ it.skipIf(!origin)('delivers a committed join to the subscribed host', async () 
   const guest = participant();
   host.use();
   await createProfile({ nickname: 'Ana', avatar: 'fox' });
-  const room = await prepareCreateRoom(4, 90, ['Grad'])();
+  const room = await prepareCreateRoom(4, 90, [{ id: 'city', name: 'Grad' }], 'sr-Latn')();
   const hub = new HubConnectionBuilder()
     .withUrl(origin + '/hubs/game', { headers: { Cookie: host.cookie } })
     .build();
@@ -125,7 +127,8 @@ it.skipIf(!origin)('reviews two categories, restores private votes and starts a 
   const guest = participant();
   host.use();
   await createProfile({ nickname: 'Ana', avatar: 'fox' });
-  const room = await prepareCreateRoom(4, 90, ['Grad', 'Država'])();
+  const columns = [{ id: 'city', name: 'City' }, { id: 'country', name: 'Country' }];
+  const room = await prepareCreateRoom(4, 90, columns, 'en')();
   const hub = new HubConnectionBuilder()
     .withUrl(origin + '/hubs/game', { headers: { Cookie: host.cookie } })
     .build();
@@ -147,6 +150,8 @@ it.skipIf(!origin)('reviews two categories, restores private votes and starts a 
     const member = await prepareJoinRoom(room.roomCode)();
     host.use();
     const active = await startRound(room.roomCode, crypto.randomUUID());
+    expect(active.configuration).toMatchObject({ gameLanguage: 'en', columns });
+    expect(active.round!.letter).toMatch(/^[A-Z]$/);
     const roundId = active.round!.roundId;
     guest.use();
     await saveAnswer(room.roomCode, roundId, 'city', 'Atina', crypto.randomUUID());
@@ -180,6 +185,8 @@ it.skipIf(!origin)('reviews two categories, restores private votes and starts a 
     expect(answerBy(await read(), member.currentPlayerId).myVote).toBe(true);
     guest.use();
     const guestCity = await read();
+    expect(guestCity.round!.letter).toBe(active.round!.letter);
+    expect(guestCity.round!.review!.column).toEqual(columns[0]);
     expect(answerBy(guestCity, member.currentPlayerId).myVote).toBeNull();
     await castVote(guestCity, roundId, 'city', answerBy(guestCity, active.currentPlayerId).answerId, false);
     expect((await read()).round!.review!.column.id).toBe('country');
@@ -197,6 +204,7 @@ it.skipIf(!origin)('reviews two categories, restores private votes and starts a 
     await hub.start();
     await hub.invoke('Subscribe', room.roomCode);
     const restored = await read();
+    expect(restored.round!.review!.column).toEqual(columns[1]);
     expect(restored.round!.review!.endsAt).toBe(country.round!.review!.endsAt);
     expect(answerBy(restored, member.currentPlayerId).myVote).toBe(false);
     guest.use();
@@ -207,6 +215,7 @@ it.skipIf(!origin)('reviews two categories, restores private votes and starts a 
     await vi.waitFor(() => expect(ready).toHaveBeenCalled(), { timeout: 30000, interval: 250 });
     const final = await read();
     expect(final.phase).toBe('results');
+    expect(final.configuration).toEqual(active.configuration);
     expect(final.round!.results!.players[0]).toMatchObject({ playerId: member.currentPlayerId, rank: 1, total: 10 });
     const readyId = crypto.randomUUID();
     const receipt = await confirmNextRound(final, roundId, readyId);
@@ -219,6 +228,8 @@ it.skipIf(!origin)('reviews two categories, restores private votes and starts a 
     await vi.waitFor(() => expect(next).toHaveBeenCalled(), { timeout: 5000 });
     const second = await read();
     expect(second.phase).toBe('answering');
+    expect(second.configuration).toEqual(active.configuration);
+    expect(second.round!.letter).toMatch(/^[A-Z]$/);
     expect(second.round!.number).toBe(2);
     expect(next).toHaveBeenCalledTimes(1);
     expect(second.round!.myAnswers).toEqual([]);

@@ -45,7 +45,7 @@ it('creates the profile before opening the room form', async () => {
   const input = screen.getByPlaceholderText('npr. Milica, Stefan...');
   fireEvent.change(input, { target: { value: 'Ana' } });
   fireEvent.click(screen.getByRole('button', { name: 'Sačuvaj profil' }));
-  await screen.findByText('Podesi mesta, trajanje runde i kategorije');
+  await screen.findByRole('radio', { name: 'Srpski' });
   expect(screen.getByRole('banner').textContent).toContain('Ana');
   expect(createProfile).toHaveBeenCalledWith({ nickname: 'Ana', avatar: 'koala' });
 });
@@ -86,7 +86,7 @@ it('keeps creation failures visible without navigating', async () => {
   expect((await screen.findByRole('alert')).textContent).toBe('Profil nije sačuvan.');
   expect(screen.getByRole('dialog').contains(screen.getByRole('alert'))).toBe(true);
   expect(screen.getByDisplayValue('Ana')).toBeTruthy();
-  expect(screen.queryByText('Podesi mesta, trajanje runde i kategorije')).toBeNull();
+  expect(screen.queryByRole('radio', { name: 'Srpski' })).toBeNull();
 });
 
 it('validates the first visit, saves a chosen local avatar once and keeps the saved profile read-only', async () => {

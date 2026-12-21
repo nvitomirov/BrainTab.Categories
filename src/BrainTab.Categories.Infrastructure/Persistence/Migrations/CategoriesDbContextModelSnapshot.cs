@@ -409,6 +409,14 @@ namespace BrainTab.Categories.Infrastructure.Persistence.Migrations
                                 .HasColumnType("uuid")
                                 .HasColumnName("id");
 
+                            b1.Property<string>("GameLanguage")
+                                .IsRequired()
+                                .ValueGeneratedOnAdd()
+                                .HasMaxLength(7)
+                                .HasColumnType("character varying(7)")
+                                .HasDefaultValue("sr-Latn")
+                                .HasColumnName("game_language");
+
                             b1.Property<int>("PlayerCapacity")
                                 .HasColumnType("integer")
                                 .HasColumnName("player_capacity");

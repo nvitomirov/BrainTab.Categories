@@ -7,14 +7,18 @@ namespace BrainTab.Categories.Application.Rooms;
 public sealed class CreateRoomHandler(ICurrentParticipant current, IRoomStore rooms)
 {
     public Task<RoomView> HandleAsync(Guid commandId, int? capacity, int? seconds,
-        IReadOnlyList<RoomColumn>? columns, CancellationToken cancellationToken)
+        IReadOnlyList<RoomColumn>? columns, string? gameLanguage, CancellationToken cancellationToken)
     {
         var participantId = RoomRequest.RequireParticipant(current);
         RoomConfiguration configuration;
         try
         {
             configuration = RoomConfiguration.Create(capacity ?? RoomConfiguration.DefaultPlayerCapacity,
-                columns, seconds is int duration ? TimeSpan.FromSeconds(duration) : null);
+                columns, seconds is int duration ? TimeSpan.FromSeconds(duration) : null, gameLanguage);
+        }
+        catch (ArgumentOutOfRangeException error) when (error.ParamName == nameof(gameLanguage))
+        {
+            throw new ApplicationRequestException(ApplicationRequestFailure.Invalid, "Choose a supported game language.");
         }
         catch (ArgumentException)
         {

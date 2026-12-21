@@ -54,7 +54,9 @@ public sealed class StartGameHandler(Func<string>? drawLetter = null)
     {
         ArgumentNullException.ThrowIfNull(room);
 
-        var firstRound = Round.Start(room, startedAt, drawLetter?.Invoke() ?? Round.DrawLetter());
+        var firstRound = drawLetter is null
+            ? Round.Start(room, startedAt)
+            : Round.Start(room, startedAt, drawLetter());
         var gameStarted = room.StartGame(requestingMemberId);
 
         return new StartGameResult(firstRound, gameStarted);
