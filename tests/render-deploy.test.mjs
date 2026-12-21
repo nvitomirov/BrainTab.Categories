@@ -38,6 +38,19 @@ test('waits through old deployments, unavailable responses and cold-start HTML',
   assert.equal(attempts, 4);
 });
 
+test('only HTTP 200 with a JSON readiness response confirms the revision', async () => {
+  const body = { status: 'ready', revision };
+  const replies = [
+    Response.json(body, { status: 202 }),
+    new Response(JSON.stringify(body), { headers: { 'content-type': 'text/html' } }),
+    new Response('{', { headers: { 'content-type': 'application/json' } }),
+    Response.json(body),
+  ];
+  await waitForRevision({ origin: 'https://categories.onrender.com', revision, timeoutMs: 1000,
+    sleep: async () => {}, fetchImpl: async () => replies.shift() });
+  assert.equal(replies.length, 0);
+});
+
 test('never accepts the right revision without a ready database', async () => {
   await assert.rejects(waitForRevision({ origin: 'https://categories.onrender.com', revision, timeoutMs: 5,
     sleep: async () => new Promise(resolve => setTimeout(resolve, 10)),

@@ -85,7 +85,7 @@ internal sealed partial class HttpRequestLoggingMiddleware(
     private void Record(string method, string? route, bool swagger, int? status,
         Execution result, double elapsed)
     {
-        if (result == Execution.Completed && status < 400 && ((route is "/api/health" or "/api/health/ready" && !_settings.LogSuccessfulHealthChecks)
+        if (result == Execution.Completed && status < 400 && ((route is "/api/health" or "/api/health/startup" or "/api/health/ready" && !_settings.LogSuccessfulHealthChecks)
             || (swagger && !_settings.LogSuccessfulSwaggerRequests)))
             return;
 

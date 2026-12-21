@@ -39,6 +39,15 @@ test('Compose defaults to braintab-categories and keeps local ports and build co
   await access(join(services.web.build.additional_contexts.nginx_config, 'nginx.conf'));
 });
 
+test('Web waits for a healthy API and only the API runs the HTTP probe', () => {
+  const { api, migrate, web } = config().services;
+  assert.equal(web.depends_on.api.condition, 'service_healthy');
+  assert.equal(api.depends_on.migrate.condition, 'service_completed_successfully');
+  assert.equal(migrate.depends_on.postgres.condition, 'service_healthy');
+  assert.equal(migrate.healthcheck, undefined);
+  assert.deepEqual(api.healthcheck.test, ['CMD', 'dotnet', 'BrainTab.Categories.Api.dll', 'healthcheck']);
+});
+
 test('an existing external volume can be reused without changing the project name', () => {
   const { name, volumes } = config({
     POSTGRES_VOLUME_NAME: 'igrice_postgres-data',

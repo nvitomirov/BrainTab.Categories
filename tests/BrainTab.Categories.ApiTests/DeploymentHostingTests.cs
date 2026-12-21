@@ -130,6 +130,32 @@ public sealed class DeploymentHostingTests
     }
 
     [Test]
+    public async Task StartupReportsInitializationWithoutDatabaseConfiguration()
+    {
+        var revision = new string('a', 40);
+        using var app = CreateApp(("BRAINTAB_BUILD_REVISION", revision));
+        using var client = app.CreateClient();
+        using var response = await client.GetAsync("/api/health/startup");
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        Assert.That(response.Headers.CacheControl?.NoStore, Is.True);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.That(body.GetProperty("status").GetString(), Is.EqualTo("started"));
+        Assert.That(body.GetProperty("revision").GetString(), Is.EqualTo(revision));
+    }
+
+    [TestCase("/api/health/startup")]
+    [TestCase("/api/health/ready")]
+    public async Task OpenApiDescribesBothProbeOutcomes(string path)
+    {
+        using var app = CreateApp();
+        using var client = app.CreateClient();
+        var document = await client.GetFromJsonAsync<JsonElement>("/swagger/v1/swagger.json");
+        var responses = document.GetProperty("paths").GetProperty(path).GetProperty("get").GetProperty("responses");
+        foreach (var code in new[] { "200", "503" })
+            Assert.That(responses.GetProperty(code).GetProperty("content").TryGetProperty("application/json", out _), Is.True);
+    }
+
+    [Test]
     public async Task LivenessHidesAnInvalidRevision()
     {
         using var app = CreateApp(("BRAINTAB_BUILD_REVISION", "invalid-revision"));

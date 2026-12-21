@@ -29,6 +29,10 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.OpenApi;
 using Npgsql;
 using BrainTab.Categories.Api.Deployment;
+using BrainTab.Categories.Api.HealthChecks;
+
+if (args is ["healthcheck"])
+    return await ReadinessProbe.RunAsync();
 
 var migrating = args is ["migrate"];
 using var bootstrap = HostLogging.CreateBootstrap(migrating);
@@ -160,11 +164,16 @@ static WebApplication BuildApi(WebApplicationBuilder builder, string? postgres)
         .AllowAnonymous()
         .WithSummary("Check API liveness")
         .WithDescription("Returns process status and the deployed revision without checking the database.");
+    api.MapGet("/health/startup", DeploymentHosting.Startup)
+        .AllowAnonymous()
+        .WithSummary("Check host initialization without accessing the database")
+        .WithDescription("Returns starting with HTTP 503 until the host is initialized, then started with HTTP 200.")
+        .Produces<ProbeResponse>(200).Produces<ProbeResponse>(503);
     api.MapGet("/health/ready", DeploymentHosting.ReadinessAsync)
         .AllowAnonymous()
-        .WithSummary("Check database and migration readiness")
+        .WithSummary("Check host initialization, database access and migrations")
         .WithDescription("Returns readiness and the deployed revision without exposing database diagnostics.")
-        .Produces(200).Produces(503);
+        .Produces<ProbeResponse>(200).Produces<ProbeResponse>(503);
 
     api.MapGet("/profile", ParticipantEndpoints.GetAsync)
         .WithSummary("Get the participant profile")

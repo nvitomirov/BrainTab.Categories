@@ -101,9 +101,9 @@ cd docker
 docker compose up --build
 ```
 
-Compose starts PostgreSQL, applies the database migrations, builds the React web image, and starts the API and its background workers. The `postgres-data` volume keeps the database across restarts. PostgreSQL is available to the Compose services on the internal network.
+Compose waits for PostgreSQL, runs migrations and starts the API only after the migration job succeeds. Web waits for the API to return HTTP 200 and JSON with `status: "ready"` and a revision from [the readiness endpoint](http://localhost:5188/api/health/ready). A later database outage affects API health without stopping an already running Web container. The `postgres-data` volume keeps the database across restarts. PostgreSQL is available to the Compose services on the internal network.
 
-Open the React client at [http://localhost:8080](http://localhost:8080), Swagger UI at [http://localhost:5188/swagger](http://localhost:5188/swagger), and the [health endpoint](http://localhost:5188/api/health). The web container serves the SPA and proxies `/api` and `/hubs/game` to the API, so browser requests use one origin.
+Open the React client at [http://localhost:8080](http://localhost:8080) and Swagger UI at [http://localhost:5188/swagger](http://localhost:5188/swagger). Check [process liveness](http://localhost:5188/api/health) and [host initialization](http://localhost:5188/api/health/startup) independently of the database. The web container serves the SPA and proxies `/api` and `/hubs/game` to the API, so browser requests use one origin.
 
 With a disposable stack running, execute the Docker smoke checks from the repository root
 using Node.js 24. They verify SPA routes, static assets, profile cookies and SignalR

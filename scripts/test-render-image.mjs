@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { isReady } from './deploy-render.mjs';
 import { cleanupGame, eventually, smokeGame, verifyPersistedGame, verifyStaticSite } from './smoke-render.mjs';
 
 const image = process.env.BRAINTAB_TEST_IMAGE || 'categories-render:test';
@@ -39,9 +40,7 @@ try {
     '-p', '127.0.0.1::8080', '-e', 'BRAINTAB_POSTGRESQL=Host=postgres;Database=postgres;Username=categories_app;Maximum Pool Size=10',
     '-e', `BRAINTAB_POSTGRES_PASSWORD=${password}`, image);
   origin = 'http://' + docker('port', api, '8080/tcp').trim();
-  const ready = async () => {
-    try { return (await fetch(origin + '/api/health/ready')).ok; } catch { return false; }
-  };
+  const ready = () => isReady(origin, revision);
   await eventually(ready);
   await verifyStaticSite(origin, revision);
   console.log('Checking two independent sessions, round transitions and live notifications.');

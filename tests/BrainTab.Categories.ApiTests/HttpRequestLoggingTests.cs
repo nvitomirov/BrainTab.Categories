@@ -49,6 +49,7 @@ public class HttpRequestLoggingTests
         var events = await Capture(async client =>
         {
             await client.GetAsync("/api/health");
+            await client.GetAsync("/api/health/startup");
             await client.GetAsync("/swagger/index.html");
             await client.GetAsync("/swagger/v1/swagger.json");
             await client.GetAsync("/swagger/" + Marker);

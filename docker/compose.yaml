@@ -33,6 +33,12 @@ services:
 
   api:
     <<: *api
+    healthcheck:
+      test: ["CMD", "dotnet", "BrainTab.Categories.Api.dll", "healthcheck"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
     depends_on:
       postgres:
         condition: service_healthy
@@ -50,7 +56,7 @@ services:
     image: braintab-categories-web:local
     depends_on:
       api:
-        condition: service_started
+        condition: service_healthy
     ports:
       - "127.0.0.1:8080:80"
 

@@ -4,7 +4,7 @@ Record the affected environment, UTC interval, release revision, affected operat
 
 ## Availability
 
-1. Compare the external request path, liveness and readiness. Inspect process startup, container state, migration exit status and deployment mode. The legacy mock probe cannot confirm database access.
+1. Check `/api/health` for a responding process and `/api/health/startup` for a fully initialized host. If startup returns 503 or the connection fails, inspect host logs, container state and the migration exit code. Confirm that `/api/health/ready` returns HTTP 200 with JSON containing `status: "ready"` and the expected revision. Reject HTML loading pages.
 2. If liveness works and readiness fails, check PostgreSQL connectivity from the API network, connection limits and migration compatibility. Restore the failed dependency before restarting healthy processes.
 3. Verify consecutive healthy probes and a database-backed synthetic operation. Confirm the alert resolves.
 

@@ -25,22 +25,29 @@ export async function triggerDeploy({ hook, revision, fetchImpl = fetch }) {
   }
 }
 
+export async function isReady(origin, revision, fetchImpl = fetch) {
+  try {
+    const response = await fetchImpl(new URL('/api/health/ready', origin), {
+      cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(10_000),
+    });
+    if (response.status !== 200 || response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json')
+      return false;
+    const body = await response.json();
+    return body?.status === 'ready' && body.revision === revision;
+  } catch {
+    // A cold start can refuse connections or return an HTML loading page.
+    return false;
+  }
+}
+
 export async function waitForRevision({ origin, revision, timeoutMs = 15 * 60_000, pollMs = 5000,
   fetchImpl = fetch, sleep = delay }) {
   const sha = validateRevision(revision);
-  const url = new URL('/api/health/ready', origin);
+  const url = new URL(origin);
   if (url.protocol !== 'https:' || url.username || url.password) throw new Error('Expected an HTTPS application origin.');
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    try {
-      const response = await fetchImpl(url, { cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(10_000) });
-      if (response.ok) {
-        const body = await response.json();
-        if (body.status === 'ready' && body.revision === sha) return;
-      }
-    } catch {
-      // Cold starts and HTML loading pages are expected while Render switches versions.
-    }
+    if (await isReady(url, sha, fetchImpl)) return;
     await sleep(pollMs);
   }
   throw new Error('The selected revision is not ready before the deployment deadline.');
