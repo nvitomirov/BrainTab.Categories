@@ -605,9 +605,78 @@ it('restores scored answers and joint winners from a results snapshot', async ()
   expect(screen.queryByRole('button', { name: 'Spreman za sledeću rundu' })).toBeNull();
 });
 
+it('keeps room actions in the header and returns focus after dismissing the desktop options', async () => {
+  const request = visit('/room/ABC123', Response.json(active));
+  const toggle = await screen.findByRole('button', { name: 'Opcije sobe' });
+  expect(toggle.closest('.game-header')).toBeTruthy();
+  expect(document.querySelector('aside')).toBeNull();
+  expect(screen.queryByText('Za sve igrače')).toBeNull();
+  fireEvent.click(toggle);
+  expect(toggle.getAttribute('aria-expanded')).toBe('true');
+  expect(screen.getByText('Za sve igrače')).toBeTruthy();
+  fireEvent.keyDown(screen.getByText('Prekini igru'), { key: 'Escape' });
+  expect(document.activeElement).toBe(toggle);
+  expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  fireEvent.click(toggle);
+  fireEvent.pointerDown(document.body);
+  expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  fireEvent.click(toggle);
+  fireEvent.click(screen.getByText('Prekini igru'));
+  expect(screen.getByRole('alertdialog').textContent).toContain('Prekini igru za sve igrače?');
+  fireEvent.click(screen.getByText('Odustani'));
+  expect(document.activeElement).toBe(toggle);
+  expect(request).toHaveBeenCalledTimes(3);
+});
+
+it('places both direct host actions after the countdown and confirms them separately', async () => {
+  const request = visit('/room/ABC123', Response.json(active));
+  const timer = await screen.findByRole('timer');
+  const leave = screen.getByRole('button', { name: 'Napusti sobu' });
+  const finish = screen.getByRole('button', { name: 'Kraj igre' });
+  for (const button of [leave, finish]) {
+    expect(timer.closest('.round-info')?.contains(button)).toBe(true);
+    expect(timer.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  }
+  fireEvent.click(finish);
+  expect(screen.getByRole('alertdialog').textContent).toContain('Prekini igru za sve igrače?');
+  fireEvent.keyDown(screen.getByRole('alertdialog'), { key: 'Escape' });
+  expect(document.activeElement).toBe(finish);
+  fireEvent.click(leave);
+  expect(screen.getByRole('alertdialog').textContent).toContain('Želiš li da napustiš sobu?');
+  fireEvent.click(screen.getByText('Odustani'));
+  expect(document.activeElement).toBe(leave);
+  expect(request).toHaveBeenCalledTimes(3);
+});
+
+it('keeps both layouts leave-only for a guest in English', async () => {
+  await setLanguage('en');
+  try {
+    visit('/room/ABC123', Response.json({ ...active, currentPlayerId: guest.playerId }));
+    const toggle = await screen.findByRole('button', { name: 'Room options' });
+    expect(screen.getByRole('button', { name: 'Leave room' })).toBeTruthy();
+    fireEvent.click(toggle);
+    expect(screen.getAllByRole('button', { name: 'Leave room' })).toHaveLength(2);
+    expect(screen.queryByText('End game')).toBeNull();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Leave room' })[0]);
+    expect(screen.getByRole('alertdialog').textContent).toContain('Leave this room?');
+  } finally {
+    await act(() => setLanguage(null));
+  }
+});
+
+it.each([room, reviewing(), resultsRoom(), { ...active, phase: 'finished', round: null }])(
+  'keeps room options available in $phase', async snapshot => {
+    visit('/room/ABC123', Response.json(snapshot));
+    fireEvent.click(await screen.findByRole('button', { name: 'Opcije sobe' }));
+    expect(screen.getAllByRole('button', { name: 'Napusti sobu' }).length).toBeGreaterThan(0);
+    expect(!!screen.queryByText('Prekini igru')).toBe(['reviewing', 'results'].includes(snapshot.phase));
+  },
+);
+
 it('lets the host confirm finishing a live game', async () => {
   const request = visit('/room/ABC123', Response.json(active));
-  fireEvent.click(await screen.findByText('Prekini igru'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Opcije sobe' }));
+  fireEvent.click(screen.getByText('Prekini igru'));
   expect(request).toHaveBeenCalledTimes(3);
   request.mockResolvedValueOnce(Response.json({ mock: false, finished: true }))
     .mockResolvedValueOnce(Response.json({ ...active, phase: 'finished', stateVersion: 7, round: null }));
@@ -878,7 +947,8 @@ it('preserves the room route on session expiry while confirming readiness', asyn
 
 it('ends the session immediately when a lifecycle command returns 401', async () => {
   const request = visit('/room/ABC123', Response.json(active), new Response(null, { status: 401 }));
-  fireEvent.click(await screen.findByText('Prekini igru'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Opcije sobe' }));
+  fireEvent.click(screen.getByText('Prekini igru'));
   fireEvent.click(screen.getByText('Potvrdi'));
   await waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/istekla/i));
   expect(screen.queryByRole('alertdialog')).toBeNull();

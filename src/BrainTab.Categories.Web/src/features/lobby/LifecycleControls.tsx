@@ -25,6 +25,11 @@ export function LifecycleControls({ room, action, choose, home, refresh, recover
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, [waiting]);
+  function cancel() {
+    if (busy) return;
+    choose(null);
+    setFailed(false);
+  }
   async function confirm() {
     if (!action || busy || recovering) return;
     setBusy(true);
@@ -43,13 +48,8 @@ export function LifecycleControls({ room, action, choose, home, refresh, recover
       setBusy(false);
     }
   }
-  return <aside className="lined-paper mx-auto mb-2 max-w-md md:max-w-4xl rounded-lg border border-outline-variant px-4 py-2 wrap-anywhere">
-    <div className="flex flex-wrap gap-x-5 gap-y-2 justify-end text-label-lg">
-      {room.hostPlayerId === room.currentPlayerId && ['answering', 'reviewing', 'results'].includes(room.phase) &&
-        <button className="underline text-error" onClick={() => choose('finish')}>{t('lobby:finishGame')}</button>}
-      <button className="underline" onClick={() => choose('leave')}>{t('lobby:leave')}</button>
-    </div>
-    <div aria-live="polite">
+  return <>
+    <div aria-live="polite" className="empty:hidden game-message">
       {room.members.map(m => m.status === 'disconnected' && m.reconnectDeadline
         ? <p key={m.playerId}>{t('lobby:lostConnection', { name: m.nickname,
           seconds: Math.max(0, Math.ceil((Date.parse(m.reconnectDeadline) - now) / 1000)) })}</p>
@@ -58,17 +58,18 @@ export function LifecycleControls({ room, action, choose, home, refresh, recover
     </div>
     {action && <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4">
       <section role="alertdialog" aria-modal="true" aria-labelledby="lifecycle-title"
+        onKeyDown={event => { if (event.key === 'Escape') cancel(); }}
         className="rounded-lg bg-surface p-6 shadow-lg max-w-md">
         <h2 id="lifecycle-title" className="font-title text-title-md">
           {action === 'finish' ? t('lobby:endQuestion') : t('lobby:leaveQuestion')}
         </h2>
         {failed && <p role="alert">{t('common:retry')}</p>}
         <div className="flex gap-4 justify-end mt-5">
-          <button autoFocus disabled={busy} onClick={() => { choose(null); setFailed(false); }}>{t('lobby:cancelAction')}</button>
+          <button autoFocus disabled={busy} onClick={cancel}>{t('lobby:cancelAction')}</button>
           <button disabled={busy || recovering} className="rounded-lg px-4 py-2 bg-primary text-on-primary"
             onClick={() => void confirm()}>{t('lobby:confirmAction')}</button>
         </div>
       </section>
     </div>}
-  </aside>;
+  </>;
 }

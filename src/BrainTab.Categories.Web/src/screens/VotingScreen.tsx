@@ -1,3 +1,4 @@
+import { MobileRoomActions } from '../components/RoomActions';
 import { GameLayout, LetterTile, StatusBanner } from '../components/GameLayout';
 import type { ReactNode } from 'react';
 import { t } from '../i18n';
@@ -20,7 +21,7 @@ export function VotingScreen({ letter, category, position, total, duration, form
   offline, closed, children }: VotingScreenProps) {
   const progressPercent = Math.round(position / total * 100);
   return (
-    <GameLayout compact>
+    <GameLayout compact timed>
       <div className="py-3 sm:px-4 flex flex-col gap-2">
         <h1 className="font-headline text-headline-lg-mobile md:text-headline-lg">{t('review:heading')}</h1>
         <div className="flex items-center justify-between gap-2">
@@ -42,6 +43,7 @@ export function VotingScreen({ letter, category, position, total, duration, form
           </div>
         </div>
 
+        <MobileRoomActions />
         {position > 0 && <div role="progressbar" aria-label={category} aria-valuenow={position} aria-valuemin={1} aria-valuemax={total} className="w-full h-2 rounded-full bg-surface-container-low overflow-hidden">
           <div
             className="h-full rounded-full bg-primary transition-[width] duration-200 ease-out"
