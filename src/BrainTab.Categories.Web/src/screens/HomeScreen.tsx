@@ -45,7 +45,7 @@ export function HomeScreen({ profile, profileReadOnly, onProfileChange, invitedR
   );
 
   return <GameLayout homeActions={
-    <div className="flex flex-wrap items-center justify-end gap-3 pb-2">
+    <div className="relative flex items-center justify-end gap-gutter-sm pb-2">
       <span className="hidden sm:inline-flex items-center gap-1 rounded-full bg-surface-container-low border border-outline-variant px-2 py-1 text-label-sm text-on-surface-variant">
         <MaterialIcon name="group" className="text-body-md" />{t('profile:playerRange')}
       </span>

@@ -45,15 +45,21 @@ Coordinate with [observability phase 7](../../observability/implementation-plan.
 
 ## FE-10 Language selection
 
-The [language selector](../../../src/BrainTab.Categories.Web/src/components/LanguageSelector.tsx) is available in the first-visit dialog and in the home header when the dialog is closed. A selection takes effect immediately, even if the player cancels profile creation. The profile API continues to receive only the nickname and avatar.
+The [language selector](../../../src/BrainTab.Categories.Web/src/components/LanguageSelector.tsx) is available in the first-visit dialog and next to the profile in the header of all seven screens. While the dialog is open, it contains the only selector. A selection takes effect immediately, even if the player cancels profile creation. The profile API continues to receive only the nickname and avatar.
 
-The [language resolver](../../../src/BrainTab.Categories.Web/src/i18n/language.ts) stores an explicit choice in `localStorage` under `braintab.categories.language`. This preference applies to the current browser and origin. Choosing the device language removes the override. On startup, use the first available match in this order.
+The [language resolver](../../../src/BrainTab.Categories.Web/src/i18n/language.ts) stores an explicit choice in `localStorage` under `braintab.categories.language`. This preference applies to the current browser and origin. Opening the menu leaves storage unchanged. Selecting a language saves it even if it matches the current suggestion. On startup, use the first available match in this order.
 
 1. A saved language with a registered catalog.
-2. The first supported language in the device preference list, including regional variants.
-3. Serbian Latin (`sr-Latn`).
+2. Serbian Latin (`sr-Latn`) if the request comes from Serbia.
+3. English (`en`) for all other countries and missing, ambiguous or invalid country information.
 
-If storage is blocked, the choice still applies until the page reloads. The selector offers Serbian Latin and English through the catalogs registered in [resources.ts](../../../src/BrainTab.Categories.Web/src/i18n/resources.ts). Regional preferences such as `en-GB` and `en-US` use the same English catalog.
+If storage is blocked, the choice still applies until the page reloads. The menu offers only Serbian Latin and English, using their names from the language resolver and the catalogs registered in [resources.ts](../../../src/BrainTab.Categories.Web/src/i18n/resources.ts). The header button shows the active language's round flag. The menu highlights that language with a mint background and a check mark. Country detection runs in the background.
+
+### FE-25 Country detection
+
+The [ASP.NET Core host](../../../src/BrainTab.Categories.Api/Deployment/DeploymentHosting.cs) reads a single `CF-IPCountry` value from the proxy. Only `RS` (case insensitive) selects Serbian. This header is a display hint and has no role in authentication or game rules. Language selection requires no IP storage or external lookup. The host sets `lang` and `data-default-language` on the [HTML root](../../../src/BrainTab.Categories.Web/index.html) and marks the document private and non-storable. The interface updates `lang` while preserving the original suggestion in `data-default-language`. Standalone Vite and static hosting default to English.
+
+After deployment, request `/`, `/join/ABC123` and `/room/ABC123` from Serbia and from another country without injecting any headers. Inspect the response HTML for `data-default-language="sr-Latn"` and `data-default-language="en"` respectively. Confirm that the response includes `Cache-Control: private, no-cache, no-store`. If requests from Serbia also return English, check that the proxy forwards `CF-IPCountry` to the service.
 
 Update both catalogs when adding an interface message. Preserve named parameters and markup such as `<code>{{code}}</code>` in the invitation. English uses `_one` and `_other` for counts. Serbian also uses `_few`. The [catalog tests](../../../src/BrainTab.Categories.Web/src/i18n/localization.test.ts) check the English resources directly so fallback text cannot hide missing translations. The [screen tests](../../../src/BrainTab.Categories.Web/src/design/DesignPreview.test.tsx) exercise all seven screens with the bundled English catalog.
 

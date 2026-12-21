@@ -29,12 +29,8 @@ export function storeLanguage(language: SupportedLanguage | null) {
 
 export function resolveLanguage(preference: SupportedLanguage | null): SupportedLanguage {
   if (preference) return preference;
-  if (typeof navigator === 'undefined') return 'sr-Latn';
-  const deviceLanguages = navigator.languages?.length ? navigator.languages : [navigator.language];
-  for (const locale of deviceLanguages) {
-    const base = locale.split('-')[0].toLowerCase();
-    const match = availableLanguages.find(({ id }) => id.split('-')[0] === base);
-    if (match) return match.id;
-  }
-  return 'sr-Latn';
+  // i18next updates html.lang on every switch. Keep the request suggestion separate.
+  const suggestion = typeof document === 'undefined' ? undefined : document.documentElement.dataset.defaultLanguage;
+  const language = suggestion === 'sr-Latn' ? 'sr-Latn' : 'en';
+  return availableLanguages.some(({ id }) => id === language) ? language : availableLanguages[0].id;
 }
