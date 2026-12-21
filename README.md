@@ -1,42 +1,94 @@
-# Categories
+# BrainTab · Categories
 
-**Work in progress** · A software engineering project by Nebojsa Vitomirov
+**[Play the demo ↗](https://categories-test.onrender.com/)** · Mobile-friendly test environment
 
-Categories is a multiplayer game prototype that explores the engineering challenges behind a shared, real-time experience. Players join a room, answer categories using a common letter, and review their results together. The project demonstrates my approach to software design, with particular attention to reliability, reconciliation, and observability.
+A real-time word game for **2–8 players**. Each round gives everyone the same letter. Race the clock to fill in categories, then vote on each other’s answers.
 
-The backend is designed as a single ASP.NET Core microservice following Clean Architecture. Domain and application logic are separated from infrastructure concerns such as PostgreSQL persistence and event dispatch. The React client uses HTTP for commands and snapshots and SignalR for live updates.
+`React` `TypeScript` `ASP.NET Core 10` `SignalR` `PostgreSQL` `Docker`
 
-## Engineering practices and progress
+[Architecture](#system-architecture) · [Transactional outbox](#transactional-outbox) · [Run locally](#run-locally)
 
-The checklist reflects the current implementation and the work planned for the prototype.
+| Lobby | Timed round | Voting |
+| :---: | :---: | :---: |
+| [![Lobby with three players and a shareable room code](docs/screenshots/lobby.png)](docs/screenshots/lobby.png) | [![Round with the letter L, a timer and saved answers](docs/screenshots/round.png)](docs/screenshots/round.png) | [![Players voting on city names starting with L](docs/screenshots/voting.png)](docs/screenshots/voting.png) |
 
-- [x] **Transactional outbox** — Starting a game persists the room transition, first round, and `GameStarted` event in one PostgreSQL transaction. A configured worker can publish the event after a restart if it remains pending.
-- [x] **Retry with backoff** — Publication timeouts schedule another attempt using exponential backoff and jitter, with the delay capped at 60 seconds. Retries retain the event ID so consumers can identify repeat deliveries.
-- [ ] **Idempotent event processing** — Handle repeat event deliveries without applying the same effect more than once.
-- [x] **Room management** — Players with anonymous sessions can create, join and read rooms. PostgreSQL stores memberships, versioned join events and receipts for commands with IDs.
-- [x] **Health checks** — `/api/health` reports process liveness and `/api/health/ready` verifies PostgreSQL and migrations.
-- [x] **SignalR room subscriptions** — The hub checks session identity and room membership. A worker delivers committed `PlayerJoined`, `GameStarted`, `AnswersSubmitted` and `RoundReviewStarted` events to subscribed connections on the same API instance.
-- [x] **Game start** — The host can start a lobby with at least two players. Members can read the saved letter, deadline and personalized round snapshot.
-- [x] **Private answer entry** — Players can save, edit and clear individual cells. PostgreSQL stores the draft and retry receipt in one transaction.
-- [x] **Answer submission** — Players finalize saved drafts. Review opens on the last submission or when time expires.
-- [ ] **Live game updates** — Publish subsequent category changes and results to subscribed clients through SignalR.
-- [x] **React frontend foundation** — Build the browser client, local artwork, and anonymous profile session flow. Room and live game integration remain in progress.
-- [ ] **Caching** — Use Redis for short-lived game data and coordination.
-- [x] **Reconciliation** — After reconnecting, the client reads [the current room](src/BrainTab.Categories.Api/README.md#rooms) with the player's session and ignores older snapshots.
-- [x] **Failure logging** — The outbox worker logs dispatch failures.
-- [ ] **[Observability](docs/observability/README.md)** — Measure command duration and correlate operations by room, round, and command ID to support investigation of delays and failures.
-- [x] **Integration tests** — Tests cover transaction rollback and failed event publication.
+*Mobile designs from Google Stitch · Tap a screen to enlarge it.*
 
-## Visual Studio
+**Trying it solo?** Create a room and open the invite link in a private window as a second player. The test server may take a moment to wake up.
 
-Open [BrainTab.Categories.sln](BrainTab.Categories.sln) with the JavaScript and Docker Compose tools installed. Select the startup option that matches your environment.
+## System architecture
 
-- **API + Web** starts the API with debugging and Vite without debugging. Install Node.js 24 and run `npm ci` in [the Web directory](src/BrainTab.Categories.Web/) once per checkout. Set `BRAINTAB_POSTGRESQL` for the API to a reachable, migrated PostgreSQL database before starting Visual Studio. Open [the development client](http://localhost:5173). The Visual Studio Vite configuration forwards `/api` and `/hubs/game` to the local API on port 6302. Set `BRAINTAB_API_URL` to override it.
-- **[BrainTab.Categories.Docker](docker/BrainTab.Categories.Docker.dcproj)** runs PostgreSQL, migrations, the API and the Web container. Follow the [Docker setup](docker/README.md), set this project as the single startup project and start it without debugging. Open [the containerized client](http://localhost:8080).
+Render runs the React app and one ASP.NET Core microservice in a single Docker image. HTTP carries commands and personalized snapshots. SignalR tells players when the room changes.
 
-Both projects use paths relative to the current checkout. The default solution build and `dotnet test BrainTab.Categories.sln` exclude Web and Compose. Run `npm run build` and `npm test` in the Web directory separately. Run `node --test tests/visual-studio.test.mjs` from the repository root to check the solution and startup profile.
+```mermaid
+flowchart TB
+    Player["React · TypeScript"]
+    subgraph Host["Render · ASP.NET Core 10"]
+        API["HTTP API"]
+        Hub["SignalR hub"]
+        Game["Commands and queries<br/>Game rules"]
+        Timers["Round and room workers"]
+        Worker["Outbox worker"]
+        API --> Game
+        Timers --> Game
+        Worker --> Hub
+    end
+    Player <-->|HTTPS| API
+    Hub <-->|Live updates| Player
+    Game <-->|EF Core| DB[("Supabase · PostgreSQL<br/>Game state · Receipts · Outbox")]
+    Worker <-->|Claim and acknowledge| DB
+    CI["GitHub Actions"] -.->|Backup and migrations| DB
+    CI -.->|Deploy| Host
+```
 
-## Run the stack with Docker
+**Clean Architecture** keeps [game rules](src/BrainTab.Categories.Domain/) and [command and query handlers](src/BrainTab.Categories.Application/) independent of [database access](src/BrainTab.Categories.Infrastructure/) and [HTTP endpoints](src/BrainTab.Categories.Api/README.md).
+
+## When things go wrong
+
+| What happens if… | How the game handles it | Evidence |
+| --- | --- | --- |
+| **Two final votes arrive together?** | The server locks the room and round before counting votes. The category advances once. | [Vote store](src/BrainTab.Categories.Infrastructure/Persistence/Rounds/SubmitReviewVoteStore.cs) · [Concurrency tests](tests/BrainTab.Categories.IntegrationTests/Games/StartGamePersistenceTests.cs) |
+| **A vote succeeds but its response gets lost?** | The server replays the saved result for the same player and command ID. Reusing the ID with different input returns HTTP 409. | [Idempotency](src/BrainTab.Categories.Infrastructure/Persistence/Commands/CommandExecutor.cs) · [Replay tests](tests/BrainTab.Categories.IntegrationTests/Games/StartGamePersistenceTests.cs) |
+| **A phone reconnects mid-round?** | React resubscribes to the room and fetches a personalized snapshot. An older response cannot undo a newer update. | [Room subscription](src/BrainTab.Categories.Web/src/realtime/watchRoom.ts) · [Recovery tests](src/BrainTab.Categories.Web/src/realtime/watchRoom.test.ts) |
+
+## Transactional outbox
+
+**What if the API restarts after saving the first round but before notifying players?** The pending `GameStarted` event survives in PostgreSQL. The worker picks it up after restart.
+
+```mermaid
+sequenceDiagram
+    participant API as Game API
+    participant DB as PostgreSQL
+    participant W as Outbox worker
+    participant H as SignalR
+    API->>DB: Save room, round, receipt and GameStarted
+    DB-->>API: Commit one transaction
+    Note over DB,W: Pending events survive a restart
+    W->>DB: Lock a due event with SKIP LOCKED
+    W->>H: Publish to the room
+    alt Publish succeeds
+        W->>DB: Mark processed
+    else Publish times out
+        W->>DB: Schedule retry with backoff and jitter
+    end
+```
+
+Retries reuse the event ID. Duplicate notifications are possible, so clients reconcile against the server's room version.
+
+[Atomic write](src/BrainTab.Categories.Infrastructure/Persistence/Games/GameStore.cs) · [Dispatcher](src/BrainTab.Categories.Infrastructure/Persistence/Outbox/OutboxDispatcher.cs) · [Rollback tests](tests/BrainTab.Categories.IntegrationTests/Games/StartGamePersistenceTests.cs) · [Retry tests](tests/BrainTab.Categories.IntegrationTests/Outbox/OutboxDispatchTests.cs)
+
+## Deployment and observability
+
+- [x] **Deployment** · [GitHub Actions](.github/workflows/deploy-render.yml) verifies the build, encrypts a database backup, applies [EF Core migrations](src/BrainTab.Categories.Infrastructure/Persistence/Migrations/), deploys to Render and runs a [two-player smoke test](scripts/smoke-render.mjs).
+- [x] **Observability** · [Serilog](src/BrainTab.Categories.Api/Observability/Logging/) records structured requests and command context. [Readiness checks](src/BrainTab.Categories.Api/Deployment/DeploymentHosting.cs) verify database access and migrations.
+- [ ] **Distributed tracing** · [Trace requests](docs/observability/tracing.md) across the API, PostgreSQL and background workers with OpenTelemetry.
+- [ ] **Monitoring** · Add Grafana dashboards and alerts for [latency, outbox delays and worker health](docs/observability/metrics-catalog.md).
+- [ ] **Scale-out** · Connect SignalR instances through a [Redis backplane](docs/01-interesting-geography-quiz/03-data/08-redis.md).
+
+## Run locally
+
+<details>
+<summary><strong>Docker Compose and smoke tests</strong></summary>
 
 Prepare `docker/.env` using the [Docker project instructions](docker/README.md).
 The default Compose project is `braintab-categories`. To keep an existing database,
@@ -49,7 +101,7 @@ cd docker
 docker compose up --build
 ```
 
-Compose starts PostgreSQL, applies the database migrations, builds the React web image, and starts the API and round expiration worker. The `postgres-data` volume keeps the database across restarts. PostgreSQL is available to the Compose services on the internal network.
+Compose starts PostgreSQL, applies the database migrations, builds the React web image, and starts the API and its background workers. The `postgres-data` volume keeps the database across restarts. PostgreSQL is available to the Compose services on the internal network.
 
 Open the React client at [http://localhost:8080](http://localhost:8080), Swagger UI at [http://localhost:5188/swagger](http://localhost:5188/swagger), and the [health endpoint](http://localhost:5188/api/health). The web container serves the SPA and proxies `/api` and `/hubs/game` to the API, so browser requests use one origin.
 
@@ -69,18 +121,22 @@ docker compose logs -f api
 docker compose down
 ```
 
-## Test deployment
+</details>
 
-The [Render Free and Supabase Free runbook](docs/deployment/render-supabase.md)
-describes the combined React/API image, database-only permissions, migration-first
-release workflow, local smoke checks and recovery. The workflow is manually
-triggered from `main` and saves an age-encrypted backup in this repository's
-GitHub Actions artifacts before applying migrations.
+<details>
+<summary><strong>Visual Studio and development tests</strong></summary>
 
-## Development
+Open [BrainTab.Categories.sln](BrainTab.Categories.sln) with the JavaScript and Docker Compose tools installed. Select the startup option that matches your environment.
 
-I use OpenAI Codex and the Superpowers skill in the development workflow, alongside the project's design, implementation, and testing practices.
+- **API + Web** starts the API with debugging and Vite without debugging. Install Node.js 24 and run `npm ci` in [the Web directory](src/BrainTab.Categories.Web/) once per checkout. Set `BRAINTAB_POSTGRESQL` for the API to a reachable, migrated PostgreSQL database before starting Visual Studio. Open [the development client](http://localhost:5173). The Visual Studio Vite configuration forwards `/api` and `/hubs/game` to the local API on port 6302. Set `BRAINTAB_API_URL` to override it.
+- **[BrainTab.Categories.Docker](docker/BrainTab.Categories.Docker.dcproj)** runs PostgreSQL, migrations, the API and the Web container. Follow the [Docker setup](docker/README.md), set this project as the single startup project and start it without debugging. Open [the containerized client](http://localhost:8080).
 
-The [versioning plan](docs/versioning/README.md) describes independent backend and frontend versions starting at 0.1.0 and one coordinated Docker deployment through GitHub Actions.
+Both projects use paths relative to the current checkout. The default solution build and `dotnet test BrainTab.Categories.sln` exclude Web and Compose. Run `npm run build` and `npm test` in the Web directory separately. Run `node --test tests/visual-studio.test.mjs` from the repository root to check the solution and startup profile.
 
-The [project documentation](docs/01-interesting-geography-quiz/00-index.md) covers the architecture, game flow, testing strategy, and implementation plan. The [API README](src/BrainTab.Categories.Api/README.md) describes the available endpoints.
+</details>
+
+## More documentation
+
+[React client](src/BrainTab.Categories.Web/README.md) · [Project guide](docs/01-interesting-geography-quiz/00-index.md) · [Render and Supabase runbook](docs/deployment/render-supabase.md) · [Database recovery](docs/deployment/database-recovery.md) · [Versioning](docs/versioning/README.md) · [Monitoring plan](docs/observability/README.md)
+
+Built by **Nebojsa Vitomirov** with OpenAI Codex and the Superpowers skill.
