@@ -9,20 +9,20 @@
 ## Trello backlog
 
 - Before starting any task, including documentation and maintenance, search the entire `BrainTab.Categories` Trello board for the same work. Reuse a matching card even if it has moved out of `Backlog`. If none exists, create one in `Backlog` before implementation.
-- Write card titles and descriptions in Serbian using the Latin alphabet. Keep technical identifiers unchanged. Repository documentation remains in English.
+- Write card titles, section headings, and descriptions in Serbian using the Latin alphabet. Keep technical identifiers unchanged. Repository documentation remains in English.
 - Use `BE-XX — <action and outcome>` or `FE-XX — <action and outcome>`. Find the next unused number in the relevant sequence across the board, including archived cards. Number BE and FE independently, with at least two digits.
 - Apply `BackEnd` or `FrontEnd` according to scope. For shared work, use one card with the primary area's prefix and both labels. Add `BUG` for defects.
 - Include the following sections in this order. Use one proposed priority and write concrete, testable acceptance criteria.
 
 | Card field | Required content |
 | --- | --- |
-| **Predloženi prioritet** | One of `P0`, `P1` or `P2` |
+| **Proposed priority** | One of `P0`, `P1` or `P2` |
 | **Problem** | Describe the problem and its impact. |
-| **Kriterijumi prihvatanja** | List expected behavior, edge cases and the tests or checks that demonstrate completion. |
-| **Dokumentacija i implementacija** | Link relevant documentation, source files and the PR when available. |
+| **Acceptance criteria** | List expected behavior, edge cases and the tests or checks that demonstrate completion. |
+| **Documentation and implementation** | Link relevant documentation, source files and the PR when available. |
 
 - Leave the card in its current list during research and planning. When implementation starts after plan approval, move the matching Trello card to `Doing` before the first file change, including writing a test. If the card is already in `Doing`, leave it there.
-- After confirming that the PR completing the task has been merged, add or update its link under **Dokumentacija i implementacija** using the PR number as the link text (e.g. `PR #123`). Avoid duplicate links. Move the matching Trello card to `Done`. Do not move the card if the PR is still open or was closed without merging.
+- After confirming that the PR completing the task has been merged, add or update its link under **Documentation and implementation** using the PR number as the link text (e.g. `PR #123`). Avoid duplicate links. Move the matching Trello card to `Done`. Do not move the card if the PR is still open or was closed without merging.
 
 ## Plan approval and test-driven development
 
