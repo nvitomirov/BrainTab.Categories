@@ -8,7 +8,7 @@ import { Navigate, Route, Routes, useLocation, useNavigate, useParams } from 're
 import { QueryClient, QueryClientProvider, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '../../api/http';
 import { ActiveGame } from './ActiveGame';
-import { startRound, createRoom, getRoom, joinRoom, type Room } from '../../api/rooms';
+import { startRound, prepareCreateRoom, getRoom, prepareJoinRoom, type Room } from '../../api/rooms';
 import { CreateRoomScreen } from '../../screens/CreateRoomScreen';
 import { JoinRoomScreen } from '../../screens/JoinRoomScreen';
 import { WaitingRoomScreen } from '../../screens/WaitingRoomScreen';
@@ -52,27 +52,62 @@ export function LobbyRoutes({ expire, wake, checking }: RecoveryProps) {
   </QueryClientProvider>;
 }
 
+type RoomCommand = () => Promise<Room>;
+
+function isOutcomeUncertain(error: Error) {
+  if (!(error instanceof ApiError)) return false;
+  return error.code === 'TIMEOUT' || error.code === 'NETWORK_ERROR' ||
+    error.code === 'INVALID_RESPONSE' || error.status === 408 || error.status >= 500;
+}
+
+function useRoomCommand(checking: boolean) {
+  const navigate = useNavigate();
+  const client = useQueryClient();
+  const command = useMutation({ mutationFn: (run: RoomCommand) => run(), retry: false });
+  const inFlight = useRef(false);
+  const uncertain = useRef<{ key: string; run: RoomCommand } | null>(null);
+
+  function submit(key: string, prepare: () => RoomCommand) {
+    // Two submit events can arrive before the pending state disables the form.
+    if (checking || inFlight.current || command.isPending) return;
+    const retry = uncertain.current?.key === key ? uncertain.current : null;
+    const attempt = retry ?? { key, run: prepare() };
+    uncertain.current = null;
+    inFlight.current = true;
+    command.mutate(attempt.run, {
+      onError: error => {
+        if (isOutcomeUncertain(error)) uncertain.current = attempt;
+      },
+      onSuccess: room => {
+        const queryKey = ['room', room.roomCode];
+        // A replay can return the original receipt. Let Lobby read the current room instead.
+        if (retry) client.removeQueries({ queryKey, exact: true });
+        else client.setQueryData(queryKey, room);
+        navigate('/room/' + room.roomCode);
+      },
+      onSettled: () => { inFlight.current = false; },
+    });
+  }
+
+  return {
+    command,
+    onCreateRoom: (...args: Parameters<typeof prepareCreateRoom>) =>
+      submit(JSON.stringify(args), () => prepareCreateRoom(...args)),
+    onJoinRoom: (code: string) => submit(code, () => prepareJoinRoom(code)),
+  };
+}
+
 function RoomForm({ expire, create, checking }: SessionProps & { create?: boolean; checking: boolean }) {
   const { code } = useParams();
   const navigate = useNavigate();
-  const client = useQueryClient();
-  const command = useMutation({ mutationFn: (run: () => Promise<Room>) => run(), retry: false });
+  const { command, onCreateRoom, onJoinRoom } = useRoomCommand(checking);
   useExpiry(command.error, expire);
-  const submit = (run: () => Promise<Room>) => {
-    if (checking || command.isPending) return;
-    command.mutate(run, {
-      onSuccess: room => {
-        client.setQueryData(['room', room.roomCode], room);
-        navigate('/room/' + room.roomCode);
-      },
-    });
-  };
   const common = { onBack: () => navigate('/'), serverError: roomError(command.error) };
   return <fieldset disabled={checking || command.isPending} className="min-w-0 border-0 p-0 m-0">
     {command.isPending && <p role="status" className="game-message">{t('lobby:connecting')}</p>}
-    {create ? <CreateRoomScreen {...common} onCreateRoom={(...args) => submit(() => createRoom(...args))} />
+    {create ? <CreateRoomScreen {...common} onCreateRoom={onCreateRoom} />
       : <JoinRoomScreen {...common} initialCode={code} onGoCreate={() => navigate('/create')}
-          onJoinRoom={value => submit(() => joinRoom(value))} onClearError={command.reset} />}
+          onJoinRoom={onJoinRoom} onClearError={command.reset} />}
   </fieldset>;
 }
 

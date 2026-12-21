@@ -56,19 +56,22 @@ function checkCode(code: string) {
   if (!codePattern.test(code)) throw new ApiError(0, 'INVALID_CODE');
 }
 
-export async function createRoom(playerCapacity: number, roundDurationSeconds: number, categories: string[]) {
+export function prepareCreateRoom(playerCapacity: number, roundDurationSeconds: number, categories: string[]) {
   const columns = categories.map(name => ({ id: categoryIds.get(name) ?? 'custom-' + crypto.randomUUID(), name }));
-  const result = await request('createRoom', '/rooms', command, post({
+  const options = post({
     commandId: crypto.randomUUID(), configuration: { playerCapacity, roundDurationSeconds, columns },
-  }));
-  return result.snapshot;
+  });
+  return async () => (await request('createRoom', '/rooms', command, options)).snapshot;
 }
 
-export async function joinRoom(code: string) {
-  checkCode(code);
-  const result = await request('joinRoom', '/rooms/' + code + '/join',
-    command.refine(data => data.snapshot.roomCode === code), post({ commandId: crypto.randomUUID() }));
-  return result.snapshot;
+export function prepareJoinRoom(code: string) {
+  const options = post({ commandId: crypto.randomUUID() });
+  return async () => {
+    checkCode(code);
+    const result = await request('joinRoom', '/rooms/' + code + '/join',
+      command.refine(data => data.snapshot.roomCode === code), options);
+    return result.snapshot;
+  };
 }
 
 export async function getRoom(code: string, signal?: AbortSignal): Promise<Room> {
