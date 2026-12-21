@@ -22,7 +22,7 @@ public sealed class RoomHandlerTests
         var anonymous = new Player(null);
         Func<Task> act = () => operation switch
         {
-            "create" => new CreateRoomHandler(anonymous, _store).HandleAsync(Guid.NewGuid(), null, null, null, default),
+            "create" => new CreateRoomHandler(anonymous, _store).HandleAsync(Guid.NewGuid(), null, null, null, null, default),
             "join" => new JoinRoomHandler(anonymous, _store).HandleAsync("ABC123", Guid.NewGuid(), default),
             _ => new GetRoomHandler(anonymous, _store).HandleAsync("ABC123", default)
         };
@@ -54,7 +54,7 @@ public sealed class RoomHandlerTests
     public async Task CreateRejectsColumnsThatCannotBeStoredInPostgreSql(string key, string label)
     {
         Func<Task> create = () => new CreateRoomHandler(_player, _store)
-            .HandleAsync(Guid.NewGuid(), null, null, [new RoomColumn(key, label)], default);
+            .HandleAsync(Guid.NewGuid(), null, null, [new RoomColumn(key, label)], null, default);
         (await create.Should().ThrowAsync<ApplicationRequestException>()).Which.Failure
             .Should().Be(ApplicationRequestFailure.Invalid);
     }

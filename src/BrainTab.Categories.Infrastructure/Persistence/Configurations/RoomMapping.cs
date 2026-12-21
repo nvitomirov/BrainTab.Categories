@@ -30,6 +30,8 @@ internal sealed class RoomMapping : IEntityTypeConfiguration<Room>
         {
             configuration.Property<Guid>("RoomId").HasColumnName("id");
             configuration.Property(settings => settings.PlayerCapacity).HasColumnName("player_capacity");
+            configuration.Property(settings => settings.GameLanguage).HasColumnName("game_language")
+                .HasMaxLength(7).HasDefaultValue(GameLanguages.Serbian).IsRequired();
             configuration.Property(settings => settings.RoundDuration)
                 .HasConversion(duration => duration.Ticks, ticks => TimeSpan.FromTicks(ticks))
                 .HasColumnName("round_duration_ticks");

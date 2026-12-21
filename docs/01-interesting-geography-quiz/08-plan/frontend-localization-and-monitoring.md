@@ -63,7 +63,11 @@ After deployment, request `/`, `/join/ABC123` and `/room/ABC123` from Serbia and
 
 Update both catalogs when adding an interface message. Preserve named parameters and markup such as `<code>{{code}}</code>` in the invitation. English uses `_one` and `_other` for counts. Serbian also uses `_few`. The [catalog tests](../../../src/BrainTab.Categories.Web/src/i18n/localization.test.ts) check the English resources directly so fallback text cannot hide missing translations. The [screen tests](../../../src/BrainTab.Categories.Web/src/design/DesignPreview.test.tsx) exercise all seven screens with the bundled English catalog.
 
-English changes the interface only. Category names, player names, answers and the Serbian Latin round letter stay as supplied by the game. Evaluate Serbian Cyrillic separately with local font coverage tests.
+### BE-21 Room language
+
+The [creation form](../../../src/BrainTab.Categories.Web/src/screens/CreateRoomScreen.tsx) initially follows the host's resolved interface language. Selecting either game language explicitly fixes that choice for the form. Changing the game language updates the alphabet badge and built-in labels while preserving selected IDs, order, custom text and any unfinished input. Only the interface preference is stored in the browser.
+
+The host sends `configuration.gameLanguage` with the ordered columns. The server stores it in `rooms.game_language` and returns it in every room snapshot. All members see the same category names and round letter, including after reconnecting or switching the interface language. The [room rules](21-rules-and-scope.md) describe both alphabets. The [API contract](../../../src/BrainTab.Categories.Api/README.md) covers legacy clients.
 
 The server owns game language, letters, validation, examples and category rules. Switching the interface language must never change those values or restart a round. Test two players with different locales in one room, switching during an unsaved edit, refresh, fallback, keyboard navigation and long labels on narrow screens.
 

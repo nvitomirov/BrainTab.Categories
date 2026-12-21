@@ -67,7 +67,7 @@ public static class MockResponses
         }
 
         return new RoomSnapshot("room-001", roomCode, $"/join/{roomCode}", version, phase,
-            PlayerId(player), "player-ana", new RoomSettings(4, DefaultDuration, ReviewDuration, DefaultColumns),
+            PlayerId(player), "player-ana", new RoomSettings(4, DefaultDuration, ReviewDuration, DefaultColumns, "sr-Latn"),
             Members.ToArray(), round);
     }
 

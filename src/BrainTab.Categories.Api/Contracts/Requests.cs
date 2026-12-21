@@ -4,7 +4,8 @@ namespace BrainTab.Categories.Api.Contracts;
 
 public sealed record ProfileRequest(string Nickname, string? Avatar);
 public sealed record ColumnRequest(string Id, string Name);
-public sealed record RoomConfigurationRequest(int? PlayerCapacity, int? RoundDurationSeconds, ColumnRequest[]? Columns);
+public sealed record RoomConfigurationRequest(int? PlayerCapacity, int? RoundDurationSeconds, ColumnRequest[]? Columns,
+    string? GameLanguage = null);
 
 public interface ICommandRequest
 {

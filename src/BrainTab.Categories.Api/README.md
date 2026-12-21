@@ -30,6 +30,8 @@ The browser sends the cookie when reading the profile or using the persisted rev
 
 Use the session cookie from `POST /api/profile` for all room commands and reads. To create a lobby, send `POST /api/rooms` with an optional configuration. Defaults are four players, 90 seconds for entry, 15 seconds per review category, and seven columns. Choose 2–8 players and 30–300 seconds for entry. Custom columns need unique IDs and non-empty names.
 
+Set `configuration.gameLanguage` to `en` or `sr-Latn` when creating the room. Unsupported language codes return HTTP 400. The server resolves built-in names by ID (`city`, `country`, `mountain`, `animal`, `plant`, `object`, `name`). Give each custom column a distinct ID such as `custom-<uuid>` to preserve its name even when it matches a built-in label. Requests without the field use `sr-Latn` and preserve supplied labels. The migration assigns `sr-Latn` to existing rooms and leaves their columns and letters intact.
+
 Share the returned `snapshot.invitationPath` or six-character `snapshot.roomCode`. A second session joins through `POST /api/rooms/{code}/join`. Codes are case-insensitive. Joining again keeps the same membership and version, including when the room is full or play has started. A new membership increments the version and records a pending `PlayerJoined` outbox event in the same transaction.
 
 Members can refresh with `GET /api/rooms/{code}`. The player IDs in a room identify memberships. The server derives `currentPlayerId` from the session. A lobby has `round: null`. During `answering`, `round.myAnswers` contains only your saved answers. During `reviewing`, `round.review` exposes filled answers for the active column only. The `isActive` flag represents membership. Use `status` and `reconnectDeadline` for presence.
@@ -46,7 +48,7 @@ Invalid input returns HTTP 400. Missing or expired sessions return 401, non-memb
 
 The host calls `POST /api/rooms/{code}/start` with a body such as `{ "commandId": "8184093f-e1bb-4a57-8456-b13434aabfd0" }`. The lobby needs at least two members. A non-host receives 403. Starting alone or starting again with a new command returns 409.
 
-The transaction advances the room version once and saves the first round, its players and categories, the `GameStarted` event and the command receipt. The response includes `mock: false`, `commandId` and an entry snapshot. The round contains `roundId`, `number` (1), a random Serbian Latin `letter` (including Lj, Nj and Dž), `startedAt`, `endsAt` and an empty `myAnswers` array. The server computes the deadline from the room duration. The migration assigns A to existing rounds that had no stored letter.
+The transaction advances the room version once and saves the first round, its players and categories, the `GameStarted` event and the command receipt. The response includes `mock: false`, `commandId` and an entry snapshot. The round contains `roundId`, `number` (1), a random `letter`, `startedAt`, `endsAt` and an empty `myAnswers` array. Every round uses the alphabet from `snapshot.configuration.gameLanguage`. English uses A–Z and Serbian Latin includes Lj, Nj and Dž as single letters. The server computes the deadline from the room duration.
 
 ## Live room updates
 

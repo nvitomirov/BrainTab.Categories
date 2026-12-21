@@ -6,7 +6,7 @@ public sealed record RoomSnapshot(
     MemberSnapshot[] Members, RoundSnapshot? Round, bool Mock = true);
 
 public sealed record RoomSettings(
-    int PlayerCapacity, int RoundDurationSeconds, int ReviewDurationSeconds, ColumnRequest[] Columns);
+    int PlayerCapacity, int RoundDurationSeconds, int ReviewDurationSeconds, ColumnRequest[] Columns, string GameLanguage);
 
 public sealed record MemberSnapshot(string PlayerId, string Nickname, string? Avatar, bool IsHost, bool IsActive,
     bool SubmittedRound = false, bool ReadyForNext = false, string Status = "connected", DateTimeOffset? ReconnectDeadline = null);

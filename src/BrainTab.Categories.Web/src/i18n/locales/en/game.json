@@ -5,7 +5,6 @@
   "round": "Round {{roundNumber}}",
   "categories_one": "{{count}} category",
   "categories_other": "{{count}} categories",
-  "letters": "Lj, Nj and Dž each count as one letter",
   "remaining": "Time left",
   "private": "Only you can see your answers",
   "error": "Error",

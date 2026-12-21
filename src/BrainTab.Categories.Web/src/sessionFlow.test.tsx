@@ -17,7 +17,7 @@ it('opens a direct create link after restoring and renewing the session', async 
   render(<App />);
   await waitFor(() => expect(request).toHaveBeenCalledWith('/api/session/renew',
     expect.objectContaining({ method: 'POST', credentials: 'include' })));
-  await screen.findByText('Podesi mesta, trajanje runde i kategorije');
+  await screen.findByRole('radio', { name: 'Srpski' });
 });
 
 function firstVisit(path: string) {
@@ -99,5 +99,5 @@ it('prevents protected actions when renewal returns 401', async () => {
     .mockResolvedValueOnce(new Response(null, { status: 401 })));
   render(<App />);
   expect((await screen.findByRole('alert')).textContent).toMatch(/istekla/i);
-  expect(screen.queryByText('Podesi mesta, trajanje runde i kategorije')).toBeNull();
+  expect(screen.queryByRole('radio', { name: 'Srpski' })).toBeNull();
 });
