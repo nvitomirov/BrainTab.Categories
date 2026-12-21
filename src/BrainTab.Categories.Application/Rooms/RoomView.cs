@@ -9,7 +9,7 @@ public sealed record RoomView(
     Guid Id, string Code, int Version, RoomStatus Status, Guid CurrentMemberId, Guid HostMemberId,
     int PlayerCapacity, int RoundDurationSeconds, int ReviewDurationSeconds,
     RoomColumn[] Columns, RoomMemberView[] Members, RoomRoundView? Round = null,
-    string GameLanguage = GameLanguages.Serbian);
+    string GameLanguage = Domain.Rooms.GameLanguage.DefaultLocale, string[]? Alphabet = null);
 
 public sealed record RoomRoundView(Guid Id, int Number, string Letter, DateTimeOffset StartedAt,
     DateTimeOffset EndsAt, RoundAnswer[]? MyAnswers, CurrentReview? Review,

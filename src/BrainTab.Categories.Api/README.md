@@ -34,7 +34,30 @@ The browser sends the cookie when reading the profile or using the persisted rev
 
 Use the session cookie from `POST /api/profile` for all room commands and reads. To create a lobby, send `POST /api/rooms` with an optional configuration. Defaults are four players, 90 seconds for entry, 15 seconds per review category, and seven columns. Choose 2–8 players and 30–300 seconds for entry. Custom columns need unique IDs and non-empty names.
 
-Set `configuration.gameLanguage` to `en` or `sr-Latn` when creating the room. Unsupported language codes return HTTP 400. The server resolves built-in names by ID (`city`, `country`, `mountain`, `animal`, `plant`, `object`, `name`). Give each custom column a distinct ID such as `custom-<uuid>` to preserve its name even when it matches a built-in label. Requests without the field use `sr-Latn` and preserve supplied labels. The migration assigns `sr-Latn` to existing rooms and leaves their columns and letters intact.
+Read `GET /api/game-languages` before creating a room. Each array entry contains a `locale`, its ordered `alphabet` and ordered `columns` with `id` and `name`. Send the exact locale in `configuration.gameLanguage`. Unknown or incomplete configurations return HTTP 400 on creation. Omit the field for legacy Serbian Latin behavior with the supplied labels. The server resolves built-in names by ID for language-aware clients. Give each custom column a distinct ID such as `custom-<uuid>` to preserve its name even when it matches a built-in label.
+
+### Adding a game language
+
+The migration seeds `sr-Latn` and `en`. To publish another game locale, use a single transaction to insert a BCP 47 locale, its ordered letters and a translation for each ID in `default_categories`. Keep multi-character letters such as `Lj` in one array element. The catalog excludes empty alphabets, blank or duplicate letters and missing or blank translations. Category order comes from `sort_order`.
+
+The following example uses a sample German letter set for a local test database. Agree on the draw rules before publishing a locale.
+
+```sql
+BEGIN;
+INSERT INTO game_alphabets (locale, alphabet)
+VALUES ('de-DE', string_to_array('A B C D E F G H I J K L M N O P Q R S T U V W X Y Z Ä Ö Ü', ' '));
+
+INSERT INTO default_category_translations (category_id, locale, name) VALUES
+    ('city', 'de-DE', 'Stadt'), ('country', 'de-DE', 'Land'),
+    ('mountain', 'de-DE', 'Berg'), ('animal', 'de-DE', 'Tier'),
+    ('plant', 'de-DE', 'Pflanze'), ('object', 'de-DE', 'Gegenstand'),
+    ('name', 'de-DE', 'Name');
+COMMIT;
+```
+
+Confirm that the new entry appears in `GET /api/game-languages` and reopen the creation form. The interface translation catalogs are independent. The server copies the selected alphabet into `rooms.alphabet` and stores resolved labels in `room_columns`. Edits to reference data affect new rooms only. The room snapshot exposes `configuration.alphabet` so clients can show the original letters even after the catalog changes.
+
+### Joining a room
 
 Share the returned `snapshot.invitationPath` or six-character `snapshot.roomCode`. A second session joins through `POST /api/rooms/{code}/join`. Codes are case-insensitive. Joining again keeps the same membership and version, including when the room is full or play has started. A new membership increments the version and records a pending `PlayerJoined` outbox event in the same transaction.
 

@@ -67,7 +67,11 @@ Update both catalogs when adding an interface message. Preserve named parameters
 
 The [creation form](../../../src/BrainTab.Categories.Web/src/screens/CreateRoomScreen.tsx) initially follows the host's resolved interface language. Selecting either game language explicitly fixes that choice for the form. Changing the game language updates the alphabet badge and built-in labels while preserving selected IDs, order, custom text and any unfinished input. Only the interface preference is stored in the browser.
 
-The host sends `configuration.gameLanguage` with the ordered columns. The server stores it in `rooms.game_language` and returns it in every room snapshot. All members see the same category names and round letter, including after reconnecting or switching the interface language. The [room rules](21-rules-and-scope.md) describe both alphabets. The [API contract](../../../src/BrainTab.Categories.Api/README.md) covers legacy clients.
+The host sends `configuration.gameLanguage` with the ordered columns. The server stores it in `rooms.game_language` and returns it in every room snapshot. All members see the same category names and round letter, including after reconnecting or switching the interface language.
+
+### BE-25 Game language catalog
+
+The creation form fetches `GET /api/game-languages` once per visit and offers a retry when the catalog is unavailable. It displays the native language name and counts the individual entries in the supplied alphabet. The lobby reads `configuration.alphabet` and the columns from the room snapshot. Later catalog changes apply only to new rooms. See [adding a game language](../../../src/BrainTab.Categories.Api/README.md#adding-a-game-language) for a database example.
 
 The server owns game language, letters, validation, examples and category rules. Switching the interface language must never change those values or restart a round. Test two players with different locales in one room, switching during an unsaved edit, refresh, fallback, keyboard navigation and long labels on narrow screens.
 

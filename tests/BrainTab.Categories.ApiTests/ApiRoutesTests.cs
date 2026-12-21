@@ -137,7 +137,8 @@ public sealed class ApiRoutesTests
             Assert.That(document.RootElement.GetProperty("openapi").GetString(), Does.StartWith("3."));
             Assert.That(document.RootElement.GetProperty("paths").GetProperty("/api/rooms").TryGetProperty("post", out _), Is.True);
             Assert.That(document.RootElement.GetProperty("paths").GetProperty("/api/rooms/{code}/rounds/{roundId}/answers/{columnId}").TryGetProperty("put", out _), Is.True);
-            Assert.That(operations, Has.Length.EqualTo(17));
+            Assert.That(operations, Has.Length.EqualTo(18));
+            Assert.That(operations.Any(op => op.Path == "/api/game-languages" && op.Method == "get"), Is.True);
             Assert.That(operations.Any(op => op.Path == "/api/rooms/{code}/rounds/{roundId}/submit"
                 && op.Method == "post"), Is.True);
             var schemas = document.RootElement.GetProperty("components").GetProperty("schemas");

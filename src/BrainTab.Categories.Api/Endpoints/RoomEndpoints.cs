@@ -107,7 +107,7 @@ internal static class RoomEndpoints
     private static RoomSnapshot Snapshot(RoomView room)
     {
         var settings = new RoomSettings(room.PlayerCapacity, room.RoundDurationSeconds, room.ReviewDurationSeconds,
-            room.Columns.Select(column => new ColumnRequest(column.Key, column.Label)).ToArray(), room.GameLanguage);
+            room.Columns.Select(column => new ColumnRequest(column.Key, column.Label)).ToArray(), room.GameLanguage, room.Alphabet);
         var members = room.Members.Select(member => new MemberSnapshot(member.MemberId.ToString(),
             member.Nickname, member.Avatar, member.MemberId == room.HostMemberId, member.Status != RoomMemberStatus.Left,
             room.Round?.SubmittedMembers?.Contains(member.MemberId) == true,

@@ -42,7 +42,7 @@ public sealed partial class AnonymousSessionTests
         _options = new DbContextOptionsBuilder<CategoriesDbContext>().UseNpgsql(_postgres.GetConnectionString()).Options;
         await using var database = new CategoriesDbContext(_options);
         await database.GetService<IMigrator>().MigrateAsync("20261211082935_AddRoundVotes");
-        var existingRoom = Room.Create(Guid.NewGuid(), "EXISTING");
+        var existingRoom = TestGame.CreateRoom(Guid.NewGuid(), "EXISTING");
         await database.Database.ExecuteSqlAsync($"""
             INSERT INTO rooms(id, code, host_member_id, status, player_capacity, round_duration_ticks, version)
             VALUES ({existingRoom.Id}, 'EXISTING', {existingRoom.HostMemberId}, 'Lobby', 4, 900000000, 1);
@@ -191,7 +191,7 @@ public sealed partial class AnonymousSessionTests
         var (hostId, _) = await CreateProfileAsync(anonymous, "Host");
         var (guestId, guestToken) = await CreateProfileAsync(anonymous, "Guest");
         var (_, outsiderToken) = await CreateProfileAsync(anonymous, "Outsider");
-        var room = Room.Create(hostId, "SESSION", RoomConfiguration.Create(columns: [new("city", "City")]));
+        var room = Room.Create(hostId, "SESSION", TestGame.Configuration(columns: [new("city", "City")]));
         room.Join(guestId);
         await using var database = new CategoriesDbContext(_options);
         await RoomStoreFactory.Create(database).AddRoomAsync(room);

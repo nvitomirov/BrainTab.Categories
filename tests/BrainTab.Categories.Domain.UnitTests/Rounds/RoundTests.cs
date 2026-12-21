@@ -11,10 +11,10 @@ public class RoundTests
     [TestCase("sr-Latn", "A B C Č Ć D Dž Đ E F G H I J K L Lj M N Nj O P R S Š T U V Z Ž", "Q W X Y")]
     public void GameLanguage_CopiedRoomUsesExactlyItsAlphabet(string language, string allowed, string rejected)
     {
-        var room = Room.Create(Guid.NewGuid(), "ABC123", RoomConfiguration.Create(gameLanguage: language));
+        var room = Room.Create(Guid.NewGuid(), "ABC123", TestGame.Configuration(gameLanguage: language));
         room.Configuration.GameLanguage.Should().Be(language);
         var letters = allowed.Split(' ');
-        GameLanguages.AlphabetFor(language).Should().Equal(letters);
+        room.Configuration.Alphabet.Should().Equal(letters);
         foreach (var letter in letters)
             Round.Start(room, DateTimeOffset.UnixEpoch, letter).Letter.Should().Be(letter);
         foreach (var letter in rejected.Split(' '))
@@ -28,9 +28,9 @@ public class RoundTests
     public void GameLanguage_OnlyLocalizesBuiltInKeysForLanguageAwareClients()
     {
         RoomColumn[] columns = [new("custom-1", "City"), new("city", "Mesto"), new("custom-2", "Grad")];
-        RoomConfiguration.Create(columns: columns, gameLanguage: "sr-Latn").Columns
+        TestGame.Configuration(columns: columns, gameLanguage: "sr-Latn").Columns
             .Should().Equal(columns[0], new RoomColumn("city", "Grad"), columns[2]);
-        RoomConfiguration.Create(columns: columns).Columns.Should().Equal(columns);
+        TestGame.Configuration(columns: columns).Columns.Should().Equal(columns);
     }
 
     [TestCase("Č")]
@@ -43,7 +43,7 @@ public class RoundTests
     [TestCase("Ž")]
     public void Start_KeepsTheSelectedLetterThroughoutReview(string letter)
     {
-        var room = Room.Create(Guid.NewGuid(), "ABC123");
+        var room = TestGame.CreateRoom(Guid.NewGuid(), "ABC123");
         var round = Round.Start(room, DateTimeOffset.UnixEpoch, letter);
         round.Expire(round.EndsAt);
         round.Letter.Should().Be(letter);
@@ -56,7 +56,7 @@ public class RoundTests
     [TestCase("Q")]
     public void Start_RejectsInvalidLetters(string letter)
     {
-        var room = Room.Create(Guid.NewGuid(), "ABC123");
+        var room = TestGame.CreateRoom(Guid.NewGuid(), "ABC123");
         Action start = () => Round.Start(room, DateTimeOffset.UnixEpoch, letter);
         start.Should().Throw<ArgumentException>().WithParameterName("letter")
             .WithMessage("Choose a letter from the current alphabet.*");
@@ -113,7 +113,7 @@ public class RoundTests
     [Test]
     public void Start_SetsTheDeadlineFromTheRoomConfiguration()
     {
-        var room = Room.Create(Guid.NewGuid(), "K7M4PX");
+        var room = TestGame.CreateRoom(Guid.NewGuid(), "K7M4PX");
         var startedAt = new DateTimeOffset(2026, 12, 2, 12, 0, 0, TimeSpan.Zero);
 
         var round = Round.Start(room, startedAt);
@@ -208,7 +208,7 @@ public class RoundTests
     [Test]
     public void Voting_RequiresMoreThanHalfOfAllEligibleVotersToRejectAnAnswer()
     {
-        var configuration = RoomConfiguration.Create(playerCapacity: 5, columns: [new("country", "Country")]);
+        var configuration = TestGame.Configuration(playerCapacity: 5, columns: [new("country", "Country")]);
         var room = Room.Create(Guid.NewGuid(), "K7M4PX", configuration);
         for (var index = 0; index < 4; index++)
         {
@@ -265,7 +265,7 @@ public class RoundTests
 
     private static (Round Round, Guid Ana, Guid Marko) StartRound()
     {
-        var configuration = RoomConfiguration.Create(columns: [new("country", "Država"), new("city", "Grad")]);
+        var configuration = TestGame.Configuration(columns: [new("country", "Država"), new("city", "Grad")]);
         var room = Room.Create(Guid.NewGuid(), "K7M4PX", configuration);
         room.Join(Guid.NewGuid());
         var startedAt = new DateTimeOffset(2026, 12, 2, 12, 0, 0, TimeSpan.Zero);

@@ -53,12 +53,6 @@ public sealed class Room
         Status = RoomStatus.Finished;
     }
 
-    public static Room Create(
-        Guid participantId,
-        string code,
-        int playerCapacity = RoomConfiguration.DefaultPlayerCapacity)
-        => Create(participantId, code, RoomConfiguration.Create(playerCapacity));
-
     public static Room Create(Guid participantId, string code, RoomConfiguration configuration)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(code);

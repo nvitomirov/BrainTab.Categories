@@ -2,6 +2,15 @@ import { z } from 'zod';
 import { ApiError, post, request } from './http';
 
 const id = z.string().min(1);
+const alphabet = z.array(z.string().trim().min(1)).nonempty().refine(items => new Set(items).size === items.length);
+const columns = z.array(z.object({ id, name: id })).nonempty();
+const languageOption = z.object({ locale: id, alphabet, columns });
+export type LanguageOption = z.infer<typeof languageOption>;
+
+export function getGameLanguages(signal?: AbortSignal) {
+  return request('gameLanguages', '/game-languages', z.array(languageOption).nonempty(), { signal });
+}
+
 const codePattern = /^[A-Z0-9]{6}$/;
 const review = z.object({
   column: z.object({ id, name: id }), endsAt: z.iso.datetime({ offset: true }),
@@ -31,9 +40,9 @@ const snapshot = z.object({
   stateVersion: z.int().positive(), phase: z.enum(['lobby', 'answering', 'reviewing', 'results', 'finished']), round: round.nullable(),
   currentPlayerId: id, hostPlayerId: id, mock: z.literal(false),
   configuration: z.object({
-    gameLanguage: z.enum(['sr-Latn', 'en']).default('sr-Latn'),
+    gameLanguage: id.default('sr-Latn'), alphabet: alphabet.nullish(),
     playerCapacity: z.int().min(2).max(8), roundDurationSeconds: z.int().min(30).max(300),
-    reviewDurationSeconds: z.int().positive(), columns: z.array(z.object({ id, name: id })).nonempty(),
+    reviewDurationSeconds: z.int().positive(), columns,
   }),
   members: z.array(z.object({
     playerId: id, nickname: id, avatar: z.string().nullable(), isHost: z.boolean(), isActive: z.boolean(), submittedRound: z.boolean().default(false),

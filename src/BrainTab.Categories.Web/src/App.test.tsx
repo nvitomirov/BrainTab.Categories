@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import App from './App';
+import { catalog } from './design/previewLanguages';
 import { getProfile, createProfile } from './api/profile';
 import { resources } from './i18n/resources';
 import { setLanguage } from './i18n';
@@ -10,6 +11,7 @@ vi.mock('./api/profile', () => ({ getProfile: vi.fn(), createProfile: vi.fn(), r
   expiresAt: new Date(Date.now() + 86400000).toISOString(),
 })) }));
 afterEach(async () => {
+  vi.unstubAllGlobals();
   cleanup();
   await setLanguage(null);
   window.history.replaceState(null, '', '/');
@@ -45,6 +47,7 @@ it('offers only bundled languages and remembers an explicit choice even when it 
 });
 
 it('creates the profile before opening the room form', async () => {
+  vi.stubGlobal('fetch', async () => Response.json(catalog));
   vi.mocked(getProfile).mockResolvedValue(null);
   vi.mocked(createProfile).mockResolvedValue({ playerId: 'server-id', nickname: 'Ana', avatar: 'koala', mock: false });
   render(<App />);

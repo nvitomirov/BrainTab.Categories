@@ -6,12 +6,35 @@ namespace BrainTab.Categories.Domain.UnitTests.Rooms;
 
 public class RoomConfigurationTests
 {
+    [TestCase("", "city")]
+    [TestCase(" ", "city")]
+    [TestCase("en", " ")]
+    public void Catalog_RejectsBlankLocaleOrCategoryId(string locale, string id)
+    {
+        var language = new GameLanguage(locale, ["A"], [new RoomColumn(id, "City")]);
+        language.IsComplete.Should().BeFalse();
+    }
+
+    [Test]
+    public void Catalog_FreezesTheSelectionAndTheAlphabet()
+    {
+        string[] alphabet = ["A", "Lj"];
+        var language = new GameLanguage("sr-Latn-RS", alphabet, [new RoomColumn("city", "Grad")]);
+        RoomColumn[] columns = [new("custom-1", "Reka")];
+        var selection = new RoomSelection(columns: columns, gameLanguage: language.Locale);
+        columns[0] = new RoomColumn("city", "Grad");
+        var configuration = RoomConfiguration.Create(language, selection);
+        alphabet[0] = "B";
+        configuration.Columns.Should().Equal(new RoomColumn("custom-1", "Reka"));
+        configuration.Alphabet.Should().Equal("A", "Lj");
+    }
+
     [TestCase("", "City")]
     [TestCase("city", " ")]
     [TestCase("country", "Other")]
     public void Create_RejectsBlankOrDuplicateColumns(string key, string label)
     {
-        Action create = () => RoomConfiguration.Create(columns: [new("country", "Country"), new(key, label)]);
+        Action create = () => TestGame.Configuration(columns: [new("country", "Country"), new(key, label)]);
 
         create.Should().Throw<ArgumentException>().WithParameterName("columns");
     }
@@ -19,7 +42,7 @@ public class RoomConfigurationTests
     [Test]
     public void Create_RequiresAtLeastOneColumn()
     {
-        Action create = () => RoomConfiguration.Create(columns: []);
+        Action create = () => TestGame.Configuration(columns: []);
 
         create.Should().Throw<ArgumentException>().WithParameterName("columns");
     }
@@ -27,7 +50,7 @@ public class RoomConfigurationTests
     [Test]
     public void Create_SetsFifteenSecondsForReviewingEachCategory()
     {
-        var configuration = RoomConfiguration.Create();
+        var configuration = TestGame.Configuration();
 
         configuration.ReviewDurationPerCategory.Should().Be(TimeSpan.FromSeconds(15));
     }
@@ -35,7 +58,7 @@ public class RoomConfigurationTests
     [Test]
     public void Create_DefaultsRoundDurationToNinetySeconds()
     {
-        var configuration = RoomConfiguration.Create();
+        var configuration = TestGame.Configuration();
 
         configuration.RoundDuration.Should().Be(TimeSpan.FromSeconds(90));
     }
@@ -47,7 +70,7 @@ public class RoomConfigurationTests
     {
         var roundDuration = TimeSpan.FromSeconds(seconds);
 
-        var configuration = RoomConfiguration.Create(roundDuration: roundDuration);
+        var configuration = TestGame.Configuration(roundDuration: roundDuration);
 
         configuration.RoundDuration.Should().Be(roundDuration);
     }
@@ -58,7 +81,7 @@ public class RoomConfigurationTests
     {
         var roundDuration = TimeSpan.FromSeconds(seconds);
 
-        Action create = () => RoomConfiguration.Create(roundDuration: roundDuration);
+        Action create = () => TestGame.Configuration(roundDuration: roundDuration);
 
         create.Should().Throw<ArgumentOutOfRangeException>()
             .WithParameterName("roundDuration");

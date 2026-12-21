@@ -11,7 +11,7 @@ public class RoomLifecycleTests
     public void LateJoinPreservesDeadlineAndOwnerTransfersUntilLastExit()
     {
         var now = DateTimeOffset.UtcNow;
-        var room = Room.Create(Guid.NewGuid(), "ABC123", 3);
+        var room = TestGame.CreateRoom(Guid.NewGuid(), "ABC123", 3);
         room.Join(Guid.NewGuid());
         room.StartGame(room.HostMemberId);
         var round = Round.Start(room, now);
@@ -33,7 +33,7 @@ public class RoomLifecycleTests
     public void DisconnectReservesTheSeatAndReconnectKeepsMembership()
     {
         var now = DateTimeOffset.UtcNow;
-        var room = Room.Create(Guid.NewGuid(), "ABC123", 2);
+        var room = TestGame.CreateRoom(Guid.NewGuid(), "ABC123", 2);
         room.Join(Guid.NewGuid());
         var host = room.Members.First();
         host.Disconnect(now, TimeSpan.FromMinutes(1));

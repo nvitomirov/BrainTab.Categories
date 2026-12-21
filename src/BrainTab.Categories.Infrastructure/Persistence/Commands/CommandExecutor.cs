@@ -23,22 +23,25 @@ public sealed class CommandExecutor(CategoriesDbContext database, OperationConte
     }
 
     internal async Task<T> ExecuteAsync<T>(Guid participantId, Guid commandId, object request,
-        Func<Task<T>> execute, CancellationToken cancellationToken)
+        Func<Task<T>> execute, CancellationToken cancellationToken, Func<T, Task<object?>>? legacyRequest = null)
     {
         await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
 
         // Serialize retries before looking up the receipt, including two simultaneous first requests.
         await database.Database.ExecuteSqlAsync(
             $"SELECT id FROM participants WHERE id = {participantId} FOR UPDATE", cancellationToken);
-        var hash = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(request)));
+        static string Hash(object value) => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(value)));
+        var hash = Hash(request);
         var receipt = await database.RoomCommandReceipts.AsNoTracking()
             .SingleOrDefaultAsync(r => r.ParticipantId == participantId && r.CommandId == commandId, cancellationToken);
         if (receipt is not null)
         {
             if (receipt.RequestHash != hash)
             {
-                throw new ApplicationRequestException(ApplicationRequestFailure.Conflict,
-                    "This command ID was already used for a different request.");
+                var legacy = legacyRequest is null ? null : await legacyRequest(JsonSerializer.Deserialize<T>(receipt.Result)!);
+                if (legacy is null || receipt.RequestHash != Hash(legacy))
+                    throw new ApplicationRequestException(ApplicationRequestFailure.Conflict,
+                        "This command ID was already used for a different request.");
             }
 
             var replay = JsonSerializer.Deserialize<T>(receipt.Result)!;

@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import App from './App';
+import { catalog, language } from './design/previewLanguages';
 import { setLanguage } from './i18n';
 import { logger } from './observability/logger';
 import { watchRoom } from './realtime/watchRoom';
@@ -19,6 +20,8 @@ const room = {
     columns: [{ id: 'city', name: 'Grad' }] },
 };
 
+const catalogRequest = vi.fn(async () => Response.json(catalog));
+
 function visit(path: string, ...responses: Response[]) {
   vi.mocked(watchRoom).mockImplementation((_code, _id, _refresh, status) => {
     status('online');
@@ -28,7 +31,8 @@ function visit(path: string, ...responses: Response[]) {
   const request = vi.fn().mockResolvedValueOnce(Response.json(profile))
     .mockResolvedValueOnce(Response.json({ participant: profile, expiresAt: new Date(Date.now() + 86400000), mock: false }));
   for (const response of responses) request.mockResolvedValueOnce(response);
-  vi.stubGlobal('fetch', request);
+  vi.stubGlobal('fetch', (url: string, ...args: unknown[]) =>
+    url === '/api/game-languages' ? catalogRequest() : request(url, ...args));
   render(<App />);
   return request;
 }
@@ -39,6 +43,34 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   window.history.replaceState(null, '', '/');
+});
+
+it('loads a new game locale from the catalog and keeps the room alphabet independent of later edits', async () => {
+  const german = language('de-DE', 'A Ö Ü', 'Stadt Land Berg Tier Pflanze Gegenstand Name');
+  catalogRequest.mockResolvedValueOnce(Response.json([...catalog, german]));
+  const snapshot = { ...room, configuration: { ...room.configuration, gameLanguage: 'de-DE',
+    alphabet: german.alphabet, columns: german.columns } };
+  const request = visit('/create', Response.json({ snapshot, mock: false }), Response.json(snapshot));
+  fireEvent.click(await screen.findByRole('radio', { name: /Deutsch/ }));
+  expect(screen.getByText('A–Ü · 3 slova')).toBeTruthy();
+  expect(screen.getByText('Stadt')).toBeTruthy();
+  fireEvent.click(screen.getByText('Napravi sobu'));
+  await screen.findByText('Domaćin sobe');
+  expect(JSON.parse(request.mock.calls[2][1].body).configuration)
+    .toMatchObject({ gameLanguage: 'de-DE', columns: german.columns });
+  expect(screen.getByText('A–Ü · 3 slova')).toBeTruthy();
+  expect(screen.getByText('Stadt')).toBeTruthy();
+  expect(catalogRequest).toHaveBeenCalledTimes(1);
+});
+
+it('allows retrying a failed game catalog load before creating the room', async () => {
+  catalogRequest.mockResolvedValueOnce(Response.json([], { status: 503 }));
+  visit('/create');
+  await screen.findByRole('alert');
+  expect(screen.queryByText('Napravi sobu')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Pokušaj ponovo' }));
+  await screen.findByRole('radio', { name: 'Srpski' });
+  expect(catalogRequest).toHaveBeenCalledTimes(2);
 });
 
 it('bounds offline creation and never replays it on reconnect', async () => {
@@ -267,7 +299,7 @@ it('follows the interface until the host explicitly chooses a game language', as
 
 it('shows English room rules and columns to a guest in the Serbian interface', async () => {
   visit('/room/ABC123', Response.json({ ...room, currentPlayerId: 'm2', members: [host, guest],
-    configuration: { ...room.configuration, gameLanguage: 'en',
+    configuration: { ...room.configuration, gameLanguage: 'en', alphabet: catalog[1].alphabet,
       columns: [{ id: 'city', name: 'City' }, { id: 'custom-river', name: 'Reka' }] } }));
   await screen.findByText('Igrač u sobi');
   expect(screen.getByText('A–Z · 26 slova')).toBeTruthy();
