@@ -59,6 +59,7 @@ export function ActiveGame({ room, round, offline, refreshing, refresh, expire }
     error={error && t(`errors:${error}`)} connectionStatus={offline ? 'reconnecting' : 'connected'}
     autosaveState={error ? 'error' : saving ? 'saving' : draft.unsaved ? 'idle' : 'saved'}
     clockOffsetMs={room.clockOffsetMs ?? 0}
+    pendingColumns={draft.pendingColumns}
     conflicts={draft.conflicts} onResolve={draft.resolve}
     notice={!draft.persisted ? t('game:storageFailed') : draft.unsaved && offline ? t('game:localDraft')
       : draft.restored ? t('game:restored') : undefined}
