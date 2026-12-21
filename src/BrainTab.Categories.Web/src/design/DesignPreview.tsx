@@ -64,6 +64,7 @@ function PreviewContent({ screen, room, playerId }: { screen: string; room: Room
     }} playerId={playerId} onLeave={noop} onStartRound={noop} />;
     case 'round-offline':
     case 'round': return <RoundScreen room={{ ...room, phase: 'answering' }} playerId={playerId}
+      pendingColumns={new Set(offline ? Object.keys(room.myAnswers) : [])}
       connectionStatus={offline ? 'reconnecting' : 'connected'} autosaveState={offline ? 'idle' : 'saved'} clockOffsetMs={0}
       onUpdateAnswer={noop} onFinishEarly={noop} />;
     case 'voting-closed':

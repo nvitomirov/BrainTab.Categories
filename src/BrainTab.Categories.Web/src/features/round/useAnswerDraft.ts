@@ -46,6 +46,7 @@ export function useAnswerDraft({ room, round, offline, closed, refresh, expire }
     for (const edit of model.pending.values()) answers.set(edit.columnId, edit.answer);
     return {
       answers: Object.fromEntries(answers), conflicts: new Map(model.conflicts),
+      pendingColumns: new Set(model.pending.keys()),
       retry: !!model.submission, unsaved: model.pending.size > 0,
       restored: model.restored, persisted: model.persisted,
     };
