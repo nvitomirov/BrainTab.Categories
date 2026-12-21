@@ -44,7 +44,8 @@ export function watchRoom(code: string, id: string, refresh: (version?: number) 
   let pendingRead = false;
 
   function resume() {
-    if (disposed || deactivated || !registered || resuming || hub.state !== HubConnectionState.Connected) return;
+    if (disposed || deactivated || !registered || resuming) return;
+    if (hub.state !== HubConnectionState.Connected && hub.state !== HubConnectionState.Disconnected) return;
     status('synchronizing');
     void connect();
   }

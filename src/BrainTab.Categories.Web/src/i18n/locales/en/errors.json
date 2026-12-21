@@ -10,7 +10,7 @@
   "INVALID_CODE": "The room code must be six letters or digits.",
   "NICKNAME_REQUIRED": "Enter a nickname.",
   "ROOM_INVALID": "Check the room code and settings.",
-  "NOT_MEMBER": "You’re not in this room. Use the code to join.",
+  "NOT_MEMBER": "You’re not in this room.",
   "ROOM_NOT_FOUND": "Room not found.",
   "ROOM_FULL": "This room is full.",
   "GAME_STARTED": "The game has already started.",

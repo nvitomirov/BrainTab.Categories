@@ -1,6 +1,9 @@
 using System.Net.Http.Json;
 using System.Text.Json;
+using BrainTab.Categories.Domain.Rooms;
+using BrainTab.Categories.Infrastructure.Persistence;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.SignalR.Client;
 using NUnit.Framework;
 
@@ -39,6 +42,34 @@ public sealed partial class AnonymousSessionTests
     }
 
     [Test]
+    public async Task Lifecycle_SilentLossClosesAnEmptyLobbyAfterTheLeaseAndReturnWindow()
+    {
+        var clock = new TestClock(DateTimeOffset.UtcNow);
+        using var app = CreateApp(clock);
+        using var anon = CreateClient(app);
+        var token = (await CreateProfileAsync(anon, "Host")).Token;
+        using var host = CreateClient(app, token);
+        var room = await CreateRoomAsync(host, new { commandId = Guid.NewGuid() });
+        var code = room.GetProperty("roomCode").GetString()!;
+        var id = room.GetProperty("roomId").GetGuid();
+        await using var hub = GameConnection(app, token);
+        await hub.StartAsync();
+        var tab = Guid.NewGuid();
+        await hub.InvokeAsync("TakeOver", code, tab);
+
+        // No heartbeat and no explicit disconnect. The original lease expires after 45 seconds.
+        clock.Now = clock.Now.AddSeconds(45 + 301);
+        var denied = await hub.InvokeAsync<JsonElement>("Resume", code, tab);
+        denied.GetProperty("unavailable").GetBoolean().Should().BeTrue();
+        await using var db = new CategoriesDbContext(_options);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        while (!await db.Set<Room>().AnyAsync(r => r.Id == id && r.Status == RoomStatus.Closed, timeout.Token))
+            await Task.Delay(200, timeout.Token);
+        using var gone = await host.GetAsync($"/api/rooms/{code}");
+        ((int)gone.StatusCode).Should().Be(403);
+    }
+
+    [Test]
     public async Task Lifecycle_OnlyCurrentTabCanWriteAndTimeoutTransfersHost()
     {
         var clock = new TestClock(DateTimeOffset.UtcNow);
@@ -67,7 +98,15 @@ public sealed partial class AnonymousSessionTests
         await second.InvokeAsync("Unsubscribe", game.Code);
         var snapshot = await guest.GetFromJsonAsync<JsonElement>(game.Room);
         snapshot.GetProperty("members")[0].GetProperty("status").GetString().Should().Be("disconnected");
-        clock.Now = clock.Now.AddSeconds(61);
+        var member = snapshot.GetProperty("members")[0];
+        member.GetProperty("reconnectDeadline").GetDateTimeOffset().Should().BeCloseTo(clock.Now.AddMinutes(5), TimeSpan.FromMilliseconds(1));
+        clock.Now = clock.Now.AddSeconds(299);
+        var resumed = await second.InvokeAsync<JsonElement>("Resume", game.Code, active);
+        resumed.GetProperty("subscribed").GetBoolean().Should().BeTrue();
+        var restored = await host.GetFromJsonAsync<JsonElement>(game.Room);
+        restored.GetProperty("currentPlayerId").GetGuid().Should().Be(snapshot.GetProperty("hostPlayerId").GetGuid());
+        await second.InvokeAsync("Unsubscribe", game.Code);
+        clock.Now = clock.Now.AddMinutes(5);
         var denied = await second.InvokeAsync<JsonElement>("Resume", game.Code, active);
         denied.GetProperty("unavailable").GetBoolean().Should().BeTrue();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));

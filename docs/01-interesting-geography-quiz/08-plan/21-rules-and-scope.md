@@ -23,10 +23,10 @@ On the first visit, a player chooses a nickname and optional avatar. With that p
 | Entry | Case-insensitive short code and invitation route containing the code |
 | Return | The same valid session restores the player's place |
 | Host departure | The earliest joined active player takes over the role |
-| Connection loss | A return period precedes departure. An abandoned room closes after its timeout. |
+| Connection loss | The server reserves a disconnected player’s seat for five minutes. The room closes when the last membership ends. |
 
 `RoomConfiguration` enforces the capacity and answer-entry duration ranges above and sets the 15-second review duration. `Room.StartGame` requires the host and at least two players, then changes status to `InGame`. `Round.Start` creates the first timed round.
 
-Before implementation, confirm the return period, behavior with one remaining player, answer length limits, and number of extra columns. Accounts, public matchmaking, historical statistics, and LLM validation are deferred to later phases.
+Before implementation, confirm behavior with one remaining player, answer length limits, and number of extra columns. Accounts, public matchmaking, historical statistics, and LLM validation are deferred to later phases.
 
 [← Documentation index](../00-index.md)

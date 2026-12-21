@@ -120,7 +120,31 @@ function RoomForm({ expire, create, checking }: SessionProps & { create?: boolea
   </fieldset>;
 }
 
-function Lobby({ expire, wake, checking }: RecoveryProps) {
+type EndReason = 'unavailable' | 'missing' | 'replaced';
+
+function Lobby(props: RecoveryProps) {
+  const navigate = useNavigate();
+  const [ended, setEnded] = useState<EndReason | null>(null);
+  // Unmount the room query and subscription together, including any in-flight reads.
+  if (!ended) return <RoomSession {...props} onEnd={setEnded} />;
+  if (ended === 'replaced') return <main className="lined-paper mx-auto max-w-md p-6">
+    <p>{t('lobby:otherTab')}</p>
+    <button className="underline" onClick={() => window.location.reload()}>{t('lobby:resumeHere')}</button>
+  </main>;
+  return <main className="lined-paper mx-auto mt-8 max-w-md rounded-lg border border-outline-variant p-6 text-center shadow-lg">
+    <div role="alert">
+      <h1 className="font-headline text-headline-md">
+        {ended === 'missing' ? t('errors:ROOM_NOT_FOUND') : t('lobby:unavailable')}
+      </h1>
+      {ended === 'unavailable' && <p className="mt-4">{t('lobby:returnWindow')}</p>}
+    </div>
+    <button className="game-action mt-6 bg-primary text-on-primary" onClick={() => navigate('/', { replace: true })}>
+      {t('common:home')}
+    </button>
+  </main>;
+}
+
+function RoomSession({ expire, wake, checking, onEnd }: RecoveryProps & { onEnd: (reason: EndReason) => void }) {
   const code = useParams().code!.toUpperCase();
   const navigate = useNavigate();
   const client = useQueryClient();
@@ -181,24 +205,21 @@ function Lobby({ expire, wake, checking }: RecoveryProps) {
     }
   }
   const [action, choose] = useState<'leave' | 'finish' | null>(null);
-  const room = query.error instanceof ApiError && [403, 404].includes(query.error.status) ? undefined : query.data;
+  const httpStatus = query.error instanceof ApiError ? query.error.status : undefined;
+  const denied = httpStatus === 403 || httpStatus === 404;
+  const room = denied ? undefined : query.data;
   const connection = useLiveRoom(room, wake);
   const status = (checking || verifying) && (connection === 'online' || connection === 'refreshing') ? 'synchronizing' : connection;
+  const ended = status === 'replaced' || status === 'unavailable' ? status
+    : httpStatus === 404 ? 'missing' : httpStatus === 403 ? 'unavailable' : null;
   useEffect(() => {
-    if (status === 'replaced' || status === 'unavailable' ||
-      (room && room.phase !== 'answering') ||
-      (query.error instanceof ApiError && [403, 404].includes(query.error.status))) discardDraft();
-  }, [status, room?.phase, query.error]);
+    if (ended || (room && room.phase !== 'answering')) discardDraft();
+    if (ended) onEnd(ended);
+  }, [ended, onEnd, room?.phase]);
   const recovering = status !== 'online' || query.isError;
   const home = () => navigate('/');
+  if (ended) return null;
   if (query.isPending) return <p role="status" className="game-message">{t('lobby:loading')}</p>;
-  if (status === 'unavailable') return <main role="alert" className="game-message">
-    {t('lobby:unavailable')} <button onClick={home}>{t('common:home')}</button>
-  </main>;
-  if (status === 'replaced') return <main className="lined-paper mx-auto max-w-md p-6">
-    <p>{t('lobby:otherTab')}</p>
-    <button className="underline" onClick={() => window.location.reload()}>{t('lobby:resumeHere')}</button>
-  </main>;
   if (!room) return <main role="alert" className="game-message">{roomError(query.error)}
     {isTransientRoomError(query.error) &&
       <button onClick={() => void query.refetch()}>{t('common:retry')}</button>}
