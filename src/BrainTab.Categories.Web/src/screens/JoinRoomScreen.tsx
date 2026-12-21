@@ -77,7 +77,7 @@ export const JoinRoomScreen: React.FC<JoinRoomScreenProps> = ({
                 placeholder={t('lobby:codeExample')}
                 aria-describedby={errorMessage ? "join-error" : undefined}
                 aria-invalid={errorMessage ? 'true' : undefined}
-                className="min-w-0 w-full rounded-md bg-surface-container-lowest border border-outline-variant aria-invalid:border-error pl-11 pr-4 py-3.5 font-mono text-mono-lg uppercase text-on-surface placeholder:normal-case placeholder:font-body placeholder:text-on-surface-variant focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
+                className="min-w-0 w-full rounded-md bg-surface-container-lowest border border-outline-variant aria-invalid:border-error pl-11 pr-4 py-3.5 font-mono text-mono-lg uppercase text-on-surface placeholder:normal-case placeholder:font-body placeholder:text-body-lg placeholder:font-normal placeholder:text-on-surface-variant/45 focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
               />
             </div>
             <span className="font-body text-body-md text-on-surface-variant">

@@ -78,7 +78,6 @@ export function HomeScreen({ profile, profileReadOnly, onProfileChange, invitedR
         </button>
       </div>
     </main>
-    <footer className="border-t border-outline-variant pt-2 text-label-sm text-on-surface-variant">{t('profile:letters')}</footer>
     {dialogOpen && <ProfileDialog profile={profile} invitation={invitation} onChange={onProfileChange} error={error} saving={saving}
       onSave={() => onContinue(destination)}
       onClose={() => { setDestination(null); (opener.current ?? profileButton.current)?.focus(); }} />}
