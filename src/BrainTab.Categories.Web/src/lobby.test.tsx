@@ -63,6 +63,143 @@ it('bounds offline creation and never replays it on reconnect', async () => {
   }
 });
 
+it('retries a timed-out creation with the same custom columns and loads current membership', async () => {
+  const request = visit('/create');
+  const button = await screen.findByText('Napravi sobu');
+  fireEvent.change(screen.getByPlaceholderText(/npr. Reka/), { target: { value: 'Reka' } });
+  fireEvent.click(screen.getByText('Dodaj'));
+  request.mockReturnValueOnce(new Promise(() => {}));
+  vi.useFakeTimers();
+  try {
+    fireEvent.click(button);
+    await act(async () => { await vi.advanceTimersByTimeAsync(15050); });
+    expect(screen.getByRole('alert').textContent).toMatch(/nije odgovorio/);
+  } finally {
+    vi.useRealTimers();
+  }
+
+  request.mockResolvedValueOnce(Response.json({ snapshot: room, mock: false }))
+    .mockResolvedValueOnce(Response.json({ ...room, members: [host, guest], stateVersion: 2 }));
+  fireEvent.click(button);
+  await waitFor(() => expect(request.mock.calls.length).toBeGreaterThanOrEqual(4));
+  const body = request.mock.calls[2][1].body;
+  expect(JSON.parse(body).configuration.columns.at(-1)).toEqual({ id: expect.stringMatching(/^custom-/), name: 'Reka' });
+  expect(request.mock.calls[3][1].body).toBe(body);
+  await screen.findByText('Iva');
+  expect(request.mock.calls[4][0]).toBe('/api/rooms/ABC123');
+  expect(window.location.pathname).toBe('/room/ABC123');
+});
+
+it.each([502, 200])('keeps the join command after a lost response and an invalid HTTP %i reply', async status => {
+  const request = visit('/join/abc123');
+  const button = await screen.findByText('Uđi u sobu');
+  const snapshot = { ...room, currentPlayerId: 'm2', members: [host, guest] };
+  request.mockRejectedValueOnce(new TypeError('connection lost'))
+    .mockResolvedValueOnce(Response.json({}, { status }))
+    .mockResolvedValueOnce(Response.json({ snapshot, mock: false }))
+    .mockResolvedValueOnce(Response.json({ ...snapshot, stateVersion: 3, phase: 'finished' }));
+  fireEvent.click(button);
+  await screen.findByRole('alert');
+  fireEvent.change(screen.getByPlaceholderText('npr. BEO742'), { target: { value: 'ABC123' } });
+  fireEvent.click(button);
+  await screen.findByRole('alert');
+  fireEvent.click(button);
+  await waitFor(() => expect(request.mock.calls.length).toBeGreaterThanOrEqual(5));
+  for (const [url, options] of request.mock.calls.slice(3, 5)) {
+    expect(url).toBe('/api/rooms/ABC123/join');
+    expect(options.body).toBe(request.mock.calls[2][1].body);
+  }
+  await screen.findByRole('heading', { name: 'Igra je završena' });
+});
+
+it.each(['capacity', 'duration', 'categories', 'code'])('starts a new command after changing %s', async field => {
+  const join = field === 'code';
+  const request = visit(join ? '/join/ABC123' : '/create');
+  const button = await screen.findByText(join ? 'Uđi u sobu' : 'Napravi sobu');
+  request.mockRejectedValueOnce(new TypeError('connection lost'))
+    .mockResolvedValueOnce(new Response(null, { status: 409 }));
+  fireEvent.click(button);
+  await screen.findByRole('alert');
+  if (field === 'capacity') fireEvent.click(screen.getByLabelText('Povećaj broj mesta'));
+  if (field === 'duration') fireEvent.change(screen.getByRole('slider'), { target: { value: '120' } });
+  if (field === 'categories') fireEvent.click(screen.getByText('Grad'));
+  if (join) fireEvent.change(screen.getByPlaceholderText('npr. BEO742'), { target: { value: 'XYZ789' } });
+  fireEvent.click(button);
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(4));
+  const [url, options] = request.mock.calls[3];
+  const body = JSON.parse(options.body);
+  expect(body.commandId).not.toBe(JSON.parse(request.mock.calls[2][1].body).commandId);
+  if (field === 'capacity') expect(body.configuration.playerCapacity).toBe(5);
+  if (field === 'duration') expect(body.configuration.roundDurationSeconds).toBe(120);
+  if (field === 'categories') expect(body.configuration.columns).not.toContainEqual({ id: 'city', name: 'Grad' });
+  if (join) expect(url).toBe('/api/rooms/XYZ789/join');
+});
+
+it('blocks simultaneous submissions and discards a rejected command', async () => {
+  const request = visit('/join/ABC123', new Response(null, { status: 409 }), new Response(null, { status: 409 }));
+  const input = await screen.findByPlaceholderText('npr. BEO742');
+  act(() => {
+    fireEvent.keyDown(input, { key: 'Enter' });
+    fireEvent.keyDown(input, { key: 'Enter' });
+  });
+  await screen.findByRole('alert');
+  expect(request).toHaveBeenCalledTimes(3);
+  fireEvent.click(screen.getByText('Uđi u sobu'));
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(4));
+  expect(request.mock.calls[3][1].body).not.toBe(request.mock.calls[2][1].body);
+});
+
+it('accepts a new join code edited while a retry is starting', async () => {
+  const request = visit('/join/ABC123');
+  const input = await screen.findByPlaceholderText('npr. BEO742');
+  const next = { ...room, roomCode: 'XYZ789', invitationPath: '/join/XYZ789',
+    currentPlayerId: guest.playerId, members: [host, guest] };
+  request.mockRejectedValueOnce(new TypeError('connection lost'))
+    .mockResolvedValueOnce(Response.json({ code: 'ROOM_FULL' }, { status: 409 }))
+    .mockResolvedValueOnce(Response.json({ snapshot: next, mock: false }));
+
+  fireEvent.keyDown(input, { key: 'Enter' });
+  await screen.findByRole('alert');
+  // Both events can reach the form before the pending state disables the input.
+  act(() => {
+    fireEvent.keyDown(input, { key: 'Enter' });
+    fireEvent.change(input, { target: { value: 'XYZ789' } });
+  });
+  await screen.findByText(/soba je puna/i);
+  expect(request.mock.calls[3][1].body).toBe(request.mock.calls[2][1].body);
+  fireEvent.keyDown(input, { key: 'Enter' });
+  await screen.findByText('Igrač u sobi');
+  expect(request.mock.calls[4][0]).toBe('/api/rooms/XYZ789/join');
+  expect(request.mock.calls[4][1].body).not.toBe(request.mock.calls[3][1].body);
+});
+
+it.each(['network', 408, 503])('retries only the room read after creation recovery and a %s failure', async failure => {
+  const request = visit('/create');
+  const create = await screen.findByText('Napravi sobu');
+  request.mockRejectedValueOnce(new TypeError('lost acknowledgement'))
+    .mockResolvedValueOnce(Response.json({ snapshot: room, mock: false }));
+  if (typeof failure === 'number') request.mockResolvedValueOnce(new Response(null, { status: failure }));
+  else request.mockRejectedValueOnce(new TypeError('connection lost'));
+  request.mockResolvedValueOnce(Response.json({ ...room, stateVersion: 2, members: [host, guest] }));
+
+  fireEvent.click(create);
+  await screen.findByRole('alert');
+  fireEvent.click(create);
+  fireEvent.click(await screen.findByRole('button', { name: 'Pokušaj ponovo' }));
+  await screen.findByText('Iva');
+  expect(window.location.pathname).toBe('/room/ABC123');
+  expect(request.mock.calls.slice(2).map(([path, options]) => [options.method ?? 'GET', path])).toEqual([
+    ['POST', '/api/rooms'], ['POST', '/api/rooms'],
+    ['GET', '/api/rooms/ABC123'], ['GET', '/api/rooms/ABC123'],
+  ]);
+});
+
+it.each([403, 404])('does not offer a room read retry after HTTP %i', async status => {
+  visit('/room/ABC123', new Response(null, { status }));
+  await screen.findByRole('alert');
+  expect(screen.queryByRole('button', { name: 'Pokušaj ponovo' })).toBeNull();
+});
+
 it('creates a room with ordered categories and uses the membership ID for host controls', async () => {
   const request = visit('/create', Response.json({ snapshot: room, mock: false }));
   // Flush the initial session and mutation subscriptions before the immediate mock response.

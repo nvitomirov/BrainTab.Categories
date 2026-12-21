@@ -2,7 +2,7 @@
 import { HubConnectionBuilder } from '@microsoft/signalr';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createProfile, getProfile, renewSession } from './api/profile';
-import { createRoom, getRoom, joinRoom, startRound, saveAnswer, submitAnswers, castVote, confirmNextRound } from './api/rooms';
+import { type Room, prepareCreateRoom, getRoom, prepareJoinRoom, startRound, saveAnswer, submitAnswers, castVote, confirmNextRound } from './api/rooms';
 
 const origin = process.env.BRAINTAB_LOBBY_TEST_URL;
 const http = globalThis.fetch;
@@ -26,13 +26,54 @@ function participant() {
 
 afterEach(() => vi.unstubAllGlobals());
 
+it.skipIf(!origin)('recovers lost create and join responses without duplicating membership', async () => {
+  const host = participant();
+  const guest = participant();
+  host.use();
+  await createProfile({ nickname: 'Ana', avatar: 'fox' });
+  const create = prepareCreateRoom(4, 90, ['Grad', 'Reka']);
+  const created = await loseResponse(create);
+
+  guest.use();
+  await createProfile({ nickname: 'Iva', avatar: 'frog' });
+  const join = prepareJoinRoom(created.roomCode);
+  const joined = await loseResponse(join);
+  expect(await join()).toMatchObject({ roomId: created.roomId, currentPlayerId: joined.currentPlayerId });
+
+  host.use();
+  const recovered = await create();
+  expect(recovered).toMatchObject({ roomId: created.roomId, roomCode: created.roomCode, currentPlayerId: created.currentPlayerId });
+  const current = await getRoom(recovered.roomCode);
+  expect(current.stateVersion).toBe(joined.stateVersion);
+  expect(current.stateVersion).toBeGreaterThan(created.stateVersion);
+  expect(current.members.map(member => member.playerId)).toEqual([created.currentPlayerId, joined.currentPlayerId]);
+}, 20000);
+
+async function loseResponse(send: () => Promise<Room>) {
+  const transport = globalThis.fetch;
+  let committed: Room | undefined;
+  vi.stubGlobal('fetch', async (...args: Parameters<typeof fetch>) => {
+    const response = await transport(...args);
+    if (!response.ok) return response;
+    committed = (await response.json()).snapshot;
+    throw new TypeError('connection lost after commit');
+  });
+  try {
+    await expect(send()).rejects.toMatchObject({ code: 'NETWORK_ERROR' });
+    expect(committed).toBeDefined();
+    return committed!;
+  } finally {
+    vi.stubGlobal('fetch', transport);
+  }
+}
+
 it.skipIf(!origin)('persists two independent memberships across fresh reads', async () => {
   const host = participant();
   const guest = participant();
   host.use();
   const ana = await createProfile({ nickname: 'Ana', avatar: 'fox' });
   expect((await renewSession()).participant).toEqual(ana);
-  const room = await createRoom(4, 90, ['Grad', 'Reka']);
+  const room = await prepareCreateRoom(4, 90, ['Grad', 'Reka'])();
   expect(room.currentPlayerId).toBe(room.hostPlayerId);
   const read = () => getRoom(room.roomCode, AbortSignal.timeout(5000));
   guest.use();
@@ -40,7 +81,7 @@ it.skipIf(!origin)('persists two independent memberships across fresh reads', as
   await expect(read()).rejects.toMatchObject({ status: 401 });
   await createProfile({ nickname: 'Iva', avatar: 'frog' });
   await expect(read()).rejects.toMatchObject({ status: 403 });
-  const joined = await joinRoom(room.roomCode);
+  const joined = await prepareJoinRoom(room.roomCode)();
   expect(joined.currentPlayerId).not.toBe(room.currentPlayerId);
   expect((await read()).currentPlayerId).toBe(joined.currentPlayerId);
   host.use();
@@ -56,7 +97,7 @@ it.skipIf(!origin)('delivers a committed join to the subscribed host', async () 
   const guest = participant();
   host.use();
   await createProfile({ nickname: 'Ana', avatar: 'fox' });
-  const room = await createRoom(4, 90, ['Grad']);
+  const room = await prepareCreateRoom(4, 90, ['Grad'])();
   const hub = new HubConnectionBuilder()
     .withUrl(origin + '/hubs/game', { headers: { Cookie: host.cookie } })
     .build();
@@ -67,7 +108,7 @@ it.skipIf(!origin)('delivers a committed join to the subscribed host', async () 
     await hub.invoke('Subscribe', room.roomCode);
     guest.use();
     await createProfile({ nickname: 'Iva', avatar: 'frog' });
-    const result = await joinRoom(room.roomCode);
+    const result = await prepareJoinRoom(room.roomCode)();
     await vi.waitFor(() => expect(joined).toHaveBeenCalledWith(expect.objectContaining({
       roomId: room.roomId, memberId: result.currentPlayerId, roomVersion: result.stateVersion,
     })), { timeout: 10000 });
@@ -84,7 +125,7 @@ it.skipIf(!origin)('reviews two categories, restores private votes and starts a 
   const guest = participant();
   host.use();
   await createProfile({ nickname: 'Ana', avatar: 'fox' });
-  const room = await createRoom(4, 90, ['Grad', 'Država']);
+  const room = await prepareCreateRoom(4, 90, ['Grad', 'Država'])();
   const hub = new HubConnectionBuilder()
     .withUrl(origin + '/hubs/game', { headers: { Cookie: host.cookie } })
     .build();
@@ -103,7 +144,7 @@ it.skipIf(!origin)('reviews two categories, restores private votes and starts a 
     await hub.invoke('Subscribe', room.roomCode);
     guest.use();
     await createProfile({ nickname: 'Iva', avatar: 'frog' });
-    const member = await joinRoom(room.roomCode);
+    const member = await prepareJoinRoom(room.roomCode)();
     host.use();
     const active = await startRound(room.roomCode, crypto.randomUUID());
     const roundId = active.round!.roundId;

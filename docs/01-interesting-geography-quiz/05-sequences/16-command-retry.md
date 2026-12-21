@@ -26,6 +26,25 @@ sequenceDiagram
 
 The session identifies the participant. Each edit requires a distinct UUID. Matching retries return the original acknowledgement without touching the current draft. A different edit with the same participant and command ID returns HTTP 409.
 
+## Retrying room creation or entry
+
+When a player [creates or joins a room](12-create-and-join.md), the form prepares
+one POST request and blocks further submissions until it settles. A timeout,
+network failure, invalid success response, HTTP 408 or server error can leave the
+outcome unknown. The form keeps the request in memory until the player leaves
+the form, reloads the page or submits again. Reconnecting alone never sends it.
+
+Submitting the same settings again reuses the command UUID and the serialized
+body, including custom column IDs. Changing capacity, duration, category names
+or their order starts a new command. Joining uses the trimmed, uppercase room
+code, so changing only its case preserves the command. A different code or a
+definitive rejection starts a new command on the next submission.
+
+The server can return the original snapshot even if other players have since
+joined or the game has advanced. After a successful retry, the client uses the
+confirmed code to open the room and loads the player's current state with
+`GET /api/rooms/{code}` before showing it.
+
 ## Retrying a review vote
 
 If the response to a [review vote](13-play-and-review.md) is lost, retry with the
