@@ -148,6 +148,57 @@ it('blocks simultaneous submissions and discards a rejected command', async () =
   expect(request.mock.calls[3][1].body).not.toBe(request.mock.calls[2][1].body);
 });
 
+it('accepts a new join code edited while a retry is starting', async () => {
+  const request = visit('/join/ABC123');
+  const input = await screen.findByPlaceholderText('npr. BEO742');
+  const next = { ...room, roomCode: 'XYZ789', invitationPath: '/join/XYZ789',
+    currentPlayerId: guest.playerId, members: [host, guest] };
+  request.mockRejectedValueOnce(new TypeError('connection lost'))
+    .mockResolvedValueOnce(Response.json({ code: 'ROOM_FULL' }, { status: 409 }))
+    .mockResolvedValueOnce(Response.json({ snapshot: next, mock: false }));
+
+  fireEvent.keyDown(input, { key: 'Enter' });
+  await screen.findByRole('alert');
+  // Both events can reach the form before the pending state disables the input.
+  act(() => {
+    fireEvent.keyDown(input, { key: 'Enter' });
+    fireEvent.change(input, { target: { value: 'XYZ789' } });
+  });
+  await screen.findByText(/soba je puna/i);
+  expect(request.mock.calls[3][1].body).toBe(request.mock.calls[2][1].body);
+  fireEvent.keyDown(input, { key: 'Enter' });
+  await screen.findByText('Igrač u sobi');
+  expect(request.mock.calls[4][0]).toBe('/api/rooms/XYZ789/join');
+  expect(request.mock.calls[4][1].body).not.toBe(request.mock.calls[3][1].body);
+});
+
+it.each(['network', 408, 503])('retries only the room read after creation recovery and a %s failure', async failure => {
+  const request = visit('/create');
+  const create = await screen.findByText('Napravi sobu');
+  request.mockRejectedValueOnce(new TypeError('lost acknowledgement'))
+    .mockResolvedValueOnce(Response.json({ snapshot: room, mock: false }));
+  if (typeof failure === 'number') request.mockResolvedValueOnce(new Response(null, { status: failure }));
+  else request.mockRejectedValueOnce(new TypeError('connection lost'));
+  request.mockResolvedValueOnce(Response.json({ ...room, stateVersion: 2, members: [host, guest] }));
+
+  fireEvent.click(create);
+  await screen.findByRole('alert');
+  fireEvent.click(create);
+  fireEvent.click(await screen.findByRole('button', { name: 'Pokušaj ponovo' }));
+  await screen.findByText('Iva');
+  expect(window.location.pathname).toBe('/room/ABC123');
+  expect(request.mock.calls.slice(2).map(([path, options]) => [options.method ?? 'GET', path])).toEqual([
+    ['POST', '/api/rooms'], ['POST', '/api/rooms'],
+    ['GET', '/api/rooms/ABC123'], ['GET', '/api/rooms/ABC123'],
+  ]);
+});
+
+it.each([403, 404])('does not offer a room read retry after HTTP %i', async status => {
+  visit('/room/ABC123', new Response(null, { status }));
+  await screen.findByRole('alert');
+  expect(screen.queryByRole('button', { name: 'Pokušaj ponovo' })).toBeNull();
+});
+
 it('creates a room with ordered categories and uses the membership ID for host controls', async () => {
   const request = visit('/create', Response.json({ snapshot: room, mock: false }));
   // Flush the initial session and mutation subscriptions before the immediate mock response.
