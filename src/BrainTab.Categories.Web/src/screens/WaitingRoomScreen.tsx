@@ -1,4 +1,6 @@
 import { GameLayout } from '../components/GameLayout';
+import type { GameLanguage, RoomColumn } from '../api/rooms';
+import { GameLanguageSummary } from './GameLanguageField';
 import { t } from '../i18n';
 import React, { useState } from 'react';
 import { HomeButton } from './HomeButton';
@@ -11,7 +13,8 @@ interface WaitingRoomScreenProps {
     invitationPath?: string;
     maxSeats: number;
     roundDurationSec: number;
-    categories: string[];
+    categories: RoomColumn[];
+    gameLanguage: GameLanguage;
     hostId: string;
     players: { id: string; nickname: string; avatar: AvatarId; connected: boolean }[];
   };
@@ -110,13 +113,14 @@ export const WaitingRoomScreen: React.FC<WaitingRoomScreenProps> = ({
                 {t('lobby:duration', { roundDurationSec: room.roundDurationSec })}
               </span>
             </div>
+            <GameLanguageSummary language={room.gameLanguage} />
             <div className="flex flex-wrap gap-1.5">
               {room.categories.map((cat) => (
                 <span
-                  key={cat}
+                  key={cat.id}
                   className="rounded-full bg-surface-container-low px-2.5 py-1 font-label text-label-sm text-on-surface"
                 >
-                  {cat}
+                  {cat.name}
                 </span>
               ))}
             </div>

@@ -1,13 +1,25 @@
 import { GameLayout } from '../components/GameLayout';
 import { t } from '../i18n';
+import { useTranslation } from 'react-i18next';
 import React, { useState } from 'react';
 import { HomeButton } from './HomeButton';
 import { MaterialIcon } from './BrandAndAvatars';
-import { defaultCategories as DEFAULT_CATS } from '../api/rooms';
+import type { GameLanguage, RoomColumn } from '../api/rooms';
+import { GameLanguageField } from './GameLanguageField';
+
+const defaults = [
+  { id: 'city', 'sr-Latn': 'Grad', en: 'City' },
+  { id: 'country', 'sr-Latn': 'Država', en: 'Country' },
+  { id: 'mountain', 'sr-Latn': 'Planina', en: 'Mountain' },
+  { id: 'animal', 'sr-Latn': 'Životinja', en: 'Animal' },
+  { id: 'plant', 'sr-Latn': 'Biljka', en: 'Plant' },
+  { id: 'object', 'sr-Latn': 'Predmet', en: 'Object' },
+  { id: 'name', 'sr-Latn': 'Ime', en: 'Name' },
+];
 
 interface CreateRoomScreenProps {
   onBack: () => void;
-  onCreateRoom: (maxSeats: number, roundDurationSec: number, categories: string[]) => void;
+  onCreateRoom: (maxSeats: number, roundDurationSec: number, columns: RoomColumn[], gameLanguage: GameLanguage) => void;
   serverError: string | null;
 }
 
@@ -25,8 +37,15 @@ export const CreateRoomScreen: React.FC<CreateRoomScreenProps> = ({
 }) => {
   const [seats, setSeats] = useState(4);
   const [durationSec, setDurationSec] = useState(90);
-  const [allCategories, setAllCategories] = useState<string[]>(DEFAULT_CATS);
-  const [selected, setSelected] = useState<string[]>(DEFAULT_CATS);
+  const { i18n } = useTranslation();
+  const [chosenLanguage, setChosenLanguage] = useState<GameLanguage | null>(null);
+  const gameLanguage = chosenLanguage ?? (i18n.resolvedLanguage === 'en' ? 'en' : 'sr-Latn');
+  const [custom, setCustom] = useState<RoomColumn[]>([]);
+  const [selected, setSelected] = useState(() => defaults.map(c => c.id));
+  const allCategories = [
+    ...defaults.map(c => ({ id: c.id, name: c[gameLanguage] })),
+    ...custom,
+  ];
   const [customInput, setCustomInput] = useState('');
   const [validationError, setValidationError] = useState(false);
 
@@ -40,12 +59,10 @@ export const CreateRoomScreen: React.FC<CreateRoomScreenProps> = ({
   const handleAddCustom = () => {
     const val = customInput.trim();
     if (!val) return;
-    if (!allCategories.some((c) => c.toLowerCase() === val.toLowerCase())) {
-      setAllCategories((prev) => [...prev, val]);
-    }
-    if (!selected.some((c) => c.toLowerCase() === val.toLowerCase())) {
-      setSelected((prev) => [...prev, val]);
-    }
+    const existing = custom.find(c => c.name.toLowerCase() === val.toLowerCase());
+    const id = existing?.id ?? 'custom-' + crypto.randomUUID();
+    if (!existing) setCustom(prev => [...prev, { id, name: val }]);
+    if (!selected.includes(id)) setSelected(prev => [...prev, id]);
     setCustomInput('');
     setValidationError(false);
   };
@@ -56,7 +73,8 @@ export const CreateRoomScreen: React.FC<CreateRoomScreenProps> = ({
       return;
     }
     setValidationError(false);
-    onCreateRoom(seats, durationSec, selected);
+    const byId = new Map(allCategories.map(c => [c.id, c]));
+    onCreateRoom(seats, durationSec, selected.map(id => byId.get(id)!), gameLanguage);
   };
 
   const errorMessage = validationError ? t('lobby:chooseCategory') : serverError;
@@ -77,6 +95,9 @@ export const CreateRoomScreen: React.FC<CreateRoomScreenProps> = ({
 
       <main className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-6 flex-1 items-start">
         <article className="min-w-0 py-4 sm:px-4 flex flex-col gap-6">
+          <GameLanguageField value={gameLanguage} onSelect={setChosenLanguage} />
+          <div className="border-t border-outline-variant" />
+
           <div className="flex items-center justify-between gap-4 flex-wrap">
             <div className="flex flex-col">
               <span className="font-title text-title-md text-on-surface">{t('lobby:seats')}</span>
@@ -156,14 +177,14 @@ export const CreateRoomScreen: React.FC<CreateRoomScreenProps> = ({
           </div>
 
           <div className="flex flex-wrap gap-2">
-            {allCategories.map((cat) => {
-              const active = selected.includes(cat);
+            {allCategories.map(({ id, name }) => {
+              const active = selected.includes(id);
               return (
                 <button
-                  key={cat}
+                  key={id}
                   type="button"
                   aria-pressed={active}
-                  onClick={() => toggleCategory(cat)}
+                  onClick={() => toggleCategory(id)}
                   className={
                     active
                       ? 'inline-flex items-center gap-1 rounded-full bg-pastel-lavender text-on-pastel-lavender border border-outline-variant px-4 py-2 font-label text-label-lg transition-opacity duration-100 ease-out hover:opacity-90 cursor-pointer max-w-full'
@@ -171,7 +192,7 @@ export const CreateRoomScreen: React.FC<CreateRoomScreenProps> = ({
                   }
                 >
                   {active && <MaterialIcon name="check" className="text-title-md" />}
-                  <span>{cat}</span>
+                  <span>{name}</span>
                 </button>
               );
             })}

@@ -56,7 +56,9 @@ function PreviewContent({ screen, room, playerId }: { screen: string; room: Room
     case 'join': return <JoinRoomScreen onBack={noop} onGoCreate={noop} onJoinRoom={noop}
       serverError={null} onClearError={noop} />;
     case 'waiting-full':
-    case 'waiting': return <WaitingRoomScreen room={room} playerId={playerId} onLeave={noop} onStartRound={noop} />;
+    case 'waiting': return <WaitingRoomScreen room={{
+      ...room, gameLanguage: 'sr-Latn', categories: room.categories.map(name => ({ id: name, name })),
+    }} playerId={playerId} onLeave={noop} onStartRound={noop} />;
     case 'round-offline':
     case 'round': return <RoundScreen room={{ ...room, phase: 'answering' }} playerId={playerId}
       connectionStatus={offline ? 'reconnecting' : 'connected'} autosaveState={offline ? 'idle' : 'saved'} clockOffsetMs={0}

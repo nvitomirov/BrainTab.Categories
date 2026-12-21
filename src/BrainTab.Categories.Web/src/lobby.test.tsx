@@ -112,7 +112,7 @@ it.each([502, 200])('keeps the join command after a lost response and an invalid
   await screen.findByRole('heading', { name: 'Igra je završena' });
 });
 
-it.each(['capacity', 'duration', 'categories', 'code'])('starts a new command after changing %s', async field => {
+it.each(['capacity', 'duration', 'categories', 'language', 'code'])('starts a new command after changing %s', async field => {
   const join = field === 'code';
   const request = visit(join ? '/join/ABC123' : '/create');
   const button = await screen.findByText(join ? 'Uđi u sobu' : 'Napravi sobu');
@@ -123,6 +123,7 @@ it.each(['capacity', 'duration', 'categories', 'code'])('starts a new command af
   if (field === 'capacity') fireEvent.click(screen.getByLabelText('Povećaj broj mesta'));
   if (field === 'duration') fireEvent.change(screen.getByRole('slider'), { target: { value: '120' } });
   if (field === 'categories') fireEvent.click(screen.getByText('Grad'));
+  if (field === 'language') fireEvent.click(screen.getByRole('radio', { name: 'English' }));
   if (join) fireEvent.change(screen.getByPlaceholderText('npr. BEO742'), { target: { value: 'XYZ789' } });
   fireEvent.click(button);
   await waitFor(() => expect(request).toHaveBeenCalledTimes(4));
@@ -200,6 +201,69 @@ it.each([403, 404])('does not offer a room read retry after HTTP %i', async stat
   expect(screen.queryByRole('button', { name: 'Pokušaj ponovo' })).toBeNull();
 });
 
+it('keeps selections, draft and custom IDs across game language changes', async () => {
+  const request = visit('/create');
+  await screen.findByText('Napravi sobu');
+  expect(screen.getByRole<HTMLInputElement>('radio', { name: 'Srpski' }).checked).toBe(true);
+  fireEvent.click(screen.getByText('Država'));
+  const input = screen.getByPlaceholderText<HTMLInputElement>(/npr. Reka/);
+  for (const value of ['Reka', 'City']) {
+    fireEvent.change(input, { target: { value } });
+    fireEvent.click(screen.getByText('Dodaj'));
+  }
+  fireEvent.change(input, { target: { value: 'Nacrt' } });
+  const english = screen.getByRole('radio', { name: 'English' });
+  fireEvent.click(english);
+  expect(screen.getByText('A–Z · 26 slova')).toBeTruthy();
+  expect(screen.getAllByText('City')).toHaveLength(2);
+  expect(screen.getByRole('button', { name: 'Country' }).getAttribute('aria-pressed')).toBe('false');
+  fireEvent.click(screen.getByRole('radio', { name: 'Srpski' }));
+  expect(screen.getByText('A–Ž · 30 slova')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Država' }).getAttribute('aria-pressed')).toBe('false');
+  expect(screen.getByText('Grad')).toBeTruthy();
+  expect(screen.getByText('Reka')).toBeTruthy();
+  expect(input.value).toBe('Nacrt');
+  fireEvent.click(english);
+  request.mockRejectedValueOnce(new TypeError('connection lost'));
+  fireEvent.click(screen.getByText('Napravi sobu'));
+  await screen.findByRole('alert');
+  const { configuration } = JSON.parse(request.mock.calls[2][1].body);
+  expect(configuration.gameLanguage).toBe('en');
+  expect(configuration.columns.map((c: { name: string }) => c.name))
+    .toEqual(['City', 'Mountain', 'Animal', 'Plant', 'Object', 'Name', 'Reka', 'City']);
+  expect(configuration.columns[0].id).toBe('city');
+  expect(configuration.columns.at(-1).id).toMatch(/^custom-/);
+});
+
+it('follows the interface until the host explicitly chooses a game language', async () => {
+  try {
+    await setLanguage('en');
+    visit('/create');
+    const en = await screen.findByRole<HTMLInputElement>('radio', { name: 'English' });
+    expect(en.checked).toBe(true);
+    await act(() => setLanguage('sr-Latn'));
+    expect(en.checked).toBe(false);
+    fireEvent.click(en);
+    await act(() => setLanguage('en'));
+    await act(() => setLanguage('sr-Latn'));
+    expect(en.checked).toBe(true);
+    expect(screen.getByText('City')).toBeTruthy();
+  } finally {
+    await act(() => setLanguage(null));
+  }
+});
+
+it('shows English room rules and columns to a guest in the Serbian interface', async () => {
+  visit('/room/ABC123', Response.json({ ...room, currentPlayerId: 'm2', members: [host, guest],
+    configuration: { ...room.configuration, gameLanguage: 'en',
+      columns: [{ id: 'city', name: 'City' }, { id: 'custom-river', name: 'Reka' }] } }));
+  await screen.findByText('Igrač u sobi');
+  expect(screen.getByText('A–Z · 26 slova')).toBeTruthy();
+  expect(screen.getByText('City')).toBeTruthy();
+  expect(screen.getByText('Reka')).toBeTruthy();
+  expect(screen.queryByText('Grad')).toBeNull();
+});
+
 it('creates a room with ordered categories and uses the membership ID for host controls', async () => {
   const request = visit('/create', Response.json({ snapshot: room, mock: false }));
   // Flush the initial session and mutation subscriptions before the immediate mock response.
@@ -213,7 +277,7 @@ it('creates a room with ordered categories and uses the membership ID for host c
   const body = JSON.parse(options.body);
   expect(body.commandId).toBeTruthy();
   expect(body.configuration.columns.slice(0, 2)).toEqual([{ id: 'city', name: 'Grad' }, { id: 'country', name: 'Država' }]);
-  expect(body.configuration).toMatchObject({ playerCapacity: 4, roundDurationSeconds: 90 });
+  expect(body.configuration).toMatchObject({ playerCapacity: 4, roundDurationSeconds: 90, gameLanguage: 'sr-Latn' });
   expect(screen.getByRole('button', { name: 'Pokreni rundu' }).hasAttribute('disabled')).toBe(true);
 });
 

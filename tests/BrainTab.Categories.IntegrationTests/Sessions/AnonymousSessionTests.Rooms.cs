@@ -19,7 +19,24 @@ public sealed partial class AnonymousSessionTests
     private static readonly Guid RetryId = Guid.NewGuid();
 
     [Test]
-    public async Task Room_MembersSeeTheSameLobbyAcrossApiRestarts()
+    public async Task GameLanguage_EnglishDefaultsAndCommandIdentity()
+    {
+        using var app = CreateApp(new TestClock(StartedAt));
+        using var anonymous = CreateClient(app);
+        using var host = CreateClient(app, (await CreateProfileAsync(anonymous, "Ana")).Token);
+        var commandId = Guid.NewGuid();
+        var created = await CreateRoomAsync(host, new { commandId, configuration = new { gameLanguage = "en" } });
+        var settings = created.GetProperty("configuration");
+        settings.GetProperty("columns").EnumerateArray().Select(c => c.GetProperty("name").GetString())
+            .Should().Equal("City", "Country", "Mountain", "Animal", "Plant", "Object", "Name");
+        settings.GetProperty("gameLanguage").GetString().Should().Be("en");
+        using var conflict = await host.PostAsJsonAsync("/api/rooms",
+            new { commandId, configuration = new { gameLanguage = "sr-Latn" } });
+        conflict.StatusCode.Should().Be(HttpStatusCode.Conflict);
+    }
+
+    [Test]
+    public async Task GameLanguage_MembersSeeTheSameLobbyAcrossApiRestarts()
     {
         var clock = new TestClock(StartedAt);
         using var app = CreateApp(clock);
@@ -31,8 +48,9 @@ public sealed partial class AnonymousSessionTests
         var created = await CreateRoomAsync(host, new
         {
             commandId = Guid.NewGuid(),
-            configuration = new { playerCapacity = 2, roundDurationSeconds = 45,
-                columns = new[] { new { id = "river", name = "Reka" }, new { id = "city", name = "Grad" } } }
+            configuration = new { playerCapacity = 2, roundDurationSeconds = 45, gameLanguage = "en",
+                columns = new[] { new { id = "river", name = "Reka" }, new { id = "city", name = "Grad" },
+                    new { id = "custom-city", name = "City" } } }
         });
         var code = created.GetProperty("roomCode").GetString()!;
         code.Should().MatchRegex("^[A-Z0-9]{6}$");
@@ -51,7 +69,10 @@ public sealed partial class AnonymousSessionTests
         settings.GetProperty("roundDurationSeconds").GetInt32().Should().Be(45);
         settings.GetProperty("reviewDurationSeconds").GetInt32().Should().Be(15);
         settings.GetProperty("columns").EnumerateArray().Select(c => c.GetProperty("name").GetString())
-            .Should().Equal("Reka", "Grad");
+            .Should().Equal("Reka", "City", "City");
+        settings.GetProperty("gameLanguage").GetString().Should().Be("en");
+        settings.GetRawText().Should().Be(joined.GetProperty("configuration").GetRawText());
+        settings.GetRawText().Should().Be(created.GetProperty("configuration").GetRawText());
         var members = room.GetProperty("members");
         members.GetRawText().Should().Be(joined.GetProperty("members").GetRawText());
         members.EnumerateArray().Select(m => m.GetProperty("nickname").GetString()).Should().Equal("Ana", "Marko");
@@ -61,7 +82,7 @@ public sealed partial class AnonymousSessionTests
     }
 
     [Test]
-    public async Task Create_DefaultsAndOptionalAvatarArePreserved()
+    public async Task GameLanguage_DefaultsAndOptionalAvatarArePreserved()
     {
         using var app = CreateApp(new TestClock(StartedAt));
         using var anonymous = CreateClient(app);
@@ -69,6 +90,7 @@ public sealed partial class AnonymousSessionTests
         using var host = CreateClient(app, ReadSessionCookie(profile).Value.Value);
         var room = await CreateRoomAsync(host, new { commandId = Guid.NewGuid() });
         var settings = room.GetProperty("configuration");
+        settings.GetProperty("gameLanguage").GetString().Should().Be("sr-Latn");
         settings.GetProperty("playerCapacity").GetInt32().Should().Be(4);
         settings.GetProperty("roundDurationSeconds").GetInt32().Should().Be(90);
         settings.GetProperty("columns").GetArrayLength().Should().Be(7);
@@ -106,6 +128,8 @@ public sealed partial class AnonymousSessionTests
         join.StatusCode.Should().Be(status);
     }
 
+    [TestCase("""{"gameLanguage":"fr"}""", "Choose a supported game language.")]
+    [TestCase("""{"gameLanguage":""}""", "Choose a supported game language.")]
     [TestCase("""{"playerCapacity":1}""")]
     [TestCase("""{"playerCapacity":9}""")]
     [TestCase("""{"roundDurationSeconds":29}""")]
@@ -113,7 +137,8 @@ public sealed partial class AnonymousSessionTests
     [TestCase("""{"columns":[]}""")]
     [TestCase("""{"columns":[null]}""")]
     [TestCase("""{"columns":[{"id":"a","name":"A"},{"id":"a","name":"B"}]}""")]
-    public async Task Create_RejectsInvalidSettings(string settings)
+    public async Task Create_RejectsInvalidSettings(string settings,
+        string expectedError = "Check the room capacity, round duration and selected columns.")
     {
         using var app = CreateApp(new TestClock(StartedAt));
         using var anonymous = CreateClient(app);
@@ -121,7 +146,7 @@ public sealed partial class AnonymousSessionTests
         using var response = await client.PostAsJsonAsync("/api/rooms", new { commandId = Guid.NewGuid(), configuration = JsonSerializer.Deserialize<JsonElement>(settings) });
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         var error = await response.Content.ReadFromJsonAsync<JsonElement>();
-        error.GetProperty("error").GetString().Should().Be("Check the room capacity, round duration and selected columns.");
+        error.GetProperty("error").GetString().Should().Be(expectedError);
     }
 
     [Test]

@@ -37,7 +37,7 @@ internal static class RoomEndpoints
         var columns = settings?.Columns?.Select(column =>
             new RoomColumn(column?.Id?.Trim() ?? "", column?.Name?.Trim() ?? "")).ToArray();
         var room = await handler.HandleAsync(request.CommandId, settings?.PlayerCapacity,
-            settings?.RoundDurationSeconds, columns, cancellationToken);
+            settings?.RoundDurationSeconds, columns, settings?.GameLanguage, cancellationToken);
         return Results.Ok(new RoomCommandResponse(request.CommandId, Snapshot(room)));
     }
 
@@ -107,7 +107,7 @@ internal static class RoomEndpoints
     private static RoomSnapshot Snapshot(RoomView room)
     {
         var settings = new RoomSettings(room.PlayerCapacity, room.RoundDurationSeconds, room.ReviewDurationSeconds,
-            room.Columns.Select(column => new ColumnRequest(column.Key, column.Label)).ToArray());
+            room.Columns.Select(column => new ColumnRequest(column.Key, column.Label)).ToArray(), room.GameLanguage);
         var members = room.Members.Select(member => new MemberSnapshot(member.MemberId.ToString(),
             member.Nickname, member.Avatar, member.MemberId == room.HostMemberId, member.Status != RoomMemberStatus.Left,
             room.Round?.SubmittedMembers?.Contains(member.MemberId) == true,

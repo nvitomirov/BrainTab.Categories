@@ -5,11 +5,6 @@ namespace BrainTab.Categories.Domain.Rounds;
 
 public sealed class Round
 {
-    private static readonly string[] Alphabet =
-        "A B C Č Ć D Dž Đ E F G H I J K L Lj M N Nj O P R S Š T U V Z Ž".Split(' ');
-
-    public static string DrawLetter() => Alphabet[System.Security.Cryptography.RandomNumberGenerator.GetInt32(Alphabet.Length)];
-
     public string Letter { get; private set; } = null!;
 
     private readonly List<RoundSubmission> _submissions = [];
@@ -65,12 +60,17 @@ public sealed class Round
     public RoundReviewStarted? GetCurrentReview() => ReviewCompletedAt.HasValue ? null : _review;
 
     public static Round Start(Room room, DateTimeOffset startedAt)
-        => Start(room, startedAt, DrawLetter());
+    {
+        ArgumentNullException.ThrowIfNull(room);
+        var alphabet = GameLanguages.AlphabetFor(room.Configuration.GameLanguage);
+        var index = System.Security.Cryptography.RandomNumberGenerator.GetInt32(alphabet.Count);
+        return Start(room, startedAt, alphabet[index]);
+    }
 
     public static Round Start(Room room, DateTimeOffset startedAt, string letter)
     {
         ArgumentNullException.ThrowIfNull(room);
-        if (!Alphabet.Contains(letter, StringComparer.Ordinal))
+        if (!GameLanguages.AlphabetFor(room.Configuration.GameLanguage).Contains(letter, StringComparer.Ordinal))
         {
             throw new ArgumentException("Choose a letter from the current alphabet.", nameof(letter));
         }

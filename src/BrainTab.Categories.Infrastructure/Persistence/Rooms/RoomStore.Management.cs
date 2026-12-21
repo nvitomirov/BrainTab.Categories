@@ -37,8 +37,15 @@ public sealed partial class RoomStore
 
     public Task<RoomView> CreateAsync(Guid participantId, RoomConfiguration configuration, Guid commandId,
         CancellationToken cancellationToken)
-        => commands.ExecuteAsync(participantId, commandId, new { create = configuration },
+    {
+        // Keep the original serialized request shape for retries of pre-upgrade Serbian rooms.
+        object create = configuration.GameLanguage == GameLanguages.Serbian
+            ? new { configuration.PlayerCapacity, configuration.Columns, configuration.RoundDuration,
+                configuration.ReviewDurationPerCategory }
+            : configuration;
+        return commands.ExecuteAsync(participantId, commandId, new { create },
             () => CreateRoomAsync(participantId, configuration, cancellationToken), cancellationToken);
+    }
 
     public Task<RoomView> JoinAsync(Guid participantId, string code, Guid commandId,
         CancellationToken cancellationToken)
@@ -186,7 +193,8 @@ public sealed partial class RoomStore
         using var roundScope = commands.BeginGameScope(room.Id, round?.Id);
         return new RoomView(room.Id, room.Code, version, room.Status, current.Id, room.HostMemberId,
             room.PlayerCapacity, (int)room.Configuration.RoundDuration.TotalSeconds,
-            (int)room.Configuration.ReviewDurationPerCategory.TotalSeconds, room.Columns.ToArray(), members, round);
+            (int)room.Configuration.ReviewDurationPerCategory.TotalSeconds, room.Columns.ToArray(), members, round,
+            room.Configuration.GameLanguage);
     }
 
     private async Task<RoomRoundView?> ReadRoundAsync(Room room, Guid memberId, CancellationToken cancellationToken, Guid? roundId)

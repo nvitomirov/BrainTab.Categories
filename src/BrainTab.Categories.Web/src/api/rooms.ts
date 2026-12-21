@@ -31,6 +31,7 @@ const snapshot = z.object({
   stateVersion: z.int().positive(), phase: z.enum(['lobby', 'answering', 'reviewing', 'results', 'finished']), round: round.nullable(),
   currentPlayerId: id, hostPlayerId: id, mock: z.literal(false),
   configuration: z.object({
+    gameLanguage: z.enum(['sr-Latn', 'en']).default('sr-Latn'),
     playerCapacity: z.int().min(2).max(8), roundDurationSeconds: z.int().min(30).max(300),
     reviewDurationSeconds: z.int().positive(), columns: z.array(z.object({ id, name: id })).nonempty(),
   }),
@@ -46,20 +47,16 @@ const snapshot = z.object({
 const command = z.object({ snapshot, mock: z.literal(false) });
 export type Room = z.infer<typeof snapshot> & { clockOffsetMs?: number };
 
-const categoryIds = new Map([
-  ['Grad', 'city'], ['Država', 'country'], ['Planina', 'mountain'], ['Životinja', 'animal'],
-  ['Biljka', 'plant'], ['Predmet', 'object'], ['Ime', 'name'],
-]);
-export const defaultCategories = Array.from(categoryIds.keys());
+export type GameLanguage = Room['configuration']['gameLanguage'];
+export type RoomColumn = Room['configuration']['columns'][number];
 
 function checkCode(code: string) {
   if (!codePattern.test(code)) throw new ApiError(0, 'INVALID_CODE');
 }
 
-export function prepareCreateRoom(playerCapacity: number, roundDurationSeconds: number, categories: string[]) {
-  const columns = categories.map(name => ({ id: categoryIds.get(name) ?? 'custom-' + crypto.randomUUID(), name }));
+export function prepareCreateRoom(playerCapacity: number, roundDurationSeconds: number, columns: RoomColumn[], gameLanguage: GameLanguage) {
   const options = post({
-    commandId: crypto.randomUUID(), configuration: { playerCapacity, roundDurationSeconds, columns },
+    commandId: crypto.randomUUID(), configuration: { playerCapacity, roundDurationSeconds, columns, gameLanguage },
   });
   return async () => (await request('createRoom', '/rooms', command, options)).snapshot;
 }

@@ -272,7 +272,7 @@ function RoomSession({ expire, wake, checking, onEnd }: RecoveryProps & { onEnd:
       playerId={room.currentPlayerId} onLeave={leave} room={{
       code: room.roomCode, invitationPath: room.invitationPath, hostId: room.hostPlayerId,
       maxSeats: room.configuration.playerCapacity, roundDurationSec: room.configuration.roundDurationSeconds,
-      categories: room.configuration.columns.map(column => column.name),
+      categories: room.configuration.columns, gameLanguage: room.configuration.gameLanguage,
       players: room.members.filter(m => m.isActive).map(member => ({
         id: member.playerId, nickname: member.nickname, connected: member.status === 'connected',
         avatar: AVATAR_OPTIONS.find(a => a.id === member.avatar)?.id ?? 'koala',
