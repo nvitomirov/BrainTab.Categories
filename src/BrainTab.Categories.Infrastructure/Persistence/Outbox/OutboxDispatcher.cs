@@ -67,14 +67,13 @@ public sealed class OutboxDispatcher(
             ["attemptNumber"] = message.AttemptCount
         });
         var started = Stopwatch.GetTimestamp();
-        var outcome = "failure";
+        var committed = false;
         try
         {
             await DispatchAsync(message, cancellationToken);
-            outcome = message.InvalidAt is not null ? "invalid" :
-                message.NextAttemptAt is not null ? "retry" : "success";
             await database.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
+            committed = true;
 
             if (message.LastError is { } code)
                 logger?.LogWarning("Outbox dispatch recorded {errorCode}", code);
@@ -88,10 +87,15 @@ public sealed class OutboxDispatcher(
         }
         finally
         {
-            GameTelemetry.RecordOutboxDispatch(outcome, Stopwatch.GetElapsedTime(started));
+            GameTelemetry.RecordOutboxDispatch(CommittedOutcome(message, committed), Stopwatch.GetElapsedTime(started));
             database.Entry(message).State = EntityState.Detached;
         }
     }
+
+    internal static string CommittedOutcome(OutboxMessage message, bool committed)
+        => !committed ? "failure" :
+            message.InvalidAt is not null ? "invalid" :
+            message.NextAttemptAt is not null ? "retry" : "success";
 
     private async Task DispatchAsync(OutboxMessage message, CancellationToken cancellationToken)
     {
