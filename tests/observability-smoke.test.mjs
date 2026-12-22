@@ -1,0 +1,104 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { verifySignals, runSmoke } from '../scripts/smoke-observability.mjs';
+
+function fixture(fault) {
+  const posts = {};
+  const queries = [];
+  const options = {
+    collector: 'http://127.0.0.1:40001', grafana: 'http://127.0.0.1:40002',
+    password: 'test-only', attempts: 2, delay: 0,
+    async request(url, init) {
+      const { origin, pathname, searchParams } = new URL(url);
+      if (init.method === 'POST') {
+        assert.equal(origin, options.collector);
+        assert.equal(init.headers.Authorization, undefined);
+        posts[pathname] = JSON.parse(init.body);
+        return Response.json(fault === 'reject' ? { partialSuccess: { rejectedSpans: '1' } } : {});
+      }
+      assert.equal(origin, options.grafana);
+      assert.match(init.headers.Authorization, /^Basic /);
+      queries.push(pathname);
+      if (pathname === '/api/datasources') {
+        return Response.json((fault === 'grafana' ? ['tempo'] : ['tempo', 'loki', 'prometheus'])
+          .map(uid => ({ uid, type: uid })));
+      }
+      const span = posts['/v1/traces'].resourceSpans[0].scopeSpans[0].spans[0];
+      const log = posts['/v1/logs'].resourceLogs[0].scopeLogs[0].logRecords[0];
+      const metric = posts['/v1/metrics'].resourceMetrics[0].scopeMetrics[0].metrics[0];
+      const query = searchParams.get('query');
+      const prefix = '/api/datasources/proxy/uid/';
+      if (pathname === prefix + 'prometheus/api/v1/query') {
+        assert.ok(query.includes(metric.name));
+        const value = fault === 'metric' ? -1 : metric.gauge.dataPoints[0].asDouble;
+        return Response.json({ data: { result: [{ value: [1, String(value)] }] } });
+      }
+      if (pathname === prefix + 'loki/loki/api/v1/query_range') {
+        assert.ok(query.includes('trace_id="' + span.traceId + '"'));
+        assert.equal(log.traceId, span.traceId);
+        assert.equal(log.spanId, span.spanId);
+        const line = fault === 'log' ? 'old run' : log.body.stringValue;
+        return Response.json({ data: { result: [{ values: [['1', line]] }] } });
+      }
+      assert.equal(pathname, prefix + 'tempo/api/traces/' + span.traceId);
+      const stored = fault === 'privacy' ? span : {
+        name: span.name, traceId: fault === 'trace' ? 'wrong' : span.traceId,
+      };
+      return Response.json({ batches: [{ scopeSpans: [{ spans: [stored] }] }] });
+    },
+  };
+  return { options, queries, posts };
+}
+
+test('sends all three OTLP signals, queries private stores through Grafana and isolates runs', async () => {
+  const { options, posts, queries } = fixture();
+  await verifySignals(options);
+  const first = posts['/v1/traces'].resourceSpans[0].scopeSpans[0].spans[0].traceId;
+  assert.match(first, /^[a-f0-9]{32}$/);
+  assert.equal(new Set(queries).size, 4);
+  await verifySignals(options);
+  assert.notEqual(posts['/v1/traces'].resourceSpans[0].scopeSpans[0].spans[0].traceId, first);
+});
+
+for (const [fault, error] of Object.entries({
+  grafana: /Grafana/, reject: /rejected/, metric: /Prometheus/, log: /Loki/,
+  trace: /Tempo/, privacy: /forbidden/,
+})) {
+  test('rejects ' + fault + ' failures with a specific diagnostic', async () => {
+    await assert.rejects(verifySignals(fixture(fault).options), error);
+  });
+}
+
+test('keeps the startup failure visible if cleanup also fails', async () => {
+  await assert.rejects(runSmoke(args => {
+    throw new Error(args.includes('up') ? 'startup denied' : 'cleanup denied');
+  }), /startup denied.*cleanup denied/s);
+});
+
+test('retries a temporarily unavailable data source', async () => {
+  const { options } = fixture();
+  const request = options.request;
+  let count = 0;
+  options.request = (url, init) => {
+    if (url.includes('/tempo/api/traces/') && ++count === 1) return new Response('', { status: 404 });
+    return request(url, init);
+  };
+  await verifySignals(options);
+  assert.equal(count, 2);
+});
+
+test('a partial startup cleans up only the disposable monitoring project', async () => {
+  const calls = [];
+  await assert.rejects(runSmoke((args, env) => {
+    calls.push({ args, env });
+    if (args.includes('up')) throw new Error('failed startup');
+  }), /failed startup/);
+  const [start, stop] = calls;
+  assert.match(start.args[start.args.indexOf('-p') + 1], /^obs-smoke-[a-f0-9]+$/);
+  assert.ok(start.args.includes('compose.observability.yaml'));
+  assert.ok(!start.args.includes('compose.yaml'));
+  assert.equal(start.env.COMPOSE_DISABLE_ENV_FILE, '1');
+  assert.equal(start.env.GRAFANA_PORT, '0');
+  assert.deepEqual(stop.args.slice(0, stop.args.indexOf('down')), start.args.slice(0, start.args.indexOf('up')));
+  assert.ok(stop.args.includes('--volumes'));
+});

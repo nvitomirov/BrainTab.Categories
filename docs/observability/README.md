@@ -1,6 +1,6 @@
 # Categories observability plan
 
-**Status — Proposed design.** This package describes future implementation work. The monitoring services, probes, dashboards and alarms described here are not installed by this documentation change.
+**Status — Partial implementation.** The API exposes health probes. The [optional local monitoring stack](../../docker/README.md#optional-local-monitoring) accepts synthetic telemetry and provisions three Grafana data sources. Application export, dashboards and alarms are planned.
 
 Start with one question when a player reports a frozen round. Did the server finish the transition, did the outbox publish the event, and did the client apply the new state? Each stage needs its own evidence. A successful HTTP response alone cannot answer all three questions.
 
