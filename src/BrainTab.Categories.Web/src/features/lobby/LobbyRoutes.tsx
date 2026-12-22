@@ -102,6 +102,7 @@ function useRoomCommand(checking: boolean) {
     inFlight.current = true;
     command.mutate(attempt.run, {
       onError: error => {
+        inFlight.current = false;
         if (error instanceof ApiError && error.code === 'RATE_LIMITED' &&
             error.retryAfterSeconds !== undefined) blockRetries(error.retryAfterSeconds);
         if (isTransientRoomError(error) || (error instanceof ApiError && error.code === 'INVALID_RESPONSE')) {
