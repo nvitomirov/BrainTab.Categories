@@ -50,6 +50,7 @@ internal static class DeploymentHosting
         var index = app.Environment.WebRootFileProvider.GetFileInfo("index.html");
         if (!index.Exists) return;
 
+        var countryResolver = app.Services.GetRequiredService<ICountryResolver>();
         using var reader = new StreamReader(index.CreateReadStream());
         var template = reader.ReadToEnd();
         var english = Encoding.UTF8.GetBytes(template);
@@ -72,8 +73,8 @@ internal static class DeploymentHosting
                 return;
             }
 
-            var country = context.Request.Headers["CF-IPCountry"];
-            var html = country.Count == 1 && string.Equals(country[0], "RS", StringComparison.OrdinalIgnoreCase)
+            var country = countryResolver.Resolve(context.Request.Headers);
+            var html = string.Equals(country, "RS", StringComparison.OrdinalIgnoreCase)
                 ? serbian : english;
             context.Response.ContentType = "text/html; charset=utf-8";
             context.Response.Headers.CacheControl = "private, no-cache, no-store";

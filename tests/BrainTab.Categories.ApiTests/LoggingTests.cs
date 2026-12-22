@@ -98,7 +98,9 @@ public class LoggingTests
     [TestCase("migrate", "", "MigrationFailed")]
     [TestCase("migrate", "Host=127.0.0.1;Port=1;Username=test;Timeout=1", "MigrationFailed")]
     [TestCase("", "invalid-", "StartupFailed")]
-    public async Task FailedProcessExitsWithOneSafeFatalEvent(string command, string connection, string expected)
+    [TestCase("", "", "StartupFailed", true)]
+    public async Task FailedProcessExitsWithOneSafeFatalEvent(string command, string connection, string expected,
+        bool invalidCountryHeader = false)
     {
         var assembly = typeof(Program).Assembly.Location;
         var start = new ProcessStartInfo("dotnet")
@@ -111,7 +113,9 @@ public class LoggingTests
         };
         start.ArgumentList.Add(assembly);
         if (command.Length > 0) start.ArgumentList.Add(command);
-        start.Environment["BRAINTAB_POSTGRESQL"] = command.Length == 0 ? connection + Secret : connection;
+        start.Environment["BRAINTAB_POSTGRESQL"] = command.Length == 0 && !invalidCountryHeader ? connection + Secret : connection;
+        if (invalidCountryHeader)
+            start.Environment["Deployment__CountryHeader"] = "Invalid Header " + Secret;
         start.Environment["BRAINTAB_POSTGRES_PASSWORD"] = Secret;
         using var process = Process.Start(start)!;
         var stdout = process.StandardOutput.ReadToEndAsync();
@@ -131,6 +135,8 @@ public class LoggingTests
         Assert.That(entry.GetProperty("processRole").GetString(), Is.EqualTo(command.Length == 0 ? "api" : "migration"));
         Assert.That(entry.GetProperty("serviceInstanceId").GetString(), Is.Not.Empty);
         Assert.That(entry.GetProperty("eventName").GetString(), Is.EqualTo(expected));
+        if (invalidCountryHeader)
+            Assert.That(entry.GetProperty("errorType").GetString(), Is.EqualTo("InvalidCountryHeaderException"));
         Assert.That(entry.GetProperty("@l").GetString(), Is.EqualTo("Fatal"));
     }
 

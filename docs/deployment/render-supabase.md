@@ -241,6 +241,30 @@ Do not override the embedded revision at runtime. Health responses and structure
 logs identify the image revision. The image starts the API directly and does not
 run migrations on startup. Render Free has no pre-deploy command, shell or one-off jobs.
 
+### Country header for the initial language
+
+Configure the proxy to **overwrite** any client-supplied country header with
+one country code on every navigation. Remove the header if the country is
+unknown. Ensure every hop forwards it to the API and bypass shared HTML caching.
+The code only suggests a display language. Never use it for access control.
+
+| Proxy | `Deployment__CountryHeader` | Proxy setup |
+| --- | --- | --- |
+| [Cloudflare](https://developers.cloudflare.com/network/ip-geolocation/) | Leave unset for `CF-IPCountry` | Enable IP Geolocation. Verify that the header reaches the service through Render. |
+| [AWS CloudFront](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/adding-cloudfront-headers.html) | `CloudFront-Viewer-Country` | Include this header in the origin request policy. |
+| [Azure Front Door Standard/Premium](https://learn.microsoft.com/en-us/azure/frontdoor/rule-set-server-variables) | `X-Viewer-Country` | Add a rule to overwrite this request header with `{geo_country}`. |
+
+Set the variable on the API service and restart with the same image.
+Its ASP.NET Core configuration key is `Deployment:CountryHeader`. Use one
+HTTP field name without a colon, spaces or commas. Empty or invalid names,
+JSON `null`, arrays and objects stop startup with `InvalidCountryHeaderException`.
+Remove the setting and any nested keys to restore the default. The host reads
+only the selected header.
+
+After deployment, [check both countries](../01-interesting-geography-quiz/08-plan/frontend-localization-and-monitoring.md#fe-25-country-detection)
+through the public hostname. The local image check injects test headers and
+cannot confirm proxy forwarding.
+
 ## Release procedure
 
 1. Identify the full 40-character commit SHA on `main` to deploy.
@@ -284,7 +308,9 @@ node scripts/test-render-image.mjs
 The image check creates an isolated Docker network and PostgreSQL container, applies
 migrations twice, installs the runtime grants, and runs the API with 512 MB RAM and
 0.5 CPU. It tests real HTTP and SignalR clients and verifies profile/room persistence
-after a container restart. It removes only its own containers and network afterward.
+after a container restart. It runs the same image with the default and CloudFront
+header settings to verify that conflicting country codes select different languages.
+It removes only its own containers and network afterward.
 This verifies application behavior locally, not Supabase TLS or Render's proxy.
 
 The backup test uses only a disposable local PostgreSQL instance and synthetic rows.

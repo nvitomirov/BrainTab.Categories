@@ -1,8 +1,12 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
+using BrainTab.Categories.Api.Deployment;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.Configuration;
 using NUnit.Framework;
 
 namespace BrainTab.Categories.ApiTests;
@@ -45,40 +49,81 @@ public sealed class DeploymentHostingTests
         Assert.That(response.Headers.CacheControl?.NoCache, Is.True);
     }
 
-    [TestCase("/")]
-    [TestCase("/index.html")]
-    [TestCase("/join/ABC123")]
-    [TestCase("/room/ABC123")]
-    public async Task SuggestsLanguageForEachNavigationWithoutSharingOrReflectingCountry(string path)
+    [Test]
+    public async Task UsesOnlyTheConfiguredCountryHeaderForGetAndHead(
+        [Values("/", "/index.html", "/join/ABC123", "/room/ABC123")] string path,
+        [Values(false, true)] bool customHeader)
     {
-        using var app = CreateApp();
+        var header = customHeader ? "X-Viewer-Country" : "CF-IPCountry";
+        using var app = CreateApp(("Deployment:CountryHeader", header));
         using var client = app.CreateClient();
-        foreach (var country in new[] { "RS", "DE", "rs", null, "XX", "T1", "RS, US", "RS<script>" })
+        var ignored = customHeader ? "CF-IPCountry" : "X-Viewer-Country";
+        (string[] Values, string Language)[] cases =
+        [
+            (["RS"], "sr-Latn"), (["DE"], "en"), (["rs"], "sr-Latn"), ([], "en"),
+            (["RS", "RS"], "en"), (["RS", "DE"], "en"), (["RS, DE"], "en"),
+            ([""], "en"), (["XX"], "en"), (["T1"], "en"), (["RS<script>"], "en")
+        ];
+        foreach (var (values, language) in cases)
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, path);
-            if (country is not null) request.Headers.Add("CF-IPCountry", country);
-            using var response = await client.SendAsync(request);
-            var language = country is "RS" or "rs" ? "sr-Latn" : "en";
-            Assert.That(await response.Content.ReadAsStringAsync(),
-                Is.EqualTo($"<html lang=\"{language}\" data-default-language=\"{language}\">Categories deployment</html>"), country);
-            Assert.That(response.Headers.CacheControl?.Private, Is.True);
-            Assert.That(response.Headers.CacheControl?.NoStore, Is.True);
+            var html = $"<html lang=\"{language}\" data-default-language=\"{language}\">Categories deployment</html>";
+            foreach (var method in new[] { HttpMethod.Get, HttpMethod.Head })
+            {
+                using var request = new HttpRequestMessage(method, path);
+                request.Headers.Add(ignored, language == "en" ? "RS" : "DE");
+                if (values.Length > 0) request.Headers.Add(header.ToLowerInvariant(), values);
+                using var response = await client.SendAsync(request);
+                Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+                Assert.That(response.Headers.CacheControl?.Private, Is.True);
+                Assert.That(response.Headers.CacheControl?.NoStore, Is.True);
+                Assert.That(await response.Content.ReadAsStringAsync(), Is.EqualTo(method == HttpMethod.Get ? html : ""));
+                Assert.That(response.Content.Headers.ContentLength, Is.EqualTo(Encoding.UTF8.GetByteCount(html)));
+            }
         }
     }
 
     [Test]
-    public async Task HeadDescribesTheLocalizedDocumentWithoutSendingABody()
+    public void MissingCountryHeaderUsesCloudflare()
     {
-        using var app = CreateApp();
-        using var client = app.CreateClient();
-        client.DefaultRequestHeaders.Add("CF-IPCountry", "RS");
-        using var get = await client.GetAsync("/");
-        using var request = new HttpRequestMessage(HttpMethod.Head, "/index.html");
-        using var head = await client.SendAsync(request);
-        Assert.That(head.StatusCode, Is.EqualTo(HttpStatusCode.OK));
-        Assert.That(head.Content.Headers.ContentLength, Is.EqualTo((await get.Content.ReadAsByteArrayAsync()).Length));
-        Assert.That(head.Headers.CacheControl?.NoStore, Is.True);
-        Assert.That(await head.Content.ReadAsByteArrayAsync(), Is.Empty);
+        var resolver = new HeaderCountryResolver(new ConfigurationBuilder().Build());
+        var headers = new HeaderDictionary { ["CF-IPCountry"] = "RS", ["X-Viewer-Country"] = "DE" };
+        Assert.That(resolver.Resolve(headers), Is.EqualTo("RS"));
+    }
+
+    [TestCase("""["X-Viewer-Country", "CloudFront-Viewer-Country"]""")]
+    [TestCase("""{"name":"X-Viewer-Country"}""")]
+    [TestCase("[]")]
+    [TestCase("{}")]
+    [TestCase("null")]
+    public void OnlyAMissingCountryHeaderMayUseTheDefault(string value)
+    {
+        using var json = new MemoryStream(Encoding.UTF8.GetBytes(
+            "{\"Deployment\":{\"CountryHeader\":" + value + "}}"));
+        var configuration = new ConfigurationBuilder().AddJsonStream(json).Build();
+        Assert.Throws<InvalidCountryHeaderException>(() => new HeaderCountryResolver(configuration));
+    }
+
+    [Test]
+    public void RejectsCountryHeaderWithBothANameAndChildren()
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Deployment:CountryHeader"] = "X-Viewer-Country",
+            ["Deployment:CountryHeader:0"] = "CloudFront-Viewer-Country"
+        }).Build();
+        Assert.Throws<InvalidCountryHeaderException>(() => new HeaderCountryResolver(configuration));
+    }
+
+    [TestCase("")]
+    [TestCase(" ")]
+    [TestCase("X-Country ")]
+    [TestCase("Country:Code")]
+    [TestCase("X-Country,CF-IPCountry")]
+    [TestCase("Zemlja-Š")]
+    public void RejectsInvalidCountryHeaderAtStartup(string name)
+    {
+        using var app = CreateApp(("Deployment:CountryHeader", name));
+        Assert.That(() => app.CreateClient(), Throws.Exception);
     }
 
     [TestCase("index-Beepe-li.js", "javascript")]
