@@ -85,6 +85,8 @@ static async Task MigrateAsync(string? postgres)
 
 static WebApplication BuildApi(WebApplicationBuilder builder, string? postgres)
 {
+    builder.Services.AddSingleton<ICountryResolver>(new HeaderCountryResolver(builder.Configuration));
+
     if (!string.IsNullOrWhiteSpace(postgres))
     {
         builder.Services.AddDbContext<CategoriesDbContext>(options => options.UseNpgsql(postgres));
