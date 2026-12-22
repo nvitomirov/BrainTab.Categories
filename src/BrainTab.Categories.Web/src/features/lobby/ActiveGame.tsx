@@ -42,7 +42,7 @@ export function ActiveGame({ room, round, offline, refreshing, refresh, expire }
       formatted={formatted} offline={offline} closed={!secondsLeft}>
       {empty ? <p>{t('review:none')}</p> : [...own, ...others].map(item => <ReviewAnswer key={JSON.stringify([review.column.id, item.answerId])}
         room={room} roundId={round.roundId} columnId={review.column.id} item={item}
-        closed={offline || !secondsLeft} expire={expire} refresh={refresh} />)}
+        offline={offline} closed={!secondsLeft} expire={expire} refresh={refresh} />)}
     </VotingScreen>;
   }
 
