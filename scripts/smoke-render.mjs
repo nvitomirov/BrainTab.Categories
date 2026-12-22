@@ -2,9 +2,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
-
-const { HubConnectionBuilder, HubConnectionState, LogLevel } = createRequire(
-  new URL('../src/BrainTab.Categories.Web/package.json', import.meta.url))('@microsoft/signalr');
+import { isReady } from './deploy-render.mjs';
 
 export async function eventually(check, timeoutMs = 45_000) {
   const deadline = Date.now() + timeoutMs;
@@ -52,13 +50,13 @@ export async function verifyStaticSite(origin, revision) {
   for (const path of ['/api/unknown', '/hubs/unknown', '/assets/missing.js', '/assets/missing']) {
     assert.equal((await fetch(new URL(path, origin))).status, 404);
   }
-  const health = await call(origin, '/api/health/ready');
-  assert.equal(health.status, 'ready');
-  if (revision) assert.equal(health.revision, revision);
+  assert.ok(await isReady(origin, revision), 'The API readiness check failed or the deployed revision did not match');
   assert.equal((await fetch(new URL('/hubs/game/negotiate?negotiateVersion=1', origin), { method: 'POST' })).status, 401);
 }
 
 export async function smokeGame(origin) {
+  const { HubConnectionBuilder, HubConnectionState, LogLevel } = createRequire(
+    new URL('../src/BrainTab.Categories.Web/package.json', import.meta.url))('@microsoft/signalr');
   const host = { tab: crypto.randomUUID() };
   const guest = { tab: crypto.randomUUID() };
   const hubs = [];

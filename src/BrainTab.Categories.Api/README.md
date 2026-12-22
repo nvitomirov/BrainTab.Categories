@@ -6,9 +6,9 @@ The combined image also serves React routes and static assets.
 
 `GET /api/health` returns HTTP 200 with `status: "ok"`, `mock: false` and `revision` when the process can serve requests, even if PostgreSQL is offline. The revision is a lowercase 40-character commit SHA or `unknown` if validation fails.
 
-`GET /api/health/ready`
-returns 200 only when the database is reachable and expected EF migrations are
-applied, otherwise 503. Both health endpoints include a validated image revision
+`GET /api/health/startup` returns 503 with `status: "starting"` if the server can respond before host initialization finishes. Once the host signals `ApplicationStarted`, it returns 200 with `status: "started"` even during a database outage.
+
+`GET /api/health/ready` returns 200 with `status: "ready"` only after startup when the database is reachable and expected EF migrations are applied. Otherwise it returns 503 with `status: "unavailable"`. All three probes include a validated image revision
 and bypass session lookup. They never run migrations. `Deployment__RequireDatabase=true`
 rejects startup when PostgreSQL configuration is missing.
 
@@ -140,6 +140,7 @@ The HTTP contract is available as an OpenAPI 3 document at `/swagger/v1/swagger.
 | Method | Path | Description |
 |---|---|---|
 | GET | `/api/health` | Reports API liveness and revision without a database query. |
+| GET | `/api/health/startup` | Reports host initialization and revision without a database query (200 or 503). |
 | GET | `/api/health/ready` | Reports database and migration readiness and revision (200 or 503). |
 | GET | `/api/profile` | Returns the participant for the current session. |
 | POST | `/api/profile` | Creates a profile and issues a session cookie, or returns the profile for an existing valid session. |

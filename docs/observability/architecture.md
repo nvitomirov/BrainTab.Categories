@@ -69,21 +69,18 @@ docker compose -f compose.yaml -f compose.observability.yaml up --build
 
 ## Health contract
 
-Both current probes allow anonymous requests, skip session lookup and return a validated revision or `unknown`. Responses disable caching.
+All three probes allow anonymous requests, skip session lookup and return JSON with a validated revision or `unknown`. Responses disable caching.
 
 | Current route | Healthy response | Failure behavior |
 |---|---|---|
 | `/api/health` | 200 with `status: "ok"` and `mock: false` | A database outage does not affect process liveness. |
-| `/api/health/ready` | 200 with `status: "ready"` | 503 with `status: "unavailable"` if PostgreSQL is missing, unreachable, times out or has pending migrations. |
+| `/api/health/startup` | 200 with `status: "started"` after `ApplicationStarted` | 503 with `status: "starting"` if reachable during initialization. This probe never queries PostgreSQL. |
+| `/api/health/ready` | 200 with `status: "ready"` | 503 with `status: "unavailable"` during initialization or if PostgreSQL is missing, unreachable, times out or has pending migrations. |
 
-Render checks `/api/health/ready`. The following routes are proposals for a later migration.
+Render and Compose check `/api/health/ready`. Compose runs `dotnet BrainTab.Categories.Api.dll healthcheck` inside the API container against port 8080 on loopback. It requires HTTP 200, `application/json`, `status: "ready"` and a revision of either `unknown` or a 40-character hexadecimal Git SHA. Redirects, HTML and malformed JSON fail the check. Web waits for `service_healthy` on initial startup.
 
-| Proposed route | Healthy response | Failure behavior |
-|---|---|---|
-| `/health/live` | 200 when the process can serve a probe | No dependency calls |
-| `/health/startup` | 200 after host initialization | 503 while initialization is incomplete if reachable |
-| `/health/ready` | 200 when the selected mode can serve traffic | 503 on missing required configuration, dependency failure or timeout |
+Each readiness request checks the database again after host initialization. A later outage can mark the API container unhealthy while Web keeps running. Readiness recovers when PostgreSQL accepts connections and the expected migrations are present, without an API restart.
 
 A production deployment requiring persistence must fail closed if configuration is missing. Keep the one-shot migration job separate and verify its exit status before starting the API. Add Redis checks only when Redis becomes a required dependency. Monitor worker progress separately.
 
-Return minimal public responses without exceptions, hostnames or credentials. Exclude probes from command metrics and suppress repetitive success logs. Move deployment checks to the new routes before reviewing retirement of the legacy contract.
+Return minimal public responses without exceptions, hostnames or credentials. Exclude probes from command metrics and suppress repetitive success logs.

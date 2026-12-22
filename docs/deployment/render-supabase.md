@@ -299,6 +299,11 @@ $env:DEPLOY_REVISION = '<full-deployed-commit-sha>'
 node scripts/smoke-render.mjs
 ```
 
+The standalone smoke check requires HTTP 200 and an `application/json` response
+with `status: "ready"`. With `DEPLOY_REVISION` set, the revision must match the
+expected commit. Without it, the check accepts a 40-character hexadecimal Git SHA
+or `unknown`. The deployment workflow always supplies the expected commit.
+
 Hosted smoke tests write two test profiles and a room, then finish/leave their own
 room. Session and command receipts remain in PostgreSQL. They do not reset the
 database, use a browser or access unrelated rooms.
@@ -318,9 +323,12 @@ database, use a browser or access unrelated rooms.
   period is not a guarantee of seamless recovery after a long cold start.
 - Supabase Free can pause after a week of low activity. Resume it in Supabase before
   expecting readiness to recover. Monitor the 500 MB database and egress limits.
-- The live endpoint `/api/health` only checks the process. `/api/health/ready` checks
-  database access and expected EF migrations with a three-second cancellation budget.
-  Neither endpoint requires a session or exposes database diagnostics.
+- Check `/api/health` for process liveness and `/api/health/startup` for host initialization.
+  Render continues to use `/api/health/ready`. After initialization it checks database
+  access and expected EF migrations with a three-second cancellation budget.
+  All probes bypass session lookup and omit database diagnostics. The deployment
+  and image checks require HTTP 200, `application/json`, `status: "ready"` and the
+  expected commit SHA. They retry HTML loading pages and stale revisions.
 - Monitor restart frequency, pool exhaustion, worker failures, outbox backlog,
   database size and service-initiated traffic. Render may suspend a Free service
   that initiates unusually high traffic, including traffic to an external database.

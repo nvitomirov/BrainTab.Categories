@@ -19,7 +19,7 @@ Start with one question when a player reports a frozen round. Did the server fin
 ## Baseline at the time of design
 
 - The [API host](../../src/BrainTab.Categories.Api/Program.cs) serves personalized room snapshots from PostgreSQL. `GET /api/health` reports process liveness. Render uses `GET /api/health/ready` to check PostgreSQL and migrations. SignalR currently supports [room subscriptions](../../src/BrainTab.Categories.Api/Realtime/GameHub.cs).
-- [Compose](../../docker/compose.yaml) runs PostgreSQL, a migration job, the API and the web client. Its PostgreSQL probe checks database availability. There is no API readiness probe.
+- [Compose](../../docker/compose.yaml) waits for PostgreSQL and successful migrations before starting the API. Web waits for API readiness. See the [health contract](architecture.md#health-contract) for the three probes.
 - With PostgreSQL configured, the API registers the [round expiration worker](../../src/BrainTab.Categories.Infrastructure/Persistence/Rounds/RoundExpirationWorker.cs) and the [outbox worker](../../src/BrainTab.Categories.Infrastructure/Persistence/Outbox/OutboxWorker.cs). Both already log failures. The [dispatcher](../../src/BrainTab.Categories.Infrastructure/Persistence/Outbox/OutboxDispatcher.cs) handles timeouts and invalid messages internally, so the worker's exception log misses those outcomes.
 - The [React client](../../src/BrainTab.Categories.Web/src/App.tsx) has session and profile flows. Full live delivery measurements depend on future client integration.
 - Central export, correlated application traces, game metrics, provisioned dashboards and alert routing are planned.

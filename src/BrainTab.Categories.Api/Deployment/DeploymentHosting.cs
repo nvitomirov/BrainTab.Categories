@@ -1,4 +1,6 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text;
+using BrainTab.Categories.Api.Contracts;
 using BrainTab.Categories.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.FileProviders;
@@ -10,8 +12,11 @@ internal static class DeploymentHosting
     internal static string Revision(IConfiguration configuration)
         => ValidateRevision(configuration["BRAINTAB_BUILD_REVISION"] ?? configuration["RENDER_GIT_COMMIT"]);
 
+    internal static bool IsCommitSha([NotNullWhen(true)] string? value)
+        => value is { Length: 40 } && value.All(char.IsAsciiHexDigit);
+
     internal static string ValidateRevision(string? value)
-        => value is { Length: 40 } && value.All(char.IsAsciiHexDigit) ? value.ToLowerInvariant() : "unknown";
+        => IsCommitSha(value) ? value.ToLowerInvariant() : "unknown";
 
     internal static void RequireDatabase(IConfiguration configuration, string? connection)
     {
@@ -78,24 +83,33 @@ internal static class DeploymentHosting
         }
     }
 
-    internal static async Task<IResult> ReadinessAsync(HttpContext context, IConfiguration configuration)
+    internal static IResult Startup(IHostApplicationLifetime lifetime, IConfiguration configuration)
     {
         var revision = Revision(configuration);
-        var database = context.RequestServices.GetService<CategoriesDbContext>();
-        if (database is not null)
+        return lifetime.ApplicationStarted.IsCancellationRequested
+            ? Results.Ok(new ProbeResponse("started", revision))
+            : Results.Json(new ProbeResponse("starting", revision), statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+
+    internal static async Task<IResult> ReadinessAsync(HttpContext context, IConfiguration configuration,
+        IHostApplicationLifetime lifetime)
+    {
+        var revision = Revision(configuration);
+        if (lifetime.ApplicationStarted.IsCancellationRequested &&
+            context.RequestServices.GetService<CategoriesDbContext>() is { } database)
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
             timeout.CancelAfter(TimeSpan.FromSeconds(3));
             try
             {
                 if (!(await database.Database.GetPendingMigrationsAsync(timeout.Token)).Any())
-                    return Results.Ok(new { status = "ready", revision });
+                    return Results.Ok(new ProbeResponse("ready", revision));
             }
             catch (Exception) when (!context.RequestAborted.IsCancellationRequested)
             {
                 // Health responses must not expose provider diagnostics or credentials.
             }
         }
-        return Results.Json(new { status = "unavailable", revision }, statusCode: StatusCodes.Status503ServiceUnavailable);
+        return Results.Json(new ProbeResponse("unavailable", revision), statusCode: StatusCodes.Status503ServiceUnavailable);
     }
 }
