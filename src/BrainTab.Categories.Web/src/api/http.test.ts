@@ -12,6 +12,8 @@ afterEach(() => {
 
 it.each([
   [400, { code: 'INVALID_CODE', error: 'Changed server wording.' }, 'INVALID_CODE'],
+  [400, { code: 'COLUMN_ID_TOO_LONG', error: 'Changed server wording.' }, 'COLUMN_ID_TOO_LONG'],
+  [400, { code: 'INVALID_REQUEST', error: 'Changed server wording.' }, 'INVALID_REQUEST'],
   [409, { code: 'ROOM_FULL', error: 'Changed server wording.' }, 'ROOM_FULL'],
   [409, { code: 'GAME_STARTED', error: 'Changed server wording.' }, 'GAME_STARTED'],
   [409, { code: 'INACTIVE_GAME_TAB', error: 'Changed server wording.' }, 'INACTIVE_GAME_TAB'],
