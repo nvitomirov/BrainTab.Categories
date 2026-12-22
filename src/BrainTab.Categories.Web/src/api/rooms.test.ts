@@ -1,0 +1,70 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import { getRoom } from './rooms';
+
+const city = { id: 'city', name: 'City' };
+const member = { playerId: 'host', nickname: 'Ana', isHost: true, isActive: true, avatar: null };
+const room = {
+  roomId: 'room', roomCode: 'ABC123', invitationPath: '/join/ABC123', stateVersion: 1, mock: false,
+  currentPlayerId: 'host', hostPlayerId: 'host', members: [member],
+  configuration: { columns: [city, { id: 'river', name: 'River' }], playerCapacity: 4,
+    roundDurationSeconds: 90, reviewDurationSeconds: 15 },
+};
+const endsAt = '2030-12-01T12:00:00Z';
+const round = { roundId: 'r1', number: 1, letter: 'A', endsAt, submittedAt: null,
+  myAnswers: null, review: null, activeColumnId: null };
+const answer = { answerId: 'a', authorId: 'host', authorNickname: 'Ana', text: 'Athens', canVote: false, myVote: null };
+const review = { column: city, endsAt, answers: [answer] };
+const voting = { ...round, review, activeColumnId: 'city' };
+const player = { playerId: 'host', nickname: 'Ana', total: 10, rank: 1, cells: [
+  { columnId: 'city', answer: 'Athens', reason: 'unique', points: 10, rejectionVotes: 0, eligibleVoters: 0 },
+] };
+
+function read(phase: string, data: unknown, overrides = {}) {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ ...room, phase, round: data, ...overrides })));
+  return getRoom(room.roomCode);
+}
+
+afterEach(() => { vi.unstubAllGlobals(); });
+
+it.each([
+  ['lobby', 'unexpected round', round],
+  ['finished', 'unexpected round', round],
+  ['answering', 'missing round', null],
+  ['answering', 'missing answers', round],
+  ['answering', 'unexpected review', { ...voting, myAnswers: [] }],
+  ['answering', 'waiting participant', { ...round, myAnswers: [], waitingForNext: true }],
+  ['answering', 'unknown column', { ...round, myAnswers: [{ columnId: 'other', answer: 'A' }] }],
+  ['reviewing', 'missing round', null],
+  ['reviewing', 'missing review', round],
+  ['reviewing', 'missing active column', { ...voting, activeColumnId: undefined }],
+  ['reviewing', 'different active column', { ...voting, activeColumnId: 'river' }],
+  ['reviewing', 'unknown column', { ...voting, activeColumnId: 'other',
+    review: { ...review, column: { ...city, id: 'other' } } }],
+  ['reviewing', 'unknown author', { ...voting, review: { ...review, answers: [answer, { ...answer, authorId: 'other' }] } }],
+  ['reviewing', 'missing current participant', { ...voting, review: { ...review, answers: [] } }],
+  ['reviewing', 'review for a waiting player', { ...voting, waitingForNext: true }],
+  ['results', 'missing round', null],
+  ['results', 'unexpected review', voting],
+  ['results', 'unknown player', { ...round, results: { mock: false, players: [{ ...player, playerId: 'other' }] } }],
+  ['results', 'unknown column', { ...round, results: { mock: false, players: [
+    { ...player, cells: [{ ...player.cells[0], columnId: 'other' }] },
+  ] } }],
+] as const)('rejects %s with %s', async (phase, _reason, data) => {
+  await expect(read(phase, data)).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
+});
+
+it.each(['hostPlayerId', 'currentPlayerId'])('requires membership for %s', async key => {
+  await expect(read('lobby', null, { [key]: 'other' })).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
+});
+
+it.each([
+  ['lobby', null],
+  ['answering', { ...round, myAnswers: [] }],
+  ['reviewing', voting],
+  ['reviewing', { ...round, waitingForNext: true, myAnswers: [] }],
+  ['results', { ...round, results: null }],
+  ['results', { ...round, waitingForNext: true, results: { mock: false, players: [player] } }],
+  ['finished', null],
+] as const)('accepts a valid %s snapshot', async (phase, data) => {
+  await expect(read(phase, data)).resolves.toMatchObject({ phase });
+});

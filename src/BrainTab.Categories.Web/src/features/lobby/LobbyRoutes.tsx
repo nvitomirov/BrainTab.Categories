@@ -241,11 +241,18 @@ function RoomSession({ expire, wake, checking, onEnd }: RecoveryProps & { onEnd:
     if (ended) onEnd(ended);
   }, [ended, onEnd, room?.phase]);
   const recovering = status !== 'online' || query.isError;
+  const invalidResponse = query.error instanceof ApiError && query.error.code === 'INVALID_RESPONSE';
+  // A failed retry can replace INVALID_RESPONSE with a network error while the same stale data remains.
+  const [awaitingValidRoom, setAwaitingValidRoom] = useState(false);
+  useEffect(() => {
+    if (invalidResponse || query.isSuccess) setAwaitingValidRoom(invalidResponse);
+  }, [invalidResponse, query.isSuccess]);
+  const invalidSnapshot = invalidResponse || (awaitingValidRoom && query.isError);
   const home = () => navigate('/');
   if (ended) return null;
   if (query.isPending) return <p role="status" className="game-message">{t('lobby:loading')}</p>;
   if (!room) return <main role="alert" className="game-message">{roomError(query.error)}
-    {isTransientRoomError(query.error) &&
+    {(invalidSnapshot || isTransientRoomError(query.error)) &&
       <button onClick={() => void query.refetch()}>{t('common:retry')}</button>}
     <button onClick={home}>{t('common:home')}</button></main>;
   const leave = () => choose('leave');
@@ -290,7 +297,7 @@ function RoomSession({ expire, wake, checking, onEnd }: RecoveryProps & { onEnd:
   </main></GameLayout>;
   if (room?.round && (room.phase === 'answering' || room.phase === 'reviewing')) {
     return <ActiveGame key={JSON.stringify([room.roomId, room.round.roundId, room.currentPlayerId])} room={room} round={room.round}
-      refresh={refresh} expire={expire} offline={recovering}
+      refresh={refresh} expire={expire} offline={recovering} invalidSnapshot={invalidSnapshot}
       refreshing={status === 'refreshing' && !query.isError} />;
   }
   if (!room || query.isError || room.phase !== 'lobby') {

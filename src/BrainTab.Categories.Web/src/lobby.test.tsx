@@ -576,7 +576,8 @@ it('restores a private vote, locks it and closes review on refresh', async () =>
       { answerId: 'm1', authorId: 'm1', authorNickname: 'Ana', text: 'Atina', canVote: false, myVote: null },
       { answerId: 'm2', authorId: 'm2', authorNickname: 'Iva', text: 'Apatin', canVote: true, myVote: false },
     ] };
-  const request = visit('/room/ABC123', Response.json({ ...active, phase: 'reviewing', round: { ...round, review } }));
+  const request = visit('/room/ABC123', Response.json({ ...active, phase: 'reviewing',
+    round: { ...round, activeColumnId: review.column.id, review } }));
   const reject = await screen.findByRole('button', { name: 'Odbij' });
   expect(reject.getAttribute('aria-pressed')).toBe('true');
   expect(reject).toHaveProperty("disabled", true);
@@ -689,12 +690,76 @@ function reviewing(index = 0, canVote = true, endsAt = Date.now() + 20000) {
   const columns = [{ id: 'city', name: 'Grad' }, { id: 'country', name: 'Država' }];
   return { ...active, phase: 'reviewing', stateVersion: 5 + index,
     configuration: { ...room.configuration, columns },
-    round: { ...round, review: { column: columns[index], endsAt: new Date(endsAt).toISOString(),
+    round: { ...round, activeColumnId: columns[index].id, review: { column: columns[index], endsAt: new Date(endsAt).toISOString(),
       answers: [
         { answerId: 'm1', authorId: 'm1', authorNickname: 'Ana', text: 'Atina', canVote: true, myVote: null },
         { answerId: 'm2', authorId: 'm2', authorNickname: 'Iva', text: index ? 'Austrija' : 'Apatin', canVote, myVote: null },
       ] } } };
 }
+
+it('offers a fresh read instead of answer entry when review data is missing', async () => {
+  visit('/room/ABC123', Response.json({ ...active, phase: 'reviewing' }), Response.json(reviewing()));
+  expect((await screen.findByRole('alert')).textContent).toContain('Server je vratio neispravne podatke.');
+  expect(screen.queryByRole('textbox')).toBeNull();
+  expect(screen.queryByText('Prihvati')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Pokušaj ponovo' }));
+  await screen.findByRole('button', { name: 'Prihvati' });
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('shows the waiting screen to a late arrival without review data', async () => {
+  visit('/room/ABC123', Response.json({ ...active, phase: 'reviewing', round: { ...round, waitingForNext: true } }));
+  await screen.findByText(/Pridružuješ se sledećoj rundi/);
+  expect(screen.queryByRole('textbox')).toBeNull();
+  expect(screen.queryByText('Prihvati')).toBeNull();
+});
+
+it('blocks cached answer entry and preserves the draft until a valid refresh', async () => {
+  const request = await typeDraft('Ada');
+  request.mockResolvedValueOnce(Response.json({ ...active, phase: 'reviewing', stateVersion: 4 }));
+  await act(async () => { await vi.mocked(watchRoom).mock.calls.at(-1)![2](4); });
+  await screen.findByRole('alert');
+  expect(screen.queryByRole('textbox')).toBeNull();
+  expect(screen.queryByText('Završi moj unos')).toBeNull();
+  expect(sessionStorage.getItem('roundDraft')).toContain('Ada');
+  expect(request).toHaveBeenCalledTimes(4);
+  request.mockRejectedValueOnce(new Error('offline'));
+  fireEvent.click(screen.getByRole('button', { name: 'Pokušaj ponovo' }));
+  await screen.findByText(/Server nije dostupan/);
+  expect(screen.queryByRole('textbox')).toBeNull();
+  expect(sessionStorage.getItem('roundDraft')).toContain('Ada');
+  request.mockResolvedValueOnce(answering()).mockImplementationOnce(saved);
+  fireEvent.click(screen.getByRole('button', { name: 'Pokušaj ponovo' }));
+  await screen.findByDisplayValue('Ada');
+  await waitFor(() => expect(sessionStorage.getItem('roundDraft')).toBeNull());
+  expect(JSON.parse(request.mock.calls[6][1].body).answer).toBe('Ada');
+});
+
+function deferVote(request: ReturnType<typeof visit>) {
+  let confirmVote!: () => void;
+  request.mockImplementationOnce((_url, init) => new Promise(resolve => {
+    confirmVote = () => resolve(Response.json({ ...JSON.parse(init.body), roomCode: room.roomCode,
+      roundId: round.roundId, voterId: host.playerId, answerId: 'm2', mock: false }));
+  }));
+  return () => confirmVote();
+}
+
+it('blocks cached voting when the refreshed category is inconsistent', async () => {
+  const invalid = reviewing(1);
+  invalid.round.activeColumnId = 'city';
+  const request = visit('/room/ABC123', Response.json(reviewing()));
+  const accept = await screen.findByRole('button', { name: 'Prihvati' });
+  const confirmVote = deferVote(request);
+  request.mockResolvedValueOnce(Response.json(invalid));
+  fireEvent.click(accept);
+  await act(async () => { await vi.mocked(watchRoom).mock.calls.at(-1)![2](6); });
+  await screen.findByRole('alert');
+  await act(async () => { confirmVote(); });
+  expect(request).toHaveBeenCalledTimes(5);
+  expect(screen.getByRole('alert').textContent).toContain('Server je vratio neispravne podatke.');
+  expect(screen.queryByText('Prihvati')).toBeNull();
+  expect(screen.queryByText('Odbij')).toBeNull();
+});
 
 it('checks again after overlapping vote timeouts and stays locked through the final read', async () => {
   const snapshot = reviewing(0, true, Date.now() + 60000);
@@ -759,11 +824,7 @@ it('polls after the deadline when no SignalR event arrives', async () => {
 it('ignores a late receipt for the previous column and prevents duplicate votes', async () => {
   const request = visit('/room/ABC123', Response.json(reviewing()));
   const accept = await screen.findByRole('button', { name: 'Prihvati' });
-  let finish!: () => void;
-  request.mockImplementationOnce((_url, init) => new Promise(resolve => {
-    finish = () => resolve(Response.json({ ...JSON.parse(init.body), roomCode: room.roomCode,
-      roundId: round.roundId, voterId: host.playerId, answerId: 'm2', mock: false }));
-  }));
+  const finish = deferVote(request);
   fireEvent.click(accept);
   fireEvent.click(accept);
   expect(request).toHaveBeenCalledTimes(4);

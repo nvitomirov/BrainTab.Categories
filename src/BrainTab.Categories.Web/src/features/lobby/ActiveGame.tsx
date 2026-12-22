@@ -12,12 +12,13 @@ type Props = {
   room: Room;
   round: ActiveRound;
   offline: boolean;
+  invalidSnapshot: boolean;
   refreshing: boolean;
   refresh: (reason?: unknown) => void;
   expire: () => void;
 };
 
-export function ActiveGame({ room, round, offline, refreshing, refresh, expire }: Props) {
+export function ActiveGame({ room, round, offline, invalidSnapshot, refreshing, refresh, expire }: Props) {
   const review = round.review;
   const { secondsLeft, formatted } = useCountdown(Date.parse(review?.endsAt ?? round.endsAt), room.clockOffsetMs ?? 0);
   // Block new commands during a normal refresh without cancelling an in-flight save or submission.
@@ -31,7 +32,9 @@ export function ActiveGame({ room, round, offline, refreshing, refresh, expire }
     }
   }, [review, secondsLeft]);
 
-  if (review) {
+  // Keep the draft hook mounted while the room error and retry action replace the controls.
+  if (invalidSnapshot) return null;
+  if (room.phase === 'reviewing' && review) {
     const columns = room.configuration.columns;
     const position = columns.findIndex(column => column.id === review.column.id) + 1;
     const empty = review.answers.every(answer => !answer.text.trim());
@@ -46,6 +49,7 @@ export function ActiveGame({ room, round, offline, refreshing, refresh, expire }
     </VotingScreen>;
   }
 
+  if (room.phase !== 'answering') return null;
   const columns = room.configuration.columns;
   return <RoundScreen room={{
     phase: room.phase,

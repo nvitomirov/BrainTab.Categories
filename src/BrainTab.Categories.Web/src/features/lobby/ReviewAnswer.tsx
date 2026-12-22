@@ -42,6 +42,8 @@ export function ReviewAnswer({ room, roundId, columnId, item, closed, expire, re
     setError('');
     try {
       await castVote(room, roundId, columnId, item.answerId, accepted);
+      // A vote receipt cannot validate the room. A cache write would clear the failed read.
+      if (client.getQueryState(['room', room.roomCode])?.status === 'error') return;
       client.setQueryData<Room>(['room', room.roomCode], current => {
         const round = current?.round;
         const review = round?.review;
