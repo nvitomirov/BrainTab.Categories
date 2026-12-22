@@ -19,6 +19,8 @@ internal sealed class OutboxMessage
 
     internal static string? ValidateTraceParent(string? value)
         => value is { Length: 55 } && value.StartsWith("00-", StringComparison.Ordinal)
+            // ActivityContext.TryParse skips the separators after the trace ID and span ID.
+            && value[35] == '-' && value[52] == '-'
             && ActivityContext.TryParse(value, null, out _)
                 ? value
                 : null;

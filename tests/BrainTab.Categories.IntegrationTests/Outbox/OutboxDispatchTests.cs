@@ -22,6 +22,7 @@ namespace BrainTab.Categories.IntegrationTests.Outbox;
 
 public class OutboxDispatchTests
 {
+    private const string ValidTraceParent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
     private static readonly DateTimeOffset StartedAt = new(2026, 12, 4, 12, 0, 0, TimeSpan.Zero);
     private static readonly DateTimeOffset ProcessedAt = StartedAt.AddSeconds(5);
 
@@ -167,6 +168,31 @@ public class OutboxDispatchTests
         (await dispatcher.DispatchNextAsync()).Should().BeTrue();
         (await dispatcher.DispatchNextAsync()).Should().BeFalse();
         handler.Received.Should().Equal((legacyId, "[1]"), (invalidId, "[2]"));
+    }
+
+    [TestCase(ValidTraceParent, ValidTraceParent)]
+    [TestCase("malformed", null)]
+    [TestCase("00-4bf92f3577b34da6a3ce929d0e0e4736:00f067aa0ba902b7-01", null)]
+    [TestCase("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7:01", null)]
+    public async Task DispatchMaterializesOnlyValidTraceParents(string stored, string? expected)
+    {
+        await using var database = new CategoriesDbContext(_options);
+        var id = Guid.NewGuid();
+        await database.Database.ExecuteSqlAsync($"""
+            INSERT INTO outbox_messages (id, event_type, payload, occurred_at, trace_parent)
+            VALUES ({id}, 'TestEvent', '[1]', {StartedAt}, {stored})
+            """);
+
+        // Observe the converted value before the dispatcher detaches the message.
+        var traceParents = new List<string?>();
+        database.ChangeTracker.Tracked += (_, args) =>
+            traceParents.Add((string?)args.Entry.Property("TraceParent").CurrentValue);
+        var handler = new TestOutboxHandler("TestEvent");
+        var dispatcher = new OutboxDispatcher(database, [handler], new TestClock());
+
+        (await dispatcher.DispatchNextAsync()).Should().BeTrue();
+        traceParents.Should().ContainSingle().Which.Should().Be(expected);
+        handler.Received.Should().Equal((id, "[1]"));
     }
 
     [Test]

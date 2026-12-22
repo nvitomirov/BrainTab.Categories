@@ -12,6 +12,8 @@ public class OutboxMessageTests
     [TestCase(null)]
     [TestCase("")]
     [TestCase(Valid + "-extra")]
+    [TestCase("00-4bf92f3577b34da6a3ce929d0e0e4736:00f067aa0ba902b7-01")]
+    [TestCase("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7:01")]
     [TestCase("01-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")]
     [TestCase("00-00000000000000000000000000000000-00f067aa0ba902b7-01")]
     [TestCase("00-4bf92f3577b34da6a3ce929d0e0e4736-0000000000000000-01")]
