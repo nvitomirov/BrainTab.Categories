@@ -13,6 +13,7 @@ afterEach(() => {
 it.each([
   [400, { code: 'INVALID_CODE', error: 'Changed server wording.' }, 'INVALID_CODE'],
   [409, { code: 'ROOM_FULL', error: 'Changed server wording.' }, 'ROOM_FULL'],
+  [409, { code: 'GAME_STARTED', error: 'Changed server wording.' }, 'GAME_STARTED'],
   [409, { code: 'INACTIVE_GAME_TAB', error: 'Changed server wording.' }, 'INACTIVE_GAME_TAB'],
   [409, { code: 'NEW_SERVER_CODE', error: 'The room is full.' }, 'CONFLICT'],
 ] as const)('classifies HTTP %i by a supported stable code without trusting server text', async (status, body, code) => {
@@ -27,6 +28,22 @@ it('reports a bounded Retry-After delay for rate limits without exposing the ser
   )));
   await expect(request('joinRoom', '/rooms/ABC123/join', z.never())).rejects.toMatchObject({
     status: 429, code: 'RATE_LIMITED', retryAfterSeconds: 7,
+  });
+});
+
+it.each([
+  [null, undefined],
+  ['', undefined],
+  ['later', undefined],
+  ['-1', undefined],
+  ['999999', 86400],
+] as const)('bounds an absent or invalid Retry-After value %s', async (retryAfter, expected) => {
+  const headers = retryAfter === null ? undefined : { 'Retry-After': retryAfter };
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(
+    { code: 'RATE_LIMITED' }, { status: 429, headers },
+  )));
+  await expect(request('joinRoom', '/rooms/ABC123/join', z.never())).rejects.toMatchObject({
+    code: 'RATE_LIMITED', retryAfterSeconds: expected,
   });
 });
 
