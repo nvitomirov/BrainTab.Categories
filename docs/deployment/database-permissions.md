@@ -15,7 +15,12 @@ out of the report.
 2. Compare the ordered `"MigrationId"` values in `public."__EFMigrationsHistory"`
    with the EF migration IDs of the running revision. Follow the
    [compatibility procedure](../versioning/database-compatibility.md) for mismatches.
-3. In a fresh, dedicated session with the migration owner's verified TLS settings
+3. Match the audit inventory to the deployed EF model. It lists the ordinary or
+   partitioned tables required by `CategoriesDbContext` in `public`. When a
+   migration adds, renames or removes a mapped table, update this list in the
+   same change. The integration test renames each EF table in turn and requires
+   the audit to identify it. A view with the same name cannot satisfy the check.
+4. In a fresh, dedicated session with the migration owner's verified TLS settings
    supplied through libpq, run the [audit](../../deploy/supabase/verify-permissions.sql)
    from the repository root. Use PostgreSQL 17. Never run it inside another
    transaction. It ends with an explicit rollback.
@@ -74,6 +79,7 @@ PostgreSQL 17.12 contained 17 application tables and one migration history table
 | Service identity | Database activity under `categories_app` | After wake-up, runtime history reads rose from 20,853 to 20,857 and worker calls from 20,453 to 20,463. Four runtime connections were observed. Owner history reads stayed at 9 with no worker calls. |
 | Runtime limits | Login, no elevated attributes or memberships, no schema creation or table creation in `public` | All role checks passed. Database and public schema `CREATE` were both false. |
 | Game tables and history | CRUD on game tables, read-only history | All 17 game tables passed. History allowed only `SELECT`. |
+| Table inventory and row-level security | All mapped tables present and no unverified row policies | At 20:03 UTC the revised audit found all 17 mapped tables and no RLS on any of the 18 public tables. Both probe objects were absent after rollback. |
 | Future objects | Table CRUD and sequence `USAGE` and `SELECT` only | No existing public sequences. Both new objects passed and were absent after rollback. |
 | API roles | No table, column or sequence access | `anon`, `authenticated` and `service_role` passed on existing and probe objects. |
 
@@ -86,6 +92,20 @@ writes and denied DDL.
 
 Pause the pilot. Disable the Data API if exposed. Correct the Render runtime
 identity if necessary and keep the migration credential outside the service.
+If a table is missing, check the revision, schema and object type against the
+EF model. Resolve drift through a reviewed migration or recovery procedure.
+Matching migration IDs alone cannot establish that every table still exists.
+
+The audit stops if [row-level security](https://www.postgresql.org/docs/17/ddl-rowsecurity.html)
+is enabled, even when policies exist. The owner can bypass restrictions that
+affect `categories_app`. Preserve the policies and review them before proceeding.
+On an isolated copy, connect as `categories_app` and use synthetic rows to
+verify the expected reads, inserts, updates and deletes in a transaction.
+Check returned rows and affected counts, then roll back. For migration history,
+verify read access and denied writes. Record the evidence and review any
+intentional policy change before updating the audit. Never disable RLS just
+to make the check pass.
+
 For database drift, review ownership, memberships, column grants and inherited
 privileges including `PUBLIC`. Remove unexpected grants through a reviewed
 change. Reapply the bootstrap as the actual migration owner through the

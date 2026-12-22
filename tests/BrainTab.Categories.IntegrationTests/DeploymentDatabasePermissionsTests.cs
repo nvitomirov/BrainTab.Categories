@@ -21,12 +21,11 @@ public sealed class DeploymentDatabasePermissionsTests
             await command.ExecuteNonQueryAsync();
         }
 
-        await Execute("""
-            CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
-            CREATE TABLE public.participants(id uuid);
-            CREATE TABLE public."__EFMigrationsHistory" (id int);
-            CREATE SEQUENCE public.game_sequence;
-            """);
+        await Execute("CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;");
+        await using var database = new CategoriesDbContext(new DbContextOptionsBuilder<CategoriesDbContext>()
+            .UseNpgsql(connection).Options);
+        await database.Database.MigrateAsync();
+        await Execute("CREATE SEQUENCE public.game_sequence;");
         await Execute(await ReadSql("bootstrap.sql"));
         var audit = await ReadSql("verify-permissions.sql");
         await Execute(audit);
@@ -35,19 +34,40 @@ public sealed class DeploymentDatabasePermissionsTests
         async Task Reject(string change, string expected)
         {
             await Execute("BEGIN; " + change);
+            PostgresException? failure = null;
             try
             {
-                var error = Assert.ThrowsAsync<PostgresException>(() => Execute(audit));
-                Assert.That(error!.MessageText, Does.Contain(expected), change);
+                await Execute(audit);
+            }
+            catch (PostgresException error)
+            {
+                failure = error;
             }
             finally
             {
                 await Execute("ROLLBACK");
             }
+            Assert.That(failure?.MessageText ?? "Audit passed", Does.Contain(expected), change);
+        }
+
+        using (Assert.EnterMultipleScope())
+        {
+            await Reject("ALTER TABLE participants ENABLE ROW LEVEL SECURITY", "row-level security");
+            await Reject("ALTER TABLE \"__EFMigrationsHistory\" ENABLE ROW LEVEL SECURITY", "row-level security");
+            await Reject("DROP TABLE round_votes", "round_votes");
+            await Reject("DROP TABLE round_votes; CREATE VIEW round_votes AS SELECT 1 AS id", "round_votes");
+
+            // Keep the table count and migration history intact while hiding each EF table in turn.
+            using var names = new NpgsqlCommandBuilder();
+            foreach (var table in database.Model.GetRelationalModel().Tables)
+            {
+                var name = names.QuoteIdentifier(table.Name);
+                await Reject($"ALTER TABLE public.{name} RENAME TO renamed_table", table.Name);
+            }
         }
 
         await Reject("REVOKE UPDATE ON participants FROM categories_app", "table");
-        await Reject("GRANT UPDATE(id) ON \"__EFMigrationsHistory\" TO categories_app", "history");
+        await Reject("GRANT UPDATE(\"MigrationId\") ON \"__EFMigrationsHistory\" TO categories_app", "history");
         await Reject("GRANT CREATE ON DATABASE postgres TO categories_app", "creation");
         await Reject("GRANT CREATE ON SCHEMA public TO PUBLIC", "creation");
         await Reject("GRANT SELECT(id) ON participants TO anon", "Data API");

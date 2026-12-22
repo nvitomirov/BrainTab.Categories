@@ -9,6 +9,7 @@ DO $audit$
 DECLARE
     app oid := 'categories_app'::regrole;
     history oid := to_regclass('public."__EFMigrationsHistory"');
+    required_table name;
     api oid;
     obj record;
 BEGIN
@@ -28,9 +29,21 @@ BEGIN
                    AND relowner = current_user::regrole) THEN
         RAISE EXCEPTION 'Missing migration history or wrong owner';
     END IF;
-    IF to_regclass('public.participants') IS NULL THEN
-        RAISE EXCEPTION 'Missing application table';
-    END IF;
+
+    -- CategoriesDbContext inventory. Integration tests hide each mapped table in turn.
+    FOREACH required_table IN ARRAY ARRAY[
+        'default_categories', 'default_category_translations', 'game_alphabets',
+        'outbox_messages', 'participant_sessions', 'participants',
+        'room_columns', 'room_command_receipts', 'room_connections',
+        'room_members', 'rooms', 'round_answer_results',
+        'round_categories', 'round_player_results', 'round_submissions',
+        'round_votes', 'rounds'
+    ] LOOP
+        IF NOT EXISTS (SELECT FROM pg_class WHERE relnamespace = 'public'::regnamespace
+                       AND relname = required_table AND relkind IN ('r', 'p')) THEN
+            RAISE EXCEPTION 'Missing application table public.%', required_table;
+        END IF;
+    END LOOP;
 
     -- Real new objects exercise global and schema defaults of this exact creator.
     CREATE SEQUENCE public.categories_permission_probe_seq;
@@ -39,11 +52,16 @@ BEGIN
     );
     INSERT INTO public.categories_permission_probe(value) VALUES (1);
 
-    FOR obj IN SELECT oid, relkind, relowner FROM pg_class
+    FOR obj IN SELECT oid, relkind, relowner, relname, relrowsecurity FROM pg_class
                WHERE relnamespace = 'public'::regnamespace AND relkind IN ('r','p','v','m','f','S')
     LOOP
         IF obj.relowner = app THEN
             RAISE EXCEPTION 'Runtime role owns a public object';
+        END IF;
+        -- The migration owner can bypass policies that apply to categories_app.
+        IF obj.relrowsecurity THEN
+            RAISE EXCEPTION 'Cannot verify runtime access to public.% with row-level security enabled', obj.relname
+                USING HINT = 'Verify effective access as categories_app with isolated rows before sign-off.';
         END IF;
         IF obj.relkind = 'S' THEN
             IF NOT has_sequence_privilege(app, obj.oid, 'USAGE')
