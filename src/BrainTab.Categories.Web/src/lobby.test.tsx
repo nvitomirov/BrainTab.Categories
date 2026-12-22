@@ -361,6 +361,20 @@ it('rejects malformed codes locally and shows a full room error', async () => {
   await screen.findByText(/soba je puna/i);
 });
 
+it('shows a localized retry delay without clearing the room code or exposing server text', async () => {
+  const request = visit('/join');
+  const input = await screen.findByPlaceholderText('npr. BEO742');
+  request.mockResolvedValueOnce(Response.json(
+    { code: 'RATE_LIMITED', error: 'Private server wording.' },
+    { status: 429, headers: { 'Retry-After': '12' } },
+  ));
+  fireEvent.change(input, { target: { value: 'ABC123' } });
+  fireEvent.click(screen.getByText('Uđi u sobu'));
+  await screen.findByText(/12 sekundi/i);
+  expect(screen.getByDisplayValue('ABC123')).toBe(input);
+  expect(screen.queryByText(/Private server wording/i)).toBeNull();
+});
+
 it('blocks access on expiry while keeping the intended room route', async () => {
   visit('/room/ABC123', new Response(null, { status: 401 }));
   await screen.findByText(/sesija je istekla/i);
