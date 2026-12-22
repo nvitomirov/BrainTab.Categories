@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createRecipientEventTracker } from '../scripts/signalr-recipient-tracker.mjs';
+import { createRecipientEventTracker, voteAcrossHostDisconnect } from '../scripts/signalr-recipient-tracker.mjs';
 
 const roomId = '4a8e44aa-94c7-40ec-bac1-38fb8bd39fa1';
 const roundId = 'dbdfac4e-2cb2-47a4-aa14-766309daf28c';
@@ -35,4 +35,20 @@ test('allows a step to expect only the recipients already subscribed', () => {
   const expected = { step: 'guest joins', event: 'PlayerJoined', recipients: ['host'], roomId };
   assert.equal(tracker.hasAll(expected), true);
   assert.doesNotThrow(() => tracker.assertAll(expected));
+});
+
+test('casts host votes while connected and guest votes during the intentional disconnect', async () => {
+  const host = { role: 'host' };
+  const guest = { role: 'guest' };
+  const steps = [];
+
+  await voteAcrossHostDisconnect({
+    host,
+    guest,
+    readReview: async actor => ({ round: { review: { answers: [{ answerId: actor.role, canVote: true }] } } }),
+    castVote: async actor => steps.push(`${actor.role} vote`),
+    disconnectHost: async () => steps.push('host disconnect'),
+  });
+
+  assert.deepEqual(steps, ['host vote', 'host disconnect', 'guest vote']);
 });

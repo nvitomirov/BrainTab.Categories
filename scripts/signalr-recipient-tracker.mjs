@@ -28,3 +28,16 @@ export function createRecipientEventTracker() {
     },
   };
 }
+
+export async function voteAcrossHostDisconnect({ host, guest, readReview, castVote, disconnectHost }) {
+  async function vote(actor) {
+    const reviewing = await readReview(actor);
+    for (const answer of reviewing.round.review.answers.filter(answer => answer.canVote)) {
+      await castVote(actor, answer);
+    }
+  }
+
+  await vote(host);
+  await disconnectHost();
+  await vote(guest);
+}

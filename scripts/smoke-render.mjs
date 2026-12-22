@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { isReady } from './deploy-render.mjs';
-import { createRecipientEventTracker } from './signalr-recipient-tracker.mjs';
+import { createRecipientEventTracker, voteAcrossHostDisconnect } from './signalr-recipient-tracker.mjs';
 
 export async function eventually(check, timeoutMs = 45_000) {
   const deadline = Date.now() + timeoutMs;
@@ -117,14 +117,15 @@ export async function smokeGame(origin) {
     await call(origin, `${roomPath}/rounds/${roundId}/submit`, host, 'POST', { commandId: crypto.randomUUID() });
     await expectRecipients('answers are submitted', 'AnswersSubmitted', ['host', 'guest'], roundId);
     await expectRecipients('round review starts', 'RoundReviewStarted', ['host', 'guest'], roundId);
-    await hostHub.stop();
-    for (const actor of [host, guest]) {
-      const reviewing = await call(origin, roomPath, actor);
-      for (const answer of reviewing.round.review.answers.filter(answer => answer.canVote)) {
-        await call(origin, `${roomPath}/rounds/${roundId}/reviews/${answer.answerId}/votes`, actor, 'POST',
-          { commandId: crypto.randomUUID(), columnId: 'city', accepted: true });
-      }
-    }
+    await voteAcrossHostDisconnect({
+      host,
+      guest,
+      readReview: actor => call(origin, roomPath, actor),
+      castVote: (actor, answer) => call(origin,
+        `${roomPath}/rounds/${roundId}/reviews/${answer.answerId}/votes`, actor, 'POST',
+        { commandId: crypto.randomUUID(), columnId: 'city', accepted: true }),
+      disconnectHost: () => hostHub.stop(),
+    });
     await expectRecipients('results are ready while host is disconnected', 'ResultsReady', ['guest'], roundId);
     const recovered = await call(origin, roomPath, host);
     assert.equal(recovered.phase, 'results');
