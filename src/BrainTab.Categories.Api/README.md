@@ -71,11 +71,11 @@ Apply `UseUuidCommandIds` before deploying the API and update clients together. 
 
 The shared game phases are `lobby`, `answering`, `reviewing`, `results` and `finished`. The last phase is reserved for game completion.
 
-Invalid input returns HTTP 400. Client-safe errors contain stable `code` and English `error` fields; translate by `code`, not by message text. Missing or expired sessions return 401, non-member reads return 403, and unknown codes return 404. Joining a full or started room as a new player returns 409. An unconfigured database returns 503.
+Invalid input returns HTTP 400. Client-safe errors contain stable `code` and English `error` fields; translate by `code`, not by message text. Missing or expired sessions return 401, non-member reads return 403, and unknown codes return 404. Joining a full room returns 409 with `ROOM_FULL`; starting an already started game returns 409 with `GAME_STARTED`. An unconfigured database returns 503.
 
 ## Request rates
 
-Game commands use one-minute fixed windows per authenticated participant and operation: create room 5, join room 10, save answer 120, and every other game command 30. Exceeding a quota returns HTTP 429 with `code: "RATE_LIMITED"` and integer `Retry-After` seconds. A client should retain entered data and wait before retrying. Another session or operation has an independent quota. Operators can override a positive limit with `ApiRateLimits__<GameCommand>`, for example `ApiRateLimits__SaveAnswer=120`.
+Game commands use one-minute fixed windows per authenticated participant and operation: create room 5, join room 10, save answer 120, and every other game command 30. Exceeding a quota returns HTTP 429 with `code: "RATE_LIMITED"` and integer `Retry-After` seconds. A client should retain entered data and wait before retrying. Another session or operation has an independent quota. Inactive partitions expire after two minutes and the in-memory store is bounded to 4,096 partitions; `ApiRateLimits__MaxPartitions` can lower or raise that bound up to 100,000. Operators can override a positive limit with `ApiRateLimits__<GameCommand>`, for example `ApiRateLimits__SaveAnswer=120`.
 
 ## Start a game
 

@@ -14,6 +14,9 @@ public static class ApplicationErrorCodes
     public const string InvalidRequest = "INVALID_REQUEST";
     public const string InvalidRoomConfiguration = "INVALID_ROOM_CONFIGURATION";
     public const string AnswerTooLong = "ANSWER_TOO_LONG";
+    public const string ColumnIdTooLong = "COLUMN_ID_TOO_LONG";
+    public const string RoomFull = "ROOM_FULL";
+    public const string GameStarted = "GAME_STARTED";
     public const string Unauthorized = "UNAUTHORIZED";
     public const string Forbidden = "FORBIDDEN";
     public const string NotFound = "NOT_FOUND";

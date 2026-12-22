@@ -36,7 +36,7 @@ PostgreSQL owns persistent state, deadlines, points, and command receipts. Redis
 
 ## Error contract
 
-Client-safe failures use a JSON object with stable `code` and human-readable `error`. Input boundaries use `INVALID_ROOM_CONFIGURATION` or `ANSWER_TOO_LONG`; other invalid requests use `INVALID_REQUEST`. Conflicts use `CONFLICT` unless a more specific existing code applies, such as `INACTIVE_GAME_TAB`. Rate exhaustion uses `RATE_LIMITED` with HTTP 429 and `Retry-After` seconds. UI translations must depend on `code`, not the English `error` text.
+Client-safe failures use a JSON object with stable `code` and human-readable `error`. Input boundaries use `INVALID_ROOM_CONFIGURATION`, `COLUMN_ID_TOO_LONG` or `ANSWER_TOO_LONG`; other invalid requests use `INVALID_REQUEST`. Room-capacity and repeated-start conflicts use `ROOM_FULL` and `GAME_STARTED`. Other conflicts use `CONFLICT` unless a more specific existing code applies, such as `INACTIVE_GAME_TAB`. Rate exhaustion uses `RATE_LIMITED` with HTTP 429 and `Retry-After` seconds. UI translations must depend on `code`, not the English `error` text.
 
 ## Plan references
 

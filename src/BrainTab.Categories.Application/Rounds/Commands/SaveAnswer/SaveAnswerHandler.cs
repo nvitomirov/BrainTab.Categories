@@ -25,16 +25,24 @@ public sealed class SaveAnswerHandler(ICurrentParticipant current, ISaveAnswerSt
         Guid commandId, CancellationToken cancellationToken)
     {
         var participant = RoomRequest.RequireParticipant(current);
+        var columnLength = columnId?.EnumerateRunes().Count() ?? 0;
+        var answerLength = answer?.EnumerateRunes().Count() ?? 0;
         if (roundId == Guid.Empty || string.IsNullOrWhiteSpace(columnId) || columnId.Contains('\0')
-            || answer is null || answer.Contains('\0') || answer.EnumerateRunes().Count() > MaximumAnswerLength)
+            || columnLength > RoomConfiguration.MaximumColumnKeyLength ||
+            answer is null || answer.Contains('\0') || answerLength > MaximumAnswerLength)
         {
-            throw new ApplicationRequestException(ApplicationRequestFailure.Invalid,
-                answer is not null && answer.EnumerateRunes().Count() > MaximumAnswerLength
-                    ? "The answer is too long."
-                    : "A round ID, column ID and answer text are required.",
-                answer is not null && answer.EnumerateRunes().Count() > MaximumAnswerLength
+            var code = columnLength > RoomConfiguration.MaximumColumnKeyLength
+                ? ApplicationErrorCodes.ColumnIdTooLong
+                : answerLength > MaximumAnswerLength
                     ? ApplicationErrorCodes.AnswerTooLong
-                    : ApplicationErrorCodes.InvalidRequest);
+                    : ApplicationErrorCodes.InvalidRequest;
+            var message = code switch
+            {
+                ApplicationErrorCodes.ColumnIdTooLong => "The column ID is too long.",
+                ApplicationErrorCodes.AnswerTooLong => "The answer is too long.",
+                _ => "A round ID, column ID and answer text are required."
+            };
+            throw new ApplicationRequestException(ApplicationRequestFailure.Invalid, message, code);
         }
 
         var command = new SaveAnswerCommand(participant, RoomRequest.NormalizeCode(code), roundId,

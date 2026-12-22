@@ -25,9 +25,15 @@ public sealed class StartGameHandler(Func<string>? drawLetter = null)
                 {
                     return StartGame(room, member.Id, clock.GetUtcNow());
                 }
+                catch (GameAlreadyStartedException)
+                {
+                    throw new ApplicationRequestException(ApplicationRequestFailure.Conflict,
+                        "The game has already started.", ApplicationErrorCodes.GameStarted);
+                }
                 catch (InvalidOperationException)
                 {
-                    throw new ApplicationRequestException(ApplicationRequestFailure.Conflict, "The game cannot start in its current state.");
+                    throw new ApplicationRequestException(ApplicationRequestFailure.Conflict,
+                        "The game cannot start in its current state.");
                 }
             }, cancellationToken);
     }

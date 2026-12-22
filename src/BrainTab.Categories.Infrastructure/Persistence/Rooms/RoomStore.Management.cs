@@ -29,7 +29,8 @@ public sealed partial class RoomStore
             }
             catch (GameStartConflictException)
             {
-                throw new ApplicationRequestException(ApplicationRequestFailure.Conflict, "The room changed before the game could start.");
+                throw new ApplicationRequestException(ApplicationRequestFailure.Conflict,
+                    "The game has already started.", ApplicationErrorCodes.GameStarted);
             }
 
             return await ReadViewAsync(room, version + 1, participantId, cancellationToken);
@@ -139,9 +140,20 @@ public sealed partial class RoomStore
         {
             joined = room.Join(participantId);
         }
+        catch (RoomFullException)
+        {
+            throw new ApplicationRequestException(ApplicationRequestFailure.Conflict,
+                "This room is full.", ApplicationErrorCodes.RoomFull);
+        }
+        catch (GameAlreadyStartedException)
+        {
+            throw new ApplicationRequestException(ApplicationRequestFailure.Conflict,
+                "The game has already started.", ApplicationErrorCodes.GameStarted);
+        }
         catch (InvalidOperationException)
         {
-            throw new ApplicationRequestException(ApplicationRequestFailure.Conflict, "This room cannot accept another player.");
+            throw new ApplicationRequestException(ApplicationRequestFailure.Conflict,
+                "This room cannot accept another player.");
         }
 
         if (joined)

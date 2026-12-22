@@ -2,6 +2,9 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text.Encodings.Web;
+using BrainTab.Categories.Api.Filters;
+using BrainTab.Categories.Api.Observability.Logging;
+using Microsoft.Extensions.Configuration;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -37,6 +40,27 @@ public sealed class RateLimitTests
         using var rejected = await CommandAsync(client, path, method);
         Assert.That((int)rejected.StatusCode, Is.EqualTo(429));
         Assert.That(rejected.Headers.RetryAfter?.Delta, Is.GreaterThan(TimeSpan.Zero));
+    }
+
+    [Test]
+    public void InactivePartitionsExpireAndTheStorageStaysBounded()
+    {
+        var settings = new Dictionary<string, string?>
+        {
+            ["ApiRateLimits:MaxPartitions"] = "2"
+        };
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
+        var clock = new ManualTimeProvider(new DateTimeOffset(2026, 12, 22, 23, 0, 0, TimeSpan.Zero));
+        var limiter = new GameCommandRateLimiter(configuration, clock);
+
+        Assert.That(limiter.TryAcquire(Guid.NewGuid(), GameCommand.SaveAnswer, out _), Is.True);
+        Assert.That(limiter.TryAcquire(Guid.NewGuid(), GameCommand.SaveAnswer, out _), Is.True);
+        Assert.That(limiter.TryAcquire(Guid.NewGuid(), GameCommand.SaveAnswer, out _), Is.True);
+        Assert.That(limiter.ActivePartitionCount, Is.EqualTo(2));
+
+        clock.Advance(TimeSpan.FromMinutes(2));
+        Assert.That(limiter.TryAcquire(Guid.NewGuid(), GameCommand.SaveAnswer, out _), Is.True);
+        Assert.That(limiter.ActivePartitionCount, Is.EqualTo(1));
     }
 
     [Test]
@@ -89,6 +113,12 @@ public sealed class RateLimitTests
     private static Task<HttpResponseMessage> SaveAsync(HttpClient client)
         => client.PutAsJsonAsync($"/api/rooms/ABC123/rounds/{Guid.NewGuid()}/answers/city",
             new { commandId = Guid.NewGuid(), answer = "Atina" });
+
+    private sealed class ManualTimeProvider(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+        public void Advance(TimeSpan duration) => now += duration;
+    }
 
     private sealed class HeaderAuthenticationHandler(
         IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder)
