@@ -1,3 +1,4 @@
+using System.Text;
 using BrainTab.Categories.Application.Abstractions;
 using BrainTab.Categories.Application.Exceptions;
 using BrainTab.Categories.Application.Rooms;
@@ -19,15 +20,21 @@ public interface ISaveAnswerStore
 
 public sealed class SaveAnswerHandler(ICurrentParticipant current, ISaveAnswerStore store, TimeProvider clock)
 {
+    public const int MaximumAnswerLength = 100;
     public Task<SavedAnswerResult> HandleAsync(string code, Guid roundId, string columnId, string? answer,
         Guid commandId, CancellationToken cancellationToken)
     {
         var participant = RoomRequest.RequireParticipant(current);
         if (roundId == Guid.Empty || string.IsNullOrWhiteSpace(columnId) || columnId.Contains('\0')
-            || answer is null || answer.Contains('\0'))
+            || answer is null || answer.Contains('\0') || answer.EnumerateRunes().Count() > MaximumAnswerLength)
         {
             throw new ApplicationRequestException(ApplicationRequestFailure.Invalid,
-                "A round ID, column ID and answer text are required.");
+                answer is not null && answer.EnumerateRunes().Count() > MaximumAnswerLength
+                    ? "The answer is too long."
+                    : "A round ID, column ID and answer text are required.",
+                answer is not null && answer.EnumerateRunes().Count() > MaximumAnswerLength
+                    ? ApplicationErrorCodes.AnswerTooLong
+                    : ApplicationErrorCodes.InvalidRequest);
         }
 
         var command = new SaveAnswerCommand(participant, RoomRequest.NormalizeCode(code), roundId,

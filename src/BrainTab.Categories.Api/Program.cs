@@ -1,6 +1,7 @@
 using BrainTab.Categories.Application.Games.Commands.FinishGame;
 using BrainTab.Categories.Application.Rooms.Commands.LeaveRoom;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using BrainTab.Categories.Application.Rounds.Commands.ContinueRound;
 using BrainTab.Categories.Application.Rounds.Queries.GetRoundResults;
 using BrainTab.Categories.Api.Authentication;
@@ -88,6 +89,7 @@ static WebApplication BuildApi(WebApplicationBuilder builder, string? postgres)
 {
     builder.AddHostTelemetry(!string.IsNullOrWhiteSpace(postgres));
     builder.Services.AddSingleton<ICountryResolver>(new HeaderCountryResolver(builder.Configuration));
+    builder.Services.AddGameCommandRateLimiting(builder.Configuration);
 
     if (!string.IsNullOrWhiteSpace(postgres))
     {
@@ -153,6 +155,7 @@ static WebApplication BuildApi(WebApplicationBuilder builder, string? postgres)
     app.UseMiddleware<HttpRequestLoggingMiddleware>();
     app.UseMiddleware<RequestExceptionMiddleware>();
     app.UseAuthentication();
+    app.UseRateLimiter();
     app.UseAuthorization();
     app.UseMiddleware<ActiveGameTabMiddleware>();
     app.Use(async (context, next) =>
@@ -163,7 +166,7 @@ static WebApplication BuildApi(WebApplicationBuilder builder, string? postgres)
     app.UseSwagger();
     app.UseSwaggerUI();
 
-    var api = app.MapGroup("/api").WithTags("Game API");
+    var api = app.MapGroup("/api").WithTags("Game API").RequireRateLimiting(ApiRateLimiting.PolicyName);
     api.AddEndpointFilter<CommandCorrelationFilter>();
     api.MapGet("/health", () => TypedResults.Ok(new HealthResponse(DeploymentHosting.Revision(app.Configuration))))
         .AllowAnonymous()
