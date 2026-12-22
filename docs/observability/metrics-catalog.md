@@ -2,6 +2,20 @@
 
 Names below are proposed Prometheus series after export. Verify actual names and units against the scrape output before provisioning dashboards. Use seconds for durations, bytes for memory and Unix seconds for timestamps. Counters increase until process restart. Gauges describe current state. Histograms capture distributions.
 
+## In-process API measurements
+
+[HostTelemetry](../../src/BrainTab.Categories.Api/Observability/HostTelemetry.cs) registers the following .NET meters with OpenTelemetry. These are instrument names before export. No network exporter is enabled.
+
+| Meter | Instrument | Unit and dimensions |
+|---|---|---|
+| `System.Runtime` | Built-in .NET 10 runtime instruments, including `dotnet.process.memory.working_set` | Working set in bytes (`By`). The runtime also reports GC, CPU, thread pool and exception measurements. |
+| `Microsoft.AspNetCore.Hosting` | `http.server.request.duration`, `http.server.active_requests` | Duration in seconds (`s`) and active requests. Keep only method, route template and response status where available. |
+| `Npgsql` | `db.client.operation.duration` | Seconds (`s`) per driver command. Drop the pool name and other connection details. Use histogram count for volume. |
+
+The API shares `service.name`, `service.instance.id`, `deployment.environment.name` and `service.version` across metrics and traces. The version uses the validated build revision or `unknown`. The instance ID matches the process ID assigned by [host logging](../../src/BrainTab.Categories.Api/Observability/Logging/HostLogging.cs).
+
+Use an isolated API instance with `Observability__Traffic=synthetic` for load tests. The `braintab.traffic` resource attribute defaults to `live` with a configured database. Without a configured database it is always `mock`. Request headers cannot select a workload. Aggregate metrics remain independent of trace sampling.
+
 ## Game and real-time signals
 
 | Series | Type | Measurement |
