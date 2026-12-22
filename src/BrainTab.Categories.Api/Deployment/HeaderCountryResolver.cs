@@ -11,10 +11,21 @@ internal sealed class HeaderCountryResolver : ICountryResolver
 
     public HeaderCountryResolver(IConfiguration configuration)
     {
-        _header = configuration["Deployment:CountryHeader"] ?? "CF-IPCountry";
+        // Looking up the value alone cannot distinguish an absent key from JSON null or an object.
+        var setting = configuration.GetSection("Deployment").GetChildren()
+            .FirstOrDefault(child => child.Key.Equals("CountryHeader", StringComparison.OrdinalIgnoreCase));
+        if (setting is null)
+        {
+            _header = "CF-IPCountry";
+            return;
+        }
+
         // HTTP field names are tokens (RFC 9110, section 5.6.2).
-        if (_header.Length == 0 || !_header.All(c => char.IsAsciiLetterOrDigit(c) || "!#$%&'*+-.^_`|~".Contains(c)))
+        if (setting.Value is not { Length: > 0 } name || setting.GetChildren().Any() ||
+            !name.All(c => char.IsAsciiLetterOrDigit(c) || "!#$%&'*+-.^_`|~".Contains(c)))
             throw new InvalidCountryHeaderException();
+
+        _header = name;
     }
 
     public string? Resolve(IHeaderDictionary headers)

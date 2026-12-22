@@ -254,9 +254,10 @@ The code only suggests a display language. Never use it for access control.
 
 Set the variable on the API service and restart with the same image.
 Its ASP.NET Core configuration key is `Deployment:CountryHeader`. Use one
-HTTP field name without a colon, spaces or commas. An empty or invalid name
-stops startup with `InvalidCountryHeaderException`. Remove the setting to
-restore the default. The host reads only the selected header.
+HTTP field name without a colon, spaces or commas. Empty or invalid names,
+JSON `null`, arrays and objects stop startup with `InvalidCountryHeaderException`.
+Remove the setting and any nested keys to restore the default. The host reads
+only the selected header.
 
 After deployment, [check both countries](../01-interesting-geography-quiz/08-plan/frontend-localization-and-monitoring.md#fe-25-country-detection)
 through the public hostname. The local image check injects test headers and
