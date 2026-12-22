@@ -21,8 +21,10 @@ type SessionProps = { expire: () => void };
 function roomError(error: Error | null) {
   if (!error) return null;
   if (!(error instanceof ApiError)) return t('errors:UNKNOWN');
+  if (error.code === 'RATE_LIMITED' && error.retryAfterSeconds !== undefined)
+    return t('errors:RATE_LIMITED_RETRY', { seconds: error.retryAfterSeconds });
   switch (error.status) {
-    case 400: return t('errors:ROOM_INVALID');
+    case 400: return t(`errors:${error.code === 'UNKNOWN' ? 'ROOM_INVALID' : error.code}`);
     case 403: return t('errors:NOT_MEMBER');
     case 404: return t('errors:ROOM_NOT_FOUND');
     default: return t(`errors:${error.code}`);
