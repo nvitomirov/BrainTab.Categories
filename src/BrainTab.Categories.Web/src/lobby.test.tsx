@@ -147,6 +147,7 @@ it('keeps create-room settings and blocks retry until Retry-After expires', asyn
     expect(button.closest('fieldset')?.disabled).toBe(false);
     request.mockResolvedValueOnce(new Response(null, { status: 409 }));
     fireEvent.click(button);
+    await act(async () => {});
     expect(request).toHaveBeenCalledTimes(4);
   } finally {
     vi.useRealTimers();
