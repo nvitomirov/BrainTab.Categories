@@ -13,7 +13,6 @@ export async function eventually(check, timeoutMs = 45_000) {
   }
   throw new Error('The game did not reach the expected state before the smoke-test deadline.');
 }
-
 async function call(origin, path, actor, method = 'GET', body) {
   const headers = { 'Content-Type': 'application/json' };
   if (actor?.cookie) headers.Cookie = actor.cookie;

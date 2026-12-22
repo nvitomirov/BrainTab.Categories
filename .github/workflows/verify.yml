@@ -98,4 +98,3 @@ jobs:
         run: docker build --build-arg "BUILD_REVISION=$DEPLOY_REVISION" -f docker/render/Dockerfile -t categories-render:test .
       - name: Test a migrated database, live game and restart at 512 MB
         run: node scripts/test-render-image.mjs
-
