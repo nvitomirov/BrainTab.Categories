@@ -1,8 +1,12 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 
+function isCommitSha(value) {
+  return typeof value === 'string' && value.length === 40 && /^[a-f0-9]+$/i.test(value);
+}
+
 export function validateRevision(revision) {
-  if (typeof revision !== 'string' || revision.length !== 40 || !/^[a-f0-9]+$/i.test(revision)) {
+  if (!isCommitSha(revision)) {
     throw new Error('A full 40-character Git commit SHA is required.');
   }
   return revision.toLowerCase();
@@ -33,7 +37,9 @@ export async function isReady(origin, revision, fetchImpl = fetch) {
     if (response.status !== 200 || response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json')
       return false;
     const body = await response.json();
-    return body?.status === 'ready' && body.revision === revision;
+    if (body?.status !== 'ready') return false;
+    if (revision !== undefined) return body.revision === validateRevision(revision);
+    return body.revision === 'unknown' || isCommitSha(body.revision);
   } catch {
     // A cold start can refuse connections or return an HTML loading page.
     return false;

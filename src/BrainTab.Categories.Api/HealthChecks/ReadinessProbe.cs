@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using BrainTab.Categories.Api.Contracts;
+using BrainTab.Categories.Api.Deployment;
 
 namespace BrainTab.Categories.Api.HealthChecks;
 
@@ -32,7 +33,8 @@ internal static class ReadinessProbe
         try
         {
             var body = await response.Content.ReadFromJsonAsync<ProbeResponse>();
-            return body is { Status: "ready", Revision.Length: > 0 };
+            return body is { Status: "ready" } &&
+                (body.Revision == "unknown" || DeploymentHosting.IsCommitSha(body.Revision));
         }
         catch (JsonException)
         {

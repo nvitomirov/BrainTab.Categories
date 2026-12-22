@@ -77,7 +77,7 @@ All three probes allow anonymous requests, skip session lookup and return JSON w
 | `/api/health/startup` | 200 with `status: "started"` after `ApplicationStarted` | 503 with `status: "starting"` if reachable during initialization. This probe never queries PostgreSQL. |
 | `/api/health/ready` | 200 with `status: "ready"` | 503 with `status: "unavailable"` during initialization or if PostgreSQL is missing, unreachable, times out or has pending migrations. |
 
-Render and Compose check `/api/health/ready`. Compose runs `dotnet BrainTab.Categories.Api.dll healthcheck` inside the API container against port 8080 on loopback. It requires HTTP 200, `application/json`, `status: "ready"` and a nonempty revision. Redirects, HTML and malformed JSON fail the check. Web waits for `service_healthy` on initial startup.
+Render and Compose check `/api/health/ready`. Compose runs `dotnet BrainTab.Categories.Api.dll healthcheck` inside the API container against port 8080 on loopback. It requires HTTP 200, `application/json`, `status: "ready"` and a revision of either `unknown` or a 40-character hexadecimal Git SHA. Redirects, HTML and malformed JSON fail the check. Web waits for `service_healthy` on initial startup.
 
 Each readiness request checks the database again after host initialization. A later outage can mark the API container unhealthy while Web keeps running. Readiness recovers when PostgreSQL accepts connections and the expected migrations are present, without an API restart.
 

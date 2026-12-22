@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using BrainTab.Categories.Api.Contracts;
 using BrainTab.Categories.Infrastructure.Persistence;
@@ -11,8 +12,11 @@ internal static class DeploymentHosting
     internal static string Revision(IConfiguration configuration)
         => ValidateRevision(configuration["BRAINTAB_BUILD_REVISION"] ?? configuration["RENDER_GIT_COMMIT"]);
 
+    internal static bool IsCommitSha([NotNullWhen(true)] string? value)
+        => value is { Length: 40 } && value.All(char.IsAsciiHexDigit);
+
     internal static string ValidateRevision(string? value)
-        => value is { Length: 40 } && value.All(char.IsAsciiHexDigit) ? value.ToLowerInvariant() : "unknown";
+        => IsCommitSha(value) ? value.ToLowerInvariant() : "unknown";
 
     internal static void RequireDatabase(IConfiguration configuration, string? connection)
     {

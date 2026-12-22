@@ -18,6 +18,12 @@ public class ReadinessProbeTests
     [TestCase(200, "application/json", "null", false)]
     [TestCase(200, "application/json", """{"status":"unavailable","revision":"unknown"}""", false)]
     [TestCase(200, "application/json", """{"status":"ready"}""", false)]
+    [TestCase(200, "application/json", """{"status":"ready","revision":null}""", false)]
+    [TestCase(200, "application/json", """{"status":"ready","revision":" "}""", false)]
+    [TestCase(200, "application/json", """{"status":"ready","revision":"typo"}""", false)]
+    [TestCase(200, "application/json", """{"status":"ready","revision":"0123456789abcdef0123456789abcdef0123456g"}""", false)]
+    [TestCase(200, "application/json", """{"status":"ready","revision":"0123456789abcdef0123456789abcdef01234567"}""", true)]
+    [TestCase(200, "application/json", """{"status":"ready","revision":"0123456789ABCDEF0123456789ABCDEF01234567"}""", true)]
     public async Task ChecksHttpStatusMediaTypeAndBody(int code, string mediaType, string body, bool expected)
     {
         using var response = new HttpResponseMessage((HttpStatusCode)code)

@@ -1,8 +1,47 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { triggerDeploy, waitForRevision, validateRevision } from '../scripts/deploy-render.mjs';
+import { verifyStaticSite } from '../scripts/smoke-render.mjs';
 
 const revision = 'a'.repeat(40);
+
+test('the standalone smoke check enforces readiness even without a pinned revision', async t => {
+  const origin = 'https://smoke.invalid';
+  let health;
+  t.mock.method(globalThis, 'fetch', async ({ pathname }) => {
+    if (pathname === '/api/health/ready') return health;
+    if (pathname === '/assets/app.js')
+      return new Response('', { headers: { 'content-type': 'text/javascript', 'cache-control': 'immutable' } });
+    if (pathname === '/hubs/game/negotiate') return new Response(null, { status: 401 });
+    if (['/', '/join/ABC123', '/room/ABC123'].includes(pathname))
+      return new Response('<html><script src="/assets/app.js"></script></html>', { headers: { 'cache-control': 'no-cache' } });
+    return new Response(null, { status: 404 });
+  });
+
+  const ready = { status: 'ready', revision };
+  health = Response.json(ready);
+  await verifyStaticSite(origin, revision);
+  health = Response.json(ready);
+  await verifyStaticSite(origin);
+  health = Response.json({ ...ready, revision: revision.toUpperCase() });
+  await verifyStaticSite(origin);
+  health = Response.json({ ...ready, revision: 'unknown' });
+  await verifyStaticSite(origin);
+  health = Response.json(ready);
+  await assert.rejects(verifyStaticSite(origin, 'b'.repeat(40)));
+  for (const response of [
+    Response.json(ready, { status: 202 }),
+    new Response(JSON.stringify(ready), { headers: { 'content-type': 'text/html' } }),
+    Response.json({ status: 'ready' }),
+    Response.json({ ...ready, revision: ' ' }),
+    Response.json({ ...ready, revision: 'typo' }),
+    Response.json({ ...ready, revision: 'g'.repeat(40) }),
+    Response.json({ ...ready, status: 'unavailable' }),
+  ]) {
+    health = response;
+    await assert.rejects(verifyStaticSite(origin), /readiness check failed/);
+  }
+});
 
 test('requires a full immutable Git commit, not a branch name or shell expression', () => {
   assert.equal(validateRevision(revision), revision);

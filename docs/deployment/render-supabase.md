@@ -299,6 +299,11 @@ $env:DEPLOY_REVISION = '<full-deployed-commit-sha>'
 node scripts/smoke-render.mjs
 ```
 
+The standalone smoke check requires HTTP 200 and an `application/json` response
+with `status: "ready"`. With `DEPLOY_REVISION` set, the revision must match the
+expected commit. Without it, the check accepts a 40-character hexadecimal Git SHA
+or `unknown`. The deployment workflow always supplies the expected commit.
+
 Hosted smoke tests write two test profiles and a room, then finish/leave their own
 room. Session and command receipts remain in PostgreSQL. They do not reset the
 database, use a browser or access unrelated rooms.
