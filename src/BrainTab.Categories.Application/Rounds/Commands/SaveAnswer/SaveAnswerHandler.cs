@@ -3,6 +3,7 @@ using BrainTab.Categories.Application.Abstractions;
 using BrainTab.Categories.Application.Exceptions;
 using BrainTab.Categories.Application.Rooms;
 using BrainTab.Categories.Domain.Rounds;
+using BrainTab.Categories.Domain.Rooms;
 
 namespace BrainTab.Categories.Application.Rounds.Commands.SaveAnswer;
 
@@ -31,18 +32,18 @@ public sealed class SaveAnswerHandler(ICurrentParticipant current, ISaveAnswerSt
             || columnLength > RoomConfiguration.MaximumColumnKeyLength ||
             answer is null || answer.Contains('\0') || answerLength > MaximumAnswerLength)
         {
-            var code = columnLength > RoomConfiguration.MaximumColumnKeyLength
+            var errorCode = columnLength > RoomConfiguration.MaximumColumnKeyLength
                 ? ApplicationErrorCodes.ColumnIdTooLong
                 : answerLength > MaximumAnswerLength
                     ? ApplicationErrorCodes.AnswerTooLong
                     : ApplicationErrorCodes.InvalidRequest;
-            var message = code switch
+            var message = errorCode switch
             {
                 ApplicationErrorCodes.ColumnIdTooLong => "The column ID is too long.",
                 ApplicationErrorCodes.AnswerTooLong => "The answer is too long.",
                 _ => "A round ID, column ID and answer text are required."
             };
-            throw new ApplicationRequestException(ApplicationRequestFailure.Invalid, message, code);
+            throw new ApplicationRequestException(ApplicationRequestFailure.Invalid, message, errorCode);
         }
 
         var command = new SaveAnswerCommand(participant, RoomRequest.NormalizeCode(code), roundId,
