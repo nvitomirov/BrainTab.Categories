@@ -8,14 +8,14 @@ Deliver the foundation in phases 0–5. Attach game and client measurements to r
 | 1 | P0 | [Serilog steps 1–4](serilog-implementation-plan.md) | Capture startup and HTTP events. Prove correlation, single emission and redaction on success and failure | 3 |
 | 2 | P0 | `feature/health-checks` | Add probes and Compose integration. Verify database loss, recovery, mock mode and legacy compatibility | 0.5–1 |
 | 3 | P0 | `feature/opentelemetry-instrumentation` | Register runtime, HTTP and database signals. Verify trace shape and optional export | 1–2 |
-| 4 | P0 | `feature/local-monitoring-stack` | Provision Collector, storage, exporter and Grafana. Query all three signals from a synthetic request | 1–2 |
+| 4 | P0 | `feature/local-monitoring-stack` | [Run local monitoring](../../docker/README.md#optional-local-monitoring) and [verify synthetic OTLP signals](../../scripts/smoke-observability.mjs) through Grafana. Application export belongs to BE-14 and PostgreSQL monitoring to OBS-07 | 1–2 |
 | 5 | P0 | `feature/worker-observability` | Measure lag, retries and freshness. Link outbox attempts across restart and test legacy records | 1–2 |
 | 6 | P1 | `feature/game-telemetry` | Instrument real commands and SignalR. Verify rejection handling, idempotency and phase counts | 1–2 |
 | 7 | P1 | `feature/frontend-monitoring` | Connect [FE-05B client diagnostics and FE-09 ingestion](../01-interesting-geography-quiz/08-plan/frontend-localization-and-monitoring.md) to the monitoring stack. Verify bounded reporting and correlation. The P0 local foundation ships separately before review. | 1–2 |
 | 8 | P1 | `feature/monitoring-dashboards` | Provision six dashboards and pilot indicators. Compare queries with known synthetic counts | 1–2 |
 | 9 | P1 | `feature/alerting-and-recovery` | Exercise alerts, failure isolation, recovery and runbooks under load | 1–2 |
 
-Budget 5.5–6.5 engineering days for the complete [logging workstream](serilog-implementation-plan.md), including tests. Phase 1 covers its first four steps. Schedule business events with phase 6, worker events with phase 5, optional Seq with phase 4 and log export across phases 3–4. These estimates overlap. Re-estimate the combined rollout after the first integration trial. Estimate unfinished game features separately.
+Budget 5.5–6.5 engineering days for the complete [logging workstream](serilog-implementation-plan.md), including tests. Phase 1 covers its first four steps. Schedule business events with phase 6, worker events with phase 5, optional Seq and application export with BE-14 after phase 4. These estimates overlap. Re-estimate the combined rollout after the first integration trial. Estimate unfinished game features separately.
 
 Exercise the registered workers with PostgreSQL and controlled publishers. Verify the database-free host starts without worker activity. Keep game publication configuration independent of sink availability.
 

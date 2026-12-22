@@ -54,7 +54,7 @@ Run the local stack from the [Docker directory](../../docker/README.md).
 docker compose up --build
 ```
 
-Once the monitoring overlay is available, run the following from the same directory.
+For the [optional local monitoring stack](../../docker/README.md#optional-local-monitoring), set the Grafana password in `docker/.env` and run the following from the same directory. The [Collector](../../observability/collector/config.yaml) accepts synthetic OTLP signals. Application export and the PostgreSQL exporter remain separate work.
 
 ```powershell
 docker compose -f compose.yaml -f compose.observability.yaml up --build
