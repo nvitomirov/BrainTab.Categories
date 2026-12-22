@@ -36,6 +36,13 @@ Names below are proposed Prometheus series after export. Verify actual names and
 | `outbox_dispatch_duration_seconds` | Histogram | One publication attempt by outcome |
 | `outbox_retries_total` | Counter | Persisted retry schedules |
 | `worker_last_success_timestamp_seconds` | Gauge | Last successful poll, including empty polls, per enabled worker and instance |
+| `worker_enabled` | Gauge | 1 for a started worker, 0 when disabled |
+| `worker_poll_status` | Gauge | 0 disabled, 1 starting, 2 idle (empty), 3 active (row found), 4 failed |
+| `worker_stalled` | Gauge | 1 when the [poll deadline](service-level-objectives.md#worker-freshness) has passed, otherwise 0 |
+
+The API publishes these four observable gauges in process on the `BrainTab.Categories.Workers` meter. Subscribe to this meter when configuring the OpenTelemetry metrics provider. The only point attribute is `worker`, with values `OutboxWorker`, `RoundExpirationWorker` and `RoomLifecycleWorker`. Supply `service.instance.id` on the resource when exporting. The local Collector maps it to Prometheus `instance`. Keep replicas separate. The local smoke test exercises this mapping with synthetic OTLP data.
+
+Each completed candidate query updates the Unix timestamp in seconds, even if it found no unlocked rows. Before the first success the timestamp is absent. A failed scan or an Outbox dispatcher with no handlers leaves it unchanged. Subsequent publication, transaction or transition failures do not undo a successful read. A single sweep may read several rows and finish with an empty result. Poll status describes the last check, while the stall gauge also detects a loop that never returns.
 
 Query shared backlog and room totals once per collection interval using a designated reporter or deduplicate replica readings. Never sum identical database snapshots. Report zero age for an empty queue. Report unavailable data on query failure. Track fresh polls separately from successful deliveries because a polling worker can still accumulate a backlog.
 
