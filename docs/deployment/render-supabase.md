@@ -53,6 +53,8 @@ Do not enable unrestricted forwarded-header trust.
    Do not put that password in SQL files, command history or source control.
 8. Verify a connection as the runtime role. It must read and write application data,
    read `__EFMigrationsHistory`, and fail to create a table in `public`.
+9. After the service is live, run the [hosted database permission check](database-permissions.md)
+   and record the results before the pilot.
 
 The permissions script is for a **dedicated Categories project**, not a shared
 database. It revokes table and sequence privileges from Supabase Data API roles,

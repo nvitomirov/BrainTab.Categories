@@ -8,6 +8,71 @@ namespace BrainTab.Categories.IntegrationTests;
 
 public sealed class DeploymentDatabasePermissionsTests
 {
+    [Test]
+    public async Task PermissionAuditDetectsDriftAndRollsBackProbes()
+    {
+        await using var postgres = new PostgreSqlBuilder("postgres:17-alpine").Build();
+        await postgres.StartAsync();
+        await using var connection = new NpgsqlConnection(postgres.GetConnectionString());
+        await connection.OpenAsync();
+        async Task Execute(string sql)
+        {
+            await using var command = new NpgsqlCommand(sql, connection);
+            await command.ExecuteNonQueryAsync();
+        }
+
+        await Execute("""
+            CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
+            CREATE TABLE public.participants(id uuid);
+            CREATE TABLE public."__EFMigrationsHistory" (id int);
+            CREATE SEQUENCE public.game_sequence;
+            """);
+        await Execute(await ReadSql("bootstrap.sql"));
+        var audit = await ReadSql("verify-permissions.sql");
+        await Execute(audit);
+        await Execute(audit);
+
+        async Task Reject(string change, string expected)
+        {
+            await Execute("BEGIN; " + change);
+            try
+            {
+                var error = Assert.ThrowsAsync<PostgresException>(() => Execute(audit));
+                Assert.That(error!.MessageText, Does.Contain(expected), change);
+            }
+            finally
+            {
+                await Execute("ROLLBACK");
+            }
+        }
+
+        await Reject("REVOKE UPDATE ON participants FROM categories_app", "table");
+        await Reject("GRANT UPDATE(id) ON \"__EFMigrationsHistory\" TO categories_app", "history");
+        await Reject("GRANT CREATE ON DATABASE postgres TO categories_app", "creation");
+        await Reject("GRANT CREATE ON SCHEMA public TO PUBLIC", "creation");
+        await Reject("GRANT SELECT(id) ON participants TO anon", "Data API");
+        await Reject("GRANT DELETE ON participants TO authenticated", "Data API");
+        await Reject("GRANT USAGE ON SEQUENCE game_sequence TO service_role", "Data API");
+        await Reject("GRANT UPDATE ON SEQUENCE game_sequence TO categories_app", "sequence");
+        await Reject("ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE INSERT ON TABLES FROM categories_app", "table");
+        await Reject("ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE SELECT ON SEQUENCES FROM categories_app", "sequence");
+        await Reject("ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO anon", "Data API");
+        await Reject("GRANT authenticated TO categories_app", "role");
+        await Reject("DROP TABLE \"__EFMigrationsHistory\"", "history");
+        await using var check = new NpgsqlCommand("""
+            SELECT to_regclass('public.categories_permission_probe') IS NULL
+               AND to_regclass('public.categories_permission_probe_seq') IS NULL
+            """, connection);
+        Assert.That(await check.ExecuteScalarAsync(), Is.True);
+    }
+
+    private static Task<string> ReadSql(string file)
+    {
+        var root = new DirectoryInfo(TestContext.CurrentContext.TestDirectory);
+        while (root is not null && !File.Exists(Path.Combine(root.FullName, "BrainTab.Categories.sln"))) root = root.Parent;
+        return File.ReadAllTextAsync(Path.Combine(root!.FullName, "deploy", "supabase", file));
+    }
+
     [TestCase(false)]
     [TestCase(true)]
     public async Task RuntimeRoleCanUseMigratedDataButCannotChangeTheSchemaOrExposeTables(bool restrictedMigrator)
@@ -31,12 +96,11 @@ public sealed class DeploymentDatabasePermissionsTests
         }
         var options = new DbContextOptionsBuilder<CategoriesDbContext>().UseNpgsql(connectionString).Options;
         await using var database = new CategoriesDbContext(options);
-        var root = new DirectoryInfo(TestContext.CurrentContext.TestDirectory);
-        while (root is not null && !File.Exists(Path.Combine(root.FullName, "BrainTab.Categories.sln"))) root = root.Parent;
-        var script = await File.ReadAllTextAsync(Path.Combine(root!.FullName, "deploy", "supabase", "bootstrap.sql"));
+        var script = await ReadSql("bootstrap.sql");
         await database.Database.ExecuteSqlRawAsync(script);
         await database.Database.MigrateAsync();
         await database.Database.ExecuteSqlRawAsync(script);
+        await database.Database.ExecuteSqlRawAsync(await ReadSql("verify-permissions.sql"));
         await database.Database.ExecuteSqlRawAsync("CREATE TABLE public.future_record(id uuid PRIMARY KEY);");
         await database.Database.ExecuteSqlRawAsync("ALTER ROLE categories_app PASSWORD 'disposable-test-password';");
 
@@ -75,9 +139,7 @@ public sealed class DeploymentDatabasePermissionsTests
         await using var database = new CategoriesDbContext(new DbContextOptionsBuilder<CategoriesDbContext>()
             .UseNpgsql(postgres.GetConnectionString()).Options);
         await database.Database.ExecuteSqlRawAsync("CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role; CREATE ROLE categories_app CREATEDB;");
-        var root = new DirectoryInfo(TestContext.CurrentContext.TestDirectory);
-        while (root is not null && !File.Exists(Path.Combine(root.FullName, "BrainTab.Categories.sln"))) root = root.Parent;
-        var script = await File.ReadAllTextAsync(Path.Combine(root!.FullName, "deploy", "supabase", "bootstrap.sql"));
+        var script = await ReadSql("bootstrap.sql");
         Assert.ThrowsAsync<PostgresException>(async () => await database.Database.ExecuteSqlRawAsync(script));
     }
 }
