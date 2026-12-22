@@ -1,3 +1,4 @@
+using BrainTab.Categories.Application.Diagnostics;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -51,6 +52,22 @@ internal sealed class RoundExpirationWorker(
         var cutoff = clock.GetUtcNow();
         DueRound? after = null;
 
+        await using (var snapshotDatabase = new CategoriesDbContext(options))
+        {
+            var snapshot = await snapshotDatabase.Database.SqlQuery<RoundBacklog>($"""
+                SELECT COUNT(*)::bigint AS "Count",
+                       MIN(COALESCE(round.review_ends_at, round.ends_at)) AS "OldestDeadline"
+                FROM rounds AS round JOIN rooms AS room ON room.id = round.room_id
+                WHERE ((round.review IS NULL AND round.ends_at <= {cutoff})
+                    OR round.review_ends_at <= {cutoff}
+                    OR (round.review_completed_at IS NOT NULL AND round.scored_at IS NULL))
+                  AND room.status = 'InGame'
+                  AND EXISTS (SELECT 1 FROM round_categories WHERE round_id = round.id)
+                """).SingleAsync(cancellationToken);
+            GameTelemetry.SetRoundBacklog(snapshot.Count,
+                snapshot.OldestDeadline is null ? TimeSpan.Zero : cutoff - snapshot.OldestDeadline.Value);
+        }
+
         while (true)
         {
             await using var database = new CategoriesDbContext(options);
@@ -87,6 +104,7 @@ internal sealed class RoundExpirationWorker(
                         ? round.Expire(clock.GetUtcNow())
                         : round.AdvanceReview(clock.GetUtcNow()), cancellationToken, clock.GetUtcNow());
                 await transaction.CommitAsync(cancellationToken);
+                GameTelemetry.RecordRoundTransition(clock.GetUtcNow() - candidate.EndsAt);
             }
             catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
             {
@@ -96,4 +114,5 @@ internal sealed class RoundExpirationWorker(
     }
 
     private sealed record DueRound(Guid Id, DateTimeOffset EndsAt);
+    private sealed record RoundBacklog(long Count, DateTimeOffset? OldestDeadline);
 }

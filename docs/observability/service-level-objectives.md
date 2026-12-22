@@ -34,3 +34,15 @@ These thresholds are starting values for staging. Calibrate them with baseline a
 An outbox retry can legitimately wait up to 60 seconds. Show the next eligible retry time and sustained backlog growth when evaluating a 30-second breach. Revisit the threshold if expected retries repeatedly trigger it.
 
 Group notifications by environment, service and incident. Suppress dependent symptoms during a confirmed database outage. Route critical incidents to the designated responder, high severity to the service owner and warnings to a review queue. Include time range, dashboard link, current value and runbook. Test firing and recovery with a local receiver before enabling external delivery. Use independent monitoring for complete monitoring-stack outages.
+
+
+## Controlled alert verification
+
+Use synthetic data in the isolated local monitoring stack. Do not pause or corrupt a shared worker.
+
+1. Send at least 100 synthetic command observations in ten minutes, then hold p95 above 500 ms for the full rule window. Confirm `BrainTabSlowCommands` fires. Return p95 below 500 ms and confirm recovery.
+2. Pause only the synthetic round worker after creating a round due within the trial. Confirm `round_expiration_oldest_age_seconds` crosses 5 seconds on two scrapes and `BrainTabRoundExpirationDelayed` fires. Resume the worker, verify the transition commits, the gauge returns to zero and the alert resolves.
+3. Pause only synthetic Outbox dispatch after committing a safe event. Confirm the pending count grows and oldest age crosses 30 seconds. Resume dispatch, verify publication, then confirm `BrainTabOutboxBacklog` resolves.
+4. Record the revision, rule state timestamps, query screenshots, sample counts and recovery duration. If a database query fails, treat the snapshot as unavailable; never turn a missing observation into zero.
+
+The worker-freshness alarm from OBS-06 is separate. These checks exercise work latency and backlog state, not the last-success heartbeat.

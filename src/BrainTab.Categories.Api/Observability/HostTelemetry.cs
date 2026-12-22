@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using BrainTab.Categories.Api.Deployment;
 using BrainTab.Categories.Api.Observability.Logging;
+using BrainTab.Categories.Application.Diagnostics;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using OpenTelemetry.Metrics;
@@ -28,7 +29,7 @@ internal static class HostTelemetry
                     ["braintab.traffic"] = traffic
                 }))
             .WithMetrics(metrics => metrics
-                .AddMeter("System.Runtime", "Microsoft.AspNetCore.Hosting", "Npgsql")
+                .AddMeter("System.Runtime", "Microsoft.AspNetCore.Hosting", "Npgsql", GameTelemetry.MeterName)
                 .AddView(instrument => instrument.Meter.Name switch
                 {
                     "Microsoft.AspNetCore.Hosting" => new MetricStreamConfiguration
@@ -38,6 +39,20 @@ internal static class HostTelemetry
                     "Npgsql" when instrument.Name == "db.client.operation.duration" =>
                         new MetricStreamConfiguration { TagKeys = ["db.system.name"] },
                     "Npgsql" => MetricStreamConfiguration.Drop,
+                    GameTelemetry.MeterName when instrument.Name is "game_command_duration_seconds"
+                        or "outbox_dispatch_duration_seconds" => new ExplicitBucketHistogramConfiguration
+                        {
+                            Boundaries = [0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10],
+                            TagKeys = instrument.Name == "game_command_duration_seconds"
+                                ? ["command", "outcome"] : ["outcome"]
+                        },
+                    GameTelemetry.MeterName when instrument.Name == "game_round_transition_delay_seconds" =>
+                        new ExplicitBucketHistogramConfiguration
+                        {
+                            Boundaries = [0.1, 0.5, 1, 2, 3, 5, 10],
+                            TagKeys = []
+                        },
+                    GameTelemetry.MeterName => new MetricStreamConfiguration { TagKeys = [] },
                     _ => null
                 }))
             .WithTracing(traces => traces.AddSource("Microsoft.AspNetCore", Database.Name));

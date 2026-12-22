@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using BrainTab.Categories.Application.Diagnostics;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
@@ -20,12 +21,21 @@ public sealed class OutboxDispatcher(
     {
         if (_handlers.Count == 0)
         {
+            GameTelemetry.SetOutboxBacklog(0, TimeSpan.Zero);
             return false;
         }
 
+        var now = clock.GetUtcNow();
+        var backlog = await database.OutboxMessages
+            .Where(message => message.ProcessedAt == null && message.InvalidAt == null)
+            .GroupBy(_ => 1)
+            .Select(group => new { Count = group.LongCount(), Oldest = group.Min(message => message.OccurredAt) })
+            .SingleOrDefaultAsync(cancellationToken);
+        GameTelemetry.SetOutboxBacklog(backlog?.Count ?? 0,
+            backlog is null ? TimeSpan.Zero : now - backlog.Oldest);
+
         var eventTypes = _handlers.Keys.ToArray();
         await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
-        var now = clock.GetUtcNow();
 
         var messages = await database.OutboxMessages
             .FromSql($"""
@@ -56,9 +66,13 @@ public sealed class OutboxDispatcher(
             ["outboxEventType"] = message.EventType,
             ["attemptNumber"] = message.AttemptCount
         });
+        var started = Stopwatch.GetTimestamp();
+        var outcome = "failure";
         try
         {
             await DispatchAsync(message, cancellationToken);
+            outcome = message.InvalidAt is not null ? "invalid" :
+                message.NextAttemptAt is not null ? "retry" : "success";
             await database.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
 
@@ -69,12 +83,12 @@ public sealed class OutboxDispatcher(
         }
         catch (Exception error) when (reportFailure is not null && !cancellationToken.IsCancellationRequested)
         {
-            // Report before leaving the attempt scope. Direct callers still receive the exception.
             reportFailure(error);
             return false;
         }
         finally
         {
+            GameTelemetry.RecordOutboxDispatch(outcome, Stopwatch.GetElapsedTime(started));
             database.Entry(message).State = EntityState.Detached;
         }
     }
