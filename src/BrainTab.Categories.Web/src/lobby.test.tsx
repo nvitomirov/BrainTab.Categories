@@ -122,6 +122,28 @@ it('retries a timed-out creation with the same custom columns and loads current 
   expect(window.location.pathname).toBe('/room/ABC123');
 });
 
+it('keeps create-room settings after a rate limit response', async () => {
+  const request = visit('/create');
+  const button = await screen.findByText('Napravi sobu');
+  const duration = screen.getByRole<HTMLInputElement>('slider');
+  fireEvent.change(duration, { target: { value: '120' } });
+  fireEvent.change(screen.getByPlaceholderText(/npr. Reka/), { target: { value: 'Reka' } });
+  fireEvent.click(screen.getByText('Dodaj'));
+  request.mockResolvedValueOnce(Response.json(
+    { code: 'RATE_LIMITED', error: 'Private server wording.' },
+    { status: 429, headers: { 'Retry-After': '9' } },
+  ));
+  fireEvent.click(button);
+  await screen.findByText(/9 sekundi/i);
+  expect(screen.getByRole<HTMLInputElement>('slider').value).toBe('120');
+  expect(screen.getByText('Reka')).toBeTruthy();
+  expect(JSON.parse(request.mock.calls[2][1].body).configuration).toMatchObject({
+    roundDurationSeconds: 120,
+    columns: expect.arrayContaining([expect.objectContaining({ name: 'Reka' })]),
+  });
+  expect(screen.queryByText(/Private server wording/i)).toBeNull();
+});
+
 it.each([502, 200])('keeps the join command after a lost response and an invalid HTTP %i reply', async status => {
   const request = visit('/join/abc123');
   const button = await screen.findByText('Uđi u sobu');
