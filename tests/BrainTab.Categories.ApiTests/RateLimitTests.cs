@@ -64,9 +64,9 @@ public sealed class RateLimitTests
             var value = Request.Headers["X-Test-Participant"].ToString();
             if (!Guid.TryParse(value, out var participant))
                 return Task.FromResult(AuthenticateResult.NoResult());
-            var identity = new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, participant.ToString())], Scheme);
+            var identity = new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, participant.ToString())], RateLimitTests.Scheme);
             return Task.FromResult(AuthenticateResult.Success(
-                new AuthenticationTicket(new ClaimsPrincipal(identity), Scheme)));
+                new AuthenticationTicket(new ClaimsPrincipal(identity), RateLimitTests.Scheme)));
         }
     }
 }
