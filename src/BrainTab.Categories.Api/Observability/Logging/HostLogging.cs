@@ -10,7 +10,12 @@ namespace BrainTab.Categories.Api.Observability.Logging;
 
 internal static class HostLogging
 {
-    private static readonly string InstanceId = Guid.NewGuid().ToString("N");
+    internal const string ServiceName = "braintab-categories-api";
+    internal static readonly string InstanceId = Guid.NewGuid().ToString("N");
+
+    internal static string SafeEnvironment(string environment)
+        => environment.Length is > 0 and <= 48 &&
+            environment.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.') ? environment : "unknown";
 
     public static Logger CreateBootstrap(bool migrating)
         => CreateConsole(Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT")
@@ -44,13 +49,12 @@ internal static class HostLogging
     {
         private readonly LogEventProperty[] _identity =
         [
-            new("serviceName", new ScalarValue("braintab-categories-api")),
+            new("serviceName", new ScalarValue(ServiceName)),
             new("serviceVersion", new ScalarValue(typeof(Program).Assembly.GetName().Version?.ToString() ?? "unknown")),
             new("revision", new ScalarValue(DeploymentHosting.ValidateRevision(revision ?? Environment.GetEnvironmentVariable("BRAINTAB_BUILD_REVISION")
                 ?? Environment.GetEnvironmentVariable("RENDER_GIT_COMMIT")))),
             new("serviceInstanceId", new ScalarValue(InstanceId)),
-            new("environment", new ScalarValue(environment.Length is > 0 and <= 48 &&
-                environment.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.') ? environment : "unknown")),
+            new("environment", new ScalarValue(SafeEnvironment(environment))),
             new("processRole", new ScalarValue(role))
         ];
         private static readonly MessageTemplate Template = new MessageTemplateParser().Parse("{eventName}");
