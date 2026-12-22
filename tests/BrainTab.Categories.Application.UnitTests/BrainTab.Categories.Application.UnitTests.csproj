@@ -19,5 +19,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../TestGame.cs" Link="TestGame.cs" />
+    <None Include="../../observability/prometheus/worker-alerts.yaml"
+          Link="worker-alerts.yaml" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
