@@ -11,6 +11,8 @@ using BrainTab.Categories.Infrastructure.Persistence.Games;
 using BrainTab.Categories.Infrastructure.Persistence.Outbox;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using NUnit.Framework;
@@ -20,6 +22,7 @@ namespace BrainTab.Categories.IntegrationTests.Outbox;
 
 public class OutboxDispatchTests
 {
+    private const string ValidTraceParent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
     private static readonly DateTimeOffset StartedAt = new(2026, 12, 4, 12, 0, 0, TimeSpan.Zero);
     private static readonly DateTimeOffset ProcessedAt = StartedAt.AddSeconds(5);
 
@@ -134,6 +137,144 @@ public class OutboxDispatchTests
             };
         }
     }
+
+    [Test]
+    public async Task UpgradeKeepsPendingMessagesDeliverableWithoutValidTraceContext()
+    {
+        await using var postgres = new PostgreSqlBuilder("postgres:17-alpine").Build();
+        await postgres.StartAsync();
+        var options = new DbContextOptionsBuilder<CategoriesDbContext>()
+            .UseNpgsql(postgres.GetConnectionString()).Options;
+        await using var database = new CategoriesDbContext(options);
+        var migrator = database.GetService<IMigrator>();
+        await migrator.MigrateAsync("20261221133312_GameLanguageCatalog");
+        var legacyId = Guid.NewGuid();
+        var invalidId = Guid.NewGuid();
+        await database.Database.ExecuteSqlAsync($"""
+            INSERT INTO outbox_messages (id, event_type, payload, occurred_at)
+            VALUES ({legacyId}, 'TestEvent', '[1]', {StartedAt}),
+                   ({invalidId}, 'TestEvent', '[2]', {StartedAt.AddSeconds(1)})
+            """);
+
+        await migrator.MigrateAsync();
+        (await ReadTraceParentAsync(database, legacyId)).Should().BeNull();
+        await database.Database.ExecuteSqlAsync($"""
+            UPDATE outbox_messages SET trace_parent = 'malformed' WHERE id = {invalidId}
+            """);
+
+        var handler = new TestOutboxHandler("TestEvent");
+        var dispatcher = new OutboxDispatcher(database, [handler], new TestClock());
+        (await dispatcher.DispatchNextAsync()).Should().BeTrue();
+        (await dispatcher.DispatchNextAsync()).Should().BeTrue();
+        (await dispatcher.DispatchNextAsync()).Should().BeFalse();
+        handler.Received.Should().Equal((legacyId, "[1]"), (invalidId, "[2]"));
+    }
+
+    [TestCase(ValidTraceParent, ValidTraceParent)]
+    [TestCase("malformed", null)]
+    [TestCase("00-4bf92f3577b34da6a3ce929d0e0e4736:00f067aa0ba902b7-01", null)]
+    [TestCase("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7:01", null)]
+    public async Task DispatchMaterializesOnlyValidTraceParents(string stored, string? expected)
+    {
+        await using var database = new CategoriesDbContext(_options);
+        var id = Guid.NewGuid();
+        await database.Database.ExecuteSqlAsync($"""
+            INSERT INTO outbox_messages (id, event_type, payload, occurred_at, trace_parent)
+            VALUES ({id}, 'TestEvent', '[1]', {StartedAt}, {stored})
+            """);
+
+        // Observe the converted value before the dispatcher detaches the message.
+        var traceParents = new List<string?>();
+        database.ChangeTracker.Tracked += (_, args) =>
+            traceParents.Add((string?)args.Entry.Property("TraceParent").CurrentValue);
+        var handler = new TestOutboxHandler("TestEvent");
+        var dispatcher = new OutboxDispatcher(database, [handler], new TestClock());
+
+        (await dispatcher.DispatchNextAsync()).Should().BeTrue();
+        traceParents.Should().ContainSingle().Which.Should().Be(expected);
+        handler.Received.Should().Equal((id, "[1]"));
+    }
+
+    [Test]
+    public async Task EnqueueOmitsNonW3CActivityIdentifiers()
+    {
+        using var activity = new Activity("Legacy")
+            .SetIdFormat(ActivityIdFormat.Hierarchical)
+            .SetParentId("private-player")
+            .Start();
+        var (_, id) = await StartGameAsync();
+
+        await using var database = new CategoriesDbContext(_options);
+        (await ReadTraceParentAsync(database, id)).Should().BeNull();
+    }
+
+    [Test]
+    public async Task RestartAndRetryPreserveTheOriginalTraceParentAndEventId()
+    {
+        Guid messageId;
+        string traceParent;
+        using (var command = new Activity("StartGame").SetIdFormat(ActivityIdFormat.W3C).Start())
+        {
+            command.AddBaggage("player", "private-player");
+            command.TraceStateString = "vendor=private-value";
+            traceParent = command.Id!;
+            (_, messageId) = await StartGameAsync();
+        }
+
+        var attempts = new List<Guid>();
+        var clock = new TestClock();
+        var publisher = new TestPublisher((notification, _) =>
+        {
+            attempts.Add(notification.EventId);
+            if (attempts.Count == 1) throw new TimeoutException();
+            return Task.CompletedTask;
+        });
+        for (var attempt = 1; attempt <= 2; attempt++)
+        {
+            await using var provider = CreateServices(publisher, clock);
+            await using var scope = provider.CreateAsyncScope();
+            var dispatcher = scope.ServiceProvider.GetRequiredService<OutboxDispatcher>();
+            var database = scope.ServiceProvider.GetRequiredService<CategoriesDbContext>();
+            (await ReadTraceParentAsync(database, messageId)).Should().Be(traceParent);
+            var payload = await database.Database.SqlQuery<string>($"""
+                SELECT payload::text AS "Value" FROM outbox_messages WHERE id = {messageId}
+                """).SingleAsync();
+            payload.Should().NotContain("private-").And.NotContain(traceParent);
+            (await dispatcher.DispatchNextAsync()).Should().BeTrue();
+            (await ReadTraceParentAsync(database, messageId)).Should().Be(traceParent);
+            clock.UtcNow = clock.UtcNow.AddMinutes(1);
+        }
+
+        attempts.Should().Equal(messageId, messageId);
+        (await ReadProcessedAtAsync(messageId)).Should().NotBeNull();
+    }
+
+    [Test]
+    public async Task RollbackRemovesTheEventAndItsTraceParentTogether()
+    {
+        var room = TestGame.CreateRoom(Guid.NewGuid(), Guid.NewGuid().ToString("N"));
+        room.Join(Guid.NewGuid());
+        await using var database = new CategoriesDbContext(_options);
+        await RoomStoreFactory.Create(database).AddRoomAsync(room);
+        using var command = new Activity("StartGame").SetIdFormat(ActivityIdFormat.W3C).Start();
+        await using var transaction = await database.Database.BeginTransactionAsync();
+        await new StartGameHandler().HandleAsync(new GameStore(database), room.Id, room.HostMemberId, StartedAt);
+        var id = await database.Database.SqlQueryRaw<Guid>("""SELECT id AS "Value" FROM outbox_messages""").SingleAsync();
+        (await ReadTraceParentAsync(database, id)).Should().Be(command.Id);
+
+        await transaction.RollbackAsync();
+
+        await using var verification = new CategoriesDbContext(_options);
+        (await verification.Database.SqlQueryRaw<Guid>("""SELECT id AS "Value" FROM outbox_messages""").AnyAsync())
+            .Should().BeFalse();
+        var saved = await RoomStoreFactory.Create(verification).LoadRoomAsync(room.Id);
+        saved!.Value.Room.Status.Should().Be(RoomStatus.Lobby);
+    }
+
+    private static Task<string?> ReadTraceParentAsync(CategoriesDbContext database, Guid id)
+        => database.Database.SqlQuery<string?>($"""
+            SELECT trace_parent AS "Value" FROM outbox_messages WHERE id = {id}
+            """).SingleAsync();
 
     [Test]
     public async Task DispatchNextAsync_RoutesByEventTypeWithoutReadingThePayload()

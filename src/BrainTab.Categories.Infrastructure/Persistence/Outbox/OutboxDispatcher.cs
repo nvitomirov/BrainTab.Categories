@@ -29,7 +29,7 @@ public sealed class OutboxDispatcher(
 
         var messages = await database.OutboxMessages
             .FromSql($"""
-                SELECT id, event_type, payload, occurred_at, processed_at,
+                SELECT id, event_type, payload, trace_parent, occurred_at, processed_at,
                        attempt_count, next_attempt_at, last_error, invalid_at
                 FROM outbox_messages
                 WHERE processed_at IS NULL AND invalid_at IS NULL
