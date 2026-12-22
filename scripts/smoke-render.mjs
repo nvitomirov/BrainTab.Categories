@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { isReady } from './deploy-render.mjs';
+import { createRecipientEventTracker } from './signalr-recipient-tracker.mjs';
 
 export async function eventually(check, timeoutMs = 45_000) {
   const deadline = Date.now() + timeoutMs;
@@ -61,7 +62,7 @@ export async function smokeGame(origin) {
   const guest = { tab: crypto.randomUUID() };
   const hubs = [];
   const heartbeat = [];
-  const seen = new Set();
+  const received = createRecipientEventTracker();
   let code;
   try {
     await call(origin, '/api/profile', host, 'POST', { nickname: 'Deployment host', avatar: 'fox' });
@@ -70,13 +71,14 @@ export async function smokeGame(origin) {
     const created = await call(origin, '/api/rooms', host, 'POST', { commandId: crypto.randomUUID(),
       configuration: { playerCapacity: 2, roundDurationSeconds: 90, columns: [{ id: 'city', name: 'City' }] } });
     code = created.snapshot.roomCode;
+    const roomId = created.snapshot.roomId;
     const roomPath = `/api/rooms/${code}`;
 
-    async function connect(actor) {
+    async function connect(actor, role) {
       const hub = new HubConnectionBuilder().withUrl(new URL('/hubs/game', origin).href,
         { headers: { Cookie: actor.cookie } }).configureLogging(LogLevel.None).build();
       for (const name of ['PlayerJoined', 'GameStarted', 'AnswersSubmitted', 'RoundReviewStarted', 'ResultsReady', 'RoundStarted']) {
-        hub.on(name, () => seen.add(name));
+        hub.on(name, payload => received.record(role, name, payload));
       }
       hubs.push(hub);
       await hub.start();
@@ -87,13 +89,22 @@ export async function smokeGame(origin) {
       return hub;
     }
 
-    const hostHub = await connect(host);
+    async function expectRecipients(step, event, recipients, roundId) {
+      const expectation = { step, event, recipients, roomId, roundId };
+      try {
+        await eventually(() => received.hasAll(expectation));
+      } catch {
+        received.assertAll(expectation);
+      }
+    }
+
+    const hostHub = await connect(host, 'host');
     await call(origin, `${roomPath}/join`, guest, 'POST', { commandId: crypto.randomUUID() });
-    const guestHub = await connect(guest);
-    await eventually(() => seen.has('PlayerJoined'));
+    await expectRecipients('guest joins', 'PlayerJoined', ['host']);
+    const guestHub = await connect(guest, 'guest');
     const active = (await call(origin, `${roomPath}/start`, host, 'POST', { commandId: crypto.randomUUID() })).snapshot;
     const roundId = active.round.roundId;
-    await eventually(() => seen.has('GameStarted'));
+    await expectRecipients('game starts', 'GameStarted', ['host', 'guest'], roundId);
     for (const [actor, suffix] of [[host, 'host'], [guest, 'guest']]) {
       await call(origin, `${roomPath}/rounds/${roundId}/answers/city`, actor, 'PUT',
         { commandId: crypto.randomUUID(), answer: active.round.letter + suffix });
@@ -105,7 +116,9 @@ export async function smokeGame(origin) {
     const submitted = await call(origin, `${roomPath}/rounds/${roundId}/submit`, guest, 'POST', submit);
     assert.deepEqual(await call(origin, `${roomPath}/rounds/${roundId}/submit`, guest, 'POST', submit), submitted);
     await call(origin, `${roomPath}/rounds/${roundId}/submit`, host, 'POST', { commandId: crypto.randomUUID() });
-    await eventually(() => seen.has('AnswersSubmitted') && seen.has('RoundReviewStarted'));
+    await expectRecipients('answers are submitted', 'AnswersSubmitted', ['host', 'guest'], roundId);
+    await expectRecipients('round review starts', 'RoundReviewStarted', ['host', 'guest'], roundId);
+    await hostHub.stop();
     for (const actor of [host, guest]) {
       const reviewing = await call(origin, roomPath, actor);
       for (const answer of reviewing.round.review.answers.filter(answer => answer.canVote)) {
@@ -113,19 +126,23 @@ export async function smokeGame(origin) {
           { commandId: crypto.randomUUID(), columnId: 'city', accepted: true });
       }
     }
-    await hostHub.stop();
+    await expectRecipients('results are ready while host is disconnected', 'ResultsReady', ['guest'], roundId);
+    const recovered = await call(origin, roomPath, host);
+    assert.equal(recovered.phase, 'results');
+    assert.equal(recovered.round.roundId, roundId);
     await hostHub.start();
     assert.equal((await hostHub.invoke('Resume', code, host.tab)).subscribed, true);
     assert.equal(await guestHub.invoke('Heartbeat'), true);
-    await eventually(() => seen.has('ResultsReady'));
     const results = await call(origin, `${roomPath}/rounds/${roundId}/results`, host);
     assert.equal(results.players.length, 2);
     assert.ok(results.players.every(player => player.total > 0));
     for (const actor of [guest, host]) {
       await call(origin, `${roomPath}/rounds/${roundId}/continue`, actor, 'POST', { commandId: crypto.randomUUID() });
     }
-    await eventually(() => seen.has('RoundStarted'));
+    await expectRecipients('next round starts after host resumes', 'RoundStarted', ['host', 'guest']);
     const second = await call(origin, roomPath, host);
+    received.assertAll({ step: 'next round identity', event: 'RoundStarted', recipients: ['host', 'guest'],
+      roomId, roundId: second.round.roundId });
     assert.equal(second.round.number, 2);
     assert.equal(second.phase, 'answering');
     return { host, guest, code, roundId: second.round.roundId };
@@ -168,3 +185,4 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     if (state) await cleanupGame(origin, state);
   }
 }
+
