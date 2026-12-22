@@ -122,7 +122,7 @@ it('retries a timed-out creation with the same custom columns and loads current 
   expect(window.location.pathname).toBe('/room/ABC123');
 });
 
-it('keeps create-room settings after a rate limit response', async () => {
+it('keeps create-room settings and blocks retry until Retry-After expires', async () => {
   const request = visit('/create');
   const button = await screen.findByText('Napravi sobu');
   const duration = screen.getByRole<HTMLInputElement>('slider');
@@ -133,8 +133,24 @@ it('keeps create-room settings after a rate limit response', async () => {
     { code: 'RATE_LIMITED', error: 'Private server wording.' },
     { status: 429, headers: { 'Retry-After': '9' } },
   ));
-  fireEvent.click(button);
-  await screen.findByText(/9 sekundi/i);
+  vi.useFakeTimers();
+  try {
+    fireEvent.click(button);
+    await act(async () => {});
+    expect(screen.getByText(/9 sekundi/i)).toBeTruthy();
+    expect(button.closest('fieldset')?.disabled).toBe(true);
+    fireEvent.click(button);
+    expect(request).toHaveBeenCalledTimes(3);
+    await act(async () => { await vi.advanceTimersByTimeAsync(8999); });
+    expect(button.closest('fieldset')?.disabled).toBe(true);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(button.closest('fieldset')?.disabled).toBe(false);
+    request.mockResolvedValueOnce(new Response(null, { status: 409 }));
+    fireEvent.click(button);
+    expect(request).toHaveBeenCalledTimes(4);
+  } finally {
+    vi.useRealTimers();
+  }
   expect(screen.getByRole<HTMLInputElement>('slider').value).toBe('120');
   expect(screen.getByText('Reka')).toBeTruthy();
   expect(JSON.parse(request.mock.calls[2][1].body).configuration).toMatchObject({
