@@ -16,6 +16,8 @@
   "GAME_STARTED": "Igra je već počela.",
   "INACTIVE_GAME_TAB": "Ovaj tab nije aktivan. Proveravamo vezu sa sobom.",
   "ANSWER_TOO_LONG": "Odgovor je predugačak.",
+  "COLUMN_ID_TOO_LONG": "Oznaka kolone je predugačka.",
+  "INVALID_REQUEST": "Proveri podatke i pokušaj ponovo.",
   "INVALID_ROOM_CONFIGURATION": "Proveri podešavanja sobe.",
   "RATE_LIMITED": "Previše zahteva. Sačekaj pre ponovnog pokušaja.",
   "RATE_LIMITED_RETRY": "Previše zahteva. Pokušaj ponovo za {{seconds}} sekundi.",
