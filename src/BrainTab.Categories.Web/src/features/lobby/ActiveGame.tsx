@@ -19,7 +19,8 @@ type Props = {
 
 export function ActiveGame({ room, round, offline, refreshing, refresh, expire }: Props) {
   const review = round.review;
-  const { secondsLeft, formatted } = useCountdown(Date.parse(review?.endsAt ?? round.endsAt), room.clockOffsetMs ?? 0);
+  const countdown = useCountdown(Date.parse(review?.endsAt ?? round.endsAt), room.clockOffsetMs ?? 0);
+  const { secondsLeft, formatted } = countdown;
   // Block new commands during a normal refresh without cancelling an in-flight save or submission.
   const draft = useAnswerDraft({ room, round, offline: offline && !refreshing, closed: !!review || secondsLeft === 0, expire, refresh });
   const { submitted, sending, error, saving } = draft;
@@ -52,13 +53,13 @@ export function ActiveGame({ room, round, offline, refreshing, refresh, expire }
     players: room.members.map(m => ({
       id: m.playerId, submittedRound: m.playerId === room.currentPlayerId ? submitted : m.submittedRound,
     })),
-    roundNumber: round.number, letter: round.letter, phaseEndsAt: Date.parse(round.endsAt),
+    roundNumber: round.number, letter: round.letter,
     categories: columns.map(c => c.id), myAnswers: draft.answers,
   }} labels={Object.fromEntries(columns.map(c => [c.id, c.name]))}
     playerId={room.currentPlayerId} sending={sending} retry={draft.retry && !submitted && !sending}
     error={error && t(`errors:${error}`)} connectionStatus={offline ? 'reconnecting' : 'connected'}
     autosaveState={error ? 'error' : saving ? 'saving' : draft.unsaved ? 'idle' : 'saved'}
-    clockOffsetMs={room.clockOffsetMs ?? 0}
+    countdown={countdown}
     pendingColumns={draft.pendingColumns}
     conflicts={draft.conflicts} onResolve={draft.resolve}
     notice={!draft.persisted ? t('game:storageFailed') : draft.unsaved && offline ? t('game:localDraft')

@@ -2,13 +2,12 @@ import { MobileRoomActions } from '../components/RoomActions';
 import { GameLayout, LetterTile, StatusBanner } from '../components/GameLayout';
 import { t } from '../i18n';
 import React from 'react';
-import { useCountdown } from '../hooks/useCountdown';
 type ConnectionStatus = 'connecting' | 'connected' | 'reconnecting';
 import type { RoomStateView } from '../shared/gameTypes';
 import { MaterialIcon } from './BrandAndAvatars';
 
 interface RoundScreenProps {
-  room: Pick<RoomStateView, 'phase' | 'letter' | 'roundNumber' | 'phaseEndsAt' | 'categories' | 'myAnswers'> & {
+  room: Pick<RoomStateView, 'phase' | 'letter' | 'roundNumber' | 'categories' | 'myAnswers'> & {
     players: { id: string; submittedRound: boolean }[];
   };
   playerId: string;
@@ -22,7 +21,7 @@ interface RoundScreenProps {
   onResolve?: (category: string, mine: boolean) => void;
   connectionStatus: ConnectionStatus;
   autosaveState: 'idle' | 'saving' | 'saved' | 'error';
-  clockOffsetMs: number;
+  countdown: { formatted: string; secondsLeft: number };
   onUpdateAnswer: (category: string, value: string) => void;
   onFinishEarly: () => void;
 }
@@ -32,11 +31,10 @@ export const RoundScreen: React.FC<RoundScreenProps> = ({
   playerId, labels, pendingColumns, sending, retry, error, notice, conflicts, onResolve,
   connectionStatus,
   autosaveState,
-  clockOffsetMs,
+  countdown: { formatted, secondsLeft },
   onUpdateAnswer,
   onFinishEarly,
 }) => {
-  const { formatted, secondsLeft } = useCountdown(room.phaseEndsAt, clockOffsetMs);
   const submitted = room.players.some(player => player.id === playerId && player.submittedRound);
   const locked = room.phase !== 'answering' || submitted || sending || secondsLeft === 0;
 

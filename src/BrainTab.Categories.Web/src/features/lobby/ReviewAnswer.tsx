@@ -4,6 +4,7 @@ import { t } from '../../i18n';
 import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '../../api/http';
+import { remainingMs } from '../../shared/serverClock';
 import { castVote, type Room, type ActiveRound } from '../../api/rooms';
 
 type Props = {
@@ -36,7 +37,7 @@ export function ReviewAnswer({ room, roundId, columnId, item, closed, expire, re
     const review = room.round?.review;
     if (!review || !currentColumn(client.getQueryData<Room>(['room', room.roomCode]))) return;
     const deadline = Date.parse(review.endsAt);
-    if (busy.current || own || item.myVote != null || !item.canVote || closed || Date.now() + (room.clockOffsetMs ?? 0) >= deadline) return;
+    if (busy.current || own || item.myVote != null || !item.canVote || closed || !remainingMs(deadline, room.clockOffsetMs)) return;
     busy.current = true;
     setPending(true);
     setError('');

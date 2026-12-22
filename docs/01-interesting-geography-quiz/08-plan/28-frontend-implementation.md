@@ -93,7 +93,12 @@ Branch `feature/frontend-round-entry`. Enable start for an eligible host. Displa
 | Player edits a saved answer | Mark it dirty and schedule a save. |
 | Player edits during a write | Keep the latest edit pending until its own acknowledgement arrives. |
 | Save fails or the connection drops | Preserve the edit and show its unsaved status. Reconcile before retrying. |
-| Deadline passes or a new phase arrives | Lock entry, stop pending writes, and reconcile against the server. |
+| Countdown reaches zero | Lock entry and pause writes. Keep the matching draft until the server confirms submission or a phase change. |
+| A fresh read restores time in the same round | Reconcile pending edits with the personalized snapshot before resuming writes. |
+
+**Room clock** — [FE-06](https://trello.com/c/G14tuL5h) uses the HTTP `Date` header on room reads and round starts. The [clock helper](../../../src/BrainTab.Categories.Web/src/shared/serverClock.ts) adds half a second for header precision and half the round-trip time. A difference within one second resets the correction to zero. A missing or invalid date or a round trip of at least three seconds preserves the last reliable correction for that room. Without a sample the client uses local time.
+
+Entry, review, command checks, refresh scheduling and player return countdowns use this estimate. After session renewal and SignalR resume, the client starts a fresh room read before unlocking commands. The server decides which phase and category are active. Leaving the room, losing membership or replacing the tab still clears private drafts.
 
 **Check** — With a controlled clock, exercise fast typing, out-of-order responses, disconnection, and expiry. A saved label always refers to the current edit. Two players can read only their own drafts.
 

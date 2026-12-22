@@ -23,6 +23,12 @@ it('only accepts current drafts with matching scope and known columns', () => {
   }
 });
 
+it('keeps a matching draft when only the estimated clock says the round ended', () => {
+  persistDraft(scope, [edit], null);
+  expect(readDraft(scope, ['city'], scope.expiresAt + 1)?.edits).toEqual([edit]);
+  expect(read()?.edits).toEqual([edit]);
+});
+
 it('discards malformed records and tolerates disabled storage', () => {
   sessionStorage.setItem('roundDraft', '{');
   expect(read()).toBeNull();

@@ -14,6 +14,7 @@ import { CreateRoomScreen } from '../../screens/CreateRoomScreen';
 import { JoinRoomScreen } from '../../screens/JoinRoomScreen';
 import { WaitingRoomScreen } from '../../screens/WaitingRoomScreen';
 import { useLiveRoom } from '../../realtime/useLiveRoom';
+import { remainingMs } from '../../shared/serverClock';
 import { AVATAR_OPTIONS } from '../../constants/assets';
 
 type SessionProps = { expire: () => void };
@@ -185,12 +186,14 @@ function RoomSession({ expire, wake, checking, onEnd }: RecoveryProps & { onEnd:
       const deadline = data?.phase === 'reviewing' ? data.round?.review?.endsAt
         : data?.phase === 'answering' ? data.round?.endsAt : null;
       if (!deadline) return false;
-      return Math.max(2000, Date.parse(deadline) - Date.now() - (data?.clockOffsetMs ?? 0) + 500);
+      return Math.max(2000, remainingMs(Date.parse(deadline), data?.clockOffsetMs) + 500);
     },
     structuralSharing: (previous, incoming) => {
       const old = previous as Room | undefined;
       const next = incoming as Room;
-      return old && old.roomId === next.roomId && old.stateVersion > next.stateVersion ? old : next;
+      if (!old || old.roomId !== next.roomId) return next;
+      if (old.stateVersion > next.stateVersion) return old;
+      return next.clockOffsetMs === undefined ? { ...next, clockOffsetMs: old.clockOffsetMs } : next;
     },
     retry: false,
   });

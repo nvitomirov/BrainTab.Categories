@@ -457,6 +457,69 @@ it('preserves a pending submission when another player triggers a room refresh',
   await waitFor(() => expect(request.mock.calls.filter(([url]) => url.endsWith('/submit'))).toHaveLength(1));
 });
 
+const localTime = Date.UTC(2026, 0, 1, 12, 0, 0, 500);
+const serverHeaders = (time: number) => ({ headers: { Date: new Date(time).toUTCString() } });
+
+it.each([-120000, 120000])('keeps the room clock through start and invalid reads (offset %i)', async offset => {
+  vi.spyOn(Date, 'now').mockReturnValue(localTime);
+  const server = localTime + offset;
+  const snapshot = { ...active, round: { ...round, endsAt: new Date(server + 90000) } };
+  const request = visit('/room/ABC123',
+    Response.json({ ...room, members: [host, guest] }, serverHeaders(server)),
+    Response.json({ snapshot, mock: false }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Pokreni rundu' }));
+  expect((await screen.findByRole('timer')).textContent).toBe('01:30');
+  const [, , refresh] = vi.mocked(watchRoom).mock.calls.at(-1)!;
+  request.mockResolvedValueOnce(Response.json(snapshot, { headers: { Date: 'invalid' } }));
+  await act(async () => { await refresh(); });
+  expect(screen.getByRole('timer').textContent).toBe('01:30');
+  expect(screen.getByRole<HTMLInputElement>('textbox').disabled).toBe(false);
+});
+
+it('ignores stale clock corrections and never transfers them to another room with the same code', async () => {
+  vi.spyOn(Date, 'now').mockReturnValue(localTime);
+  const server = localTime + 120000;
+  const snapshot = { ...active, round: { ...round, endsAt: new Date(server + 60000) } };
+  const request = visit('/room/ABC123', Response.json(snapshot, serverHeaders(server)));
+  await screen.findByText('01:00');
+  const [, , refresh] = vi.mocked(watchRoom).mock.calls.at(-1)!;
+  request.mockResolvedValueOnce(Response.json({ ...snapshot, stateVersion: 2 }, serverHeaders(localTime)));
+  await act(async () => { await refresh(); });
+  expect(screen.getByRole('timer').textContent).toBe('01:00');
+  request.mockResolvedValueOnce(Response.json({ ...snapshot, roomId: 'r2', stateVersion: 1 }));
+  await act(async () => { await refresh(); });
+  await screen.findByText('03:00');
+});
+
+it('samples the start response and uses a valid zero offset when the device clock recovers', async () => {
+  const now = vi.spyOn(Date, 'now').mockReturnValue(localTime);
+  const server = localTime - 120000;
+  const snapshot = { ...active, round: { ...round, endsAt: new Date(server + 90000) } };
+  const request = visit('/room/ABC123', Response.json({ ...room, members: [host, guest] }),
+    Response.json({ snapshot, mock: false }, serverHeaders(server)));
+  fireEvent.click(await screen.findByRole('button', { name: 'Pokreni rundu' }));
+  expect((await screen.findByRole('timer')).textContent).toBe('01:30');
+  now.mockReturnValue(server);
+  request.mockResolvedValueOnce(Response.json(snapshot, serverHeaders(server)));
+  await act(async () => { await vi.mocked(watchRoom).mock.calls.at(-1)![2](); });
+  await waitFor(() => expect(screen.getByRole('timer').textContent).toBe('01:30'));
+});
+
+it('uses server time for rejoin deadlines and immediately replaces an expired review clock', async () => {
+  vi.spyOn(Date, 'now').mockReturnValue(localTime);
+  const server = localTime - 120000;
+  const members = [host, { ...guest, status: 'disconnected', reconnectDeadline: new Date(server + 27000) }];
+  const request = visit('/room/ABC123',
+    Response.json({ ...reviewing(0, true, server - 2000), members }, serverHeaders(server)));
+  await screen.findByText('Vreme za glasanje je isteklo.');
+  expect(screen.getByText(/Iva nema vezu/).textContent).toContain('27 s');
+  request.mockResolvedValueOnce(Response.json({ ...reviewing(1, true, server + 15000), members }));
+  await act(async () => { await vi.mocked(watchRoom).mock.calls.at(-1)![2](6); });
+  await screen.findByText('Kategorija 2 / 2');
+  expect(screen.getByText('00:15')).toBeTruthy();
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Prihvati' }).disabled).toBe(false);
+});
+
 it('starts a real round and waits for the final save before submitting once', async () => {
   const request = visit('/room/ABC123', Response.json({ ...room, members: [host, guest] }),
     Response.json({ snapshot: active, mock: false }));
@@ -1170,6 +1233,64 @@ it('never assumes missing private answers mean empty cells', async () => {
   await screen.findByRole('alert');
   expect(next).toHaveBeenCalledTimes(3);
   expect(sessionStorage.getItem('roundDraft')).toContain('Ada');
+});
+
+it('preserves a draft through apparent expiry on wake and saves only after clock correction', async () => {
+  const now = vi.spyOn(Date, 'now').mockReturnValue(localTime);
+  const snapshot = { ...active, round: { ...round, endsAt: new Date(localTime + 60000) } };
+  const request = visit('/room/ABC123', Response.json(snapshot));
+  const input = await screen.findByRole<HTMLInputElement>('textbox');
+  const [, , refresh, status, wake] = vi.mocked(watchRoom).mock.calls.at(-1)!;
+  wake!.addEventListener('resume', () => status('synchronizing'));
+  fireEvent.change(input, { target: { value: 'Ada' } });
+  now.mockReturnValue(localTime + 120000);
+  request.mockResolvedValueOnce(Response.json({ participant: profile, mock: false,
+    expiresAt: new Date(localTime + 86400000) }));
+  await act(async () => { window.dispatchEvent(new Event('online')); });
+  await waitFor(() => expect(input.disabled).toBe(true));
+  expect(sessionStorage.getItem('roundDraft')).toContain('Ada');
+  expect(request).toHaveBeenCalledTimes(4);
+  request.mockResolvedValueOnce(Response.json(snapshot, serverHeaders(localTime + 10000)))
+    .mockImplementationOnce(saved);
+  await act(async () => { await refresh(); status('online'); });
+  await waitFor(() => expect(input.disabled).toBe(false));
+  expect(screen.getByRole('timer').textContent).toBe('00:50');
+  expect(input.value).toBe('Ada');
+  await waitFor(() => expect(sessionStorage.getItem('roundDraft')).toBeNull());
+  expect(request.mock.calls[5][1].method).toBe('PUT');
+});
+
+it('does not reuse a pre-sleep read for the wake read of the next category', async () => {
+  const request = visit('/room/ABC123', Response.json(reviewing()));
+  await screen.findByText('Kategorija 1 / 2');
+  const [, , refresh] = vi.mocked(watchRoom).mock.calls.at(-1)!;
+  let complete!: (response: Response) => void;
+  request.mockImplementationOnce(() => new Promise(resolve => { complete = resolve; }))
+    .mockResolvedValueOnce(Response.json(reviewing(1)));
+  await act(async () => {
+    const before = refresh(6);
+    const after = refresh();
+    complete(Response.json(reviewing()));
+    await Promise.all([before, after]);
+  });
+  expect(request).toHaveBeenCalledTimes(5);
+  await screen.findByText('Kategorija 2 / 2');
+});
+
+it('keeps a matching draft locked on reload until the server confirms review', async () => {
+  const now = vi.spyOn(Date, 'now').mockReturnValue(localTime);
+  const snapshot = { ...active, round: { ...round, endsAt: new Date(localTime + 60000) } };
+  visit('/room/ABC123', Response.json(snapshot));
+  fireEvent.change(await screen.findByRole('textbox'), { target: { value: 'Ada' } });
+  cleanup();
+  now.mockReturnValue(localTime + 120000);
+  const request = visit('/room/ABC123', Response.json(snapshot), Response.json(reviewing()));
+  expect((await screen.findByRole<HTMLInputElement>('textbox')).disabled).toBe(true);
+  expect(sessionStorage.getItem('roundDraft')).toContain('Ada');
+  await act(async () => { await vi.mocked(watchRoom).mock.calls.at(-1)![2](); });
+  await screen.findByText('Kategorija 1 / 2');
+  expect(sessionStorage.getItem('roundDraft')).toBeNull();
+  expect(request).toHaveBeenCalledTimes(4);
 });
 
 it('clears expired drafts without replaying them', async () => {

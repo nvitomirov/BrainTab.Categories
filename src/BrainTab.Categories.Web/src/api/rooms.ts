@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ApiError, post, request } from './http';
+import { estimateOffset } from '../shared/serverClock';
 
 const id = z.string().min(1);
 const alphabet = z.array(z.string().trim().min(1)).nonempty().refine(items => new Set(items).size === items.length);
@@ -82,21 +83,21 @@ export function prepareJoinRoom(code: string) {
 
 export async function getRoom(code: string, signal?: AbortSignal): Promise<Room> {
   checkCode(code);
-  let clockOffsetMs = 0;
+  let clockOffsetMs: number | undefined;
   const data = await request('loadRoom', '/rooms/' + code, snapshot.refine(room => room.roomCode === code),
     { signal }, (date, elapsedMs) => {
-      // HTTP Date has whole-second precision. Ignore small differences and slow samples.
-      const delta = Date.parse(date ?? '') + 500 + elapsedMs / 2 - Date.now();
-      if (Number.isFinite(delta) && Math.abs(delta) > 1000 && elapsedMs < 3000) clockOffsetMs = delta;
+      clockOffsetMs = estimateOffset(date, elapsedMs);
     });
   return { ...data, clockOffsetMs };
 }
 
 
-export async function startRound(code: string, commandId: string) {
+export async function startRound(code: string, commandId: string): Promise<Room> {
+  let clockOffsetMs: number | undefined;
   const result = await request('startRound', '/rooms/' + code + '/start',
-    command.refine(data => data.snapshot.roomCode === code && !!data.snapshot.round), post({ commandId }));
-  return result.snapshot;
+    command.refine(data => data.snapshot.roomCode === code && !!data.snapshot.round), post({ commandId }),
+    (date, elapsedMs) => { clockOffsetMs = estimateOffset(date, elapsedMs); });
+  return { ...result.snapshot, clockOffsetMs };
 }
 
 export function saveAnswer(code: string, roundId: string, columnId: string, answer: string, commandId: string) {

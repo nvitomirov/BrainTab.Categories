@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
+import { secondsUntil } from '../shared/serverClock';
 
 export function useCountdown(phaseEndsAt: number | null, clockOffsetMs: number) {
   const computeRemaining = () => {
     if (!phaseEndsAt) return 0;
-    const adjustedNow = Date.now() + clockOffsetMs;
-    return Math.max(0, Math.ceil((phaseEndsAt - adjustedNow) / 1000));
+    return secondsUntil(phaseEndsAt, clockOffsetMs);
   };
 
   // Recalculate synchronously when a new column replaces an expired deadline.
