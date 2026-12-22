@@ -18,22 +18,37 @@ export const gameTab = resolveGameTab();
 
 export type ErrorCode = 'SESSION_EXPIRED' | 'NETWORK_ERROR' | 'TIMEOUT' | 'INVALID_RESPONSE' | 'INVALID_CODE'
   | 'NICKNAME_REQUIRED' | 'ROOM_INVALID' | 'NOT_MEMBER' | 'ROOM_NOT_FOUND'
-  | 'ROOM_FULL' | 'GAME_STARTED' | 'INACTIVE_GAME_TAB' | 'CONFLICT' | 'UNKNOWN';
+  | 'ROOM_FULL' | 'GAME_STARTED' | 'INACTIVE_GAME_TAB' | 'ANSWER_TOO_LONG'
+  | 'INVALID_ROOM_CONFIGURATION' | 'RATE_LIMITED' | 'CONFLICT' | 'UNKNOWN';
+
+const serverCodes = new Set<ErrorCode>([
+  'INVALID_CODE', 'NICKNAME_REQUIRED', 'ROOM_INVALID', 'NOT_MEMBER', 'ROOM_NOT_FOUND',
+  'ROOM_FULL', 'GAME_STARTED', 'INACTIVE_GAME_TAB', 'ANSWER_TOO_LONG',
+  'INVALID_ROOM_CONFIGURATION', 'RATE_LIMITED',
+]);
 
 function classify(status: number, data?: { code?: string; error?: string }): ErrorCode {
   if (status === 401) return 'SESSION_EXPIRED';
+  if (data?.code && serverCodes.has(data.code as ErrorCode)) return data.code as ErrorCode;
+  if (status === 429) return 'RATE_LIMITED';
   if (status === 409) {
-    // Compatibility with the current room API until it supplies machine-readable codes.
-    if (data?.code === 'INACTIVE_GAME_TAB' || data?.error === 'This tab is no longer active.') return 'INACTIVE_GAME_TAB';
-    if (data?.code === 'ROOM_FULL' || data?.error === 'The room is full.') return 'ROOM_FULL';
-    if (data?.code === 'GAME_STARTED' || data?.error === 'The game has already started.') return 'GAME_STARTED';
+    // Older supported servers did not return a code. Never use text when a code is present.
+    if (!data?.code && data?.error === 'This tab is no longer active.') return 'INACTIVE_GAME_TAB';
+    if (!data?.code && data?.error === 'The room is full.') return 'ROOM_FULL';
+    if (!data?.code && data?.error === 'The game has already started.') return 'GAME_STARTED';
     return 'CONFLICT';
   }
   return status === 0 ? 'NETWORK_ERROR' : 'UNKNOWN';
 }
 
+function retryAfterSeconds(value: string | null) {
+  if (!value || !/^\d+$/.test(value)) return undefined;
+  return Math.min(Number(value), 86400);
+}
+
 export class ApiError extends Error {
-  constructor(readonly status: number, readonly code: ErrorCode = classify(status)) {
+  constructor(readonly status: number, readonly code: ErrorCode = classify(status),
+    readonly retryAfterSeconds?: number) {
     super(code);
   }
 }
@@ -74,7 +89,11 @@ export async function request<T>(operation: Operation, path: string, schema: Zod
     status = response.status;
     onServerDate?.(response.headers.get('Date'), performance.now() - start);
     const data = await Promise.race([interrupted, response.json().catch(() => null)]);
-    if (!response.ok) throw new ApiError(status, classify(status, data));
+    if (!response.ok) {
+      const code = classify(status, data);
+      throw new ApiError(status, code,
+        code === 'RATE_LIMITED' ? retryAfterSeconds(response.headers.get('Retry-After')) : undefined);
+    }
     const result = schema.safeParse(data);
     if (!result.success) throw new ApiError(status, 'INVALID_RESPONSE');
     return result.data;
