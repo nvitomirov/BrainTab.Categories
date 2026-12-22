@@ -96,6 +96,8 @@ public sealed partial class AnonymousSessionTests
         events.Should().Be(1);
         using var repeat = await host.PostAsJsonAsync(path, new { commandId = Guid.NewGuid() });
         repeat.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await repeat.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString()
+            .Should().Be("GAME_STARTED");
     }
 
     [Test]

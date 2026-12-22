@@ -37,6 +37,21 @@ public sealed class SaveAnswerHandlerTests
         store.Command.Should().BeNull();
     }
 
+    [Test]
+    public async Task Save_RejectsOversizedColumnIdWithAStableCodeBeforeStorage()
+    {
+        var store = new CapturingStore();
+        var handler = new SaveAnswerHandler(new Player(_participant), store, TimeProvider.System);
+
+        Func<Task> save = () => handler.HandleAsync("ABC123", Guid.NewGuid(), new string('k', 65),
+            "Atina", Guid.NewGuid(), default);
+
+        var error = (await save.Should().ThrowAsync<ApplicationRequestException>()).Which;
+        error.Failure.Should().Be(ApplicationRequestFailure.Invalid);
+        error.Code.Should().Be("COLUMN_ID_TOO_LONG");
+        store.Command.Should().BeNull();
+    }
+
     private sealed record Player(Guid? Id) : ICurrentParticipant;
 
     private sealed class CapturingStore : ISaveAnswerStore

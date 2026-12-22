@@ -16,18 +16,33 @@ public sealed class RateLimitTests
 {
     private const string Scheme = "RateLimitTests";
 
+    [TestCase("/api/rooms", "POST", 5)]
+    [TestCase("/api/rooms/ABC123/join", "POST", 10)]
+    [TestCase("/api/rooms/ABC123/leave", "POST", 30)]
+    [TestCase("/api/rooms/ABC123/rounds/11111111-1111-1111-1111-111111111111/answers/city", "PUT", 120)]
+    public async Task DefaultOperationQuotaAllowsTheLimitAndRejectsTheNextRequest(
+        string path, string method, int permitLimit)
+    {
+        using var app = Host();
+        using var client = app.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Test-Participant", Guid.NewGuid().ToString());
+
+        for (var attempt = 0; attempt < permitLimit; attempt++)
+        {
+            using var accepted = await CommandAsync(client, path, method);
+            Assert.That(accepted.StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable),
+                $"request {attempt + 1} of {permitLimit}");
+        }
+
+        using var rejected = await CommandAsync(client, path, method);
+        Assert.That((int)rejected.StatusCode, Is.EqualTo(429));
+        Assert.That(rejected.Headers.RetryAfter?.Delta, Is.GreaterThan(TimeSpan.Zero));
+    }
+
     [Test]
     public async Task SaveLimitReturnsRetryAfterWithoutSharingQuotaAcrossSessionsOrOperations()
     {
-        using var app = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
-        {
-            builder.UseSetting("ApiRateLimits:SaveAnswer", "1");
-            builder.ConfigureServices(services => services.AddAuthentication(options =>
-            {
-                options.DefaultAuthenticateScheme = Scheme;
-                options.DefaultChallengeScheme = Scheme;
-            }).AddScheme<AuthenticationSchemeOptions, HeaderAuthenticationHandler>(Scheme, _ => { }));
-        });
+        using var app = Host(("ApiRateLimits:SaveAnswer", "1"));
         using var first = app.CreateClient();
         first.DefaultRequestHeaders.Add("X-Test-Participant", Guid.NewGuid().ToString());
 
@@ -49,6 +64,26 @@ public sealed class RateLimitTests
         second.DefaultRequestHeaders.Add("X-Test-Participant", Guid.NewGuid().ToString());
         using var independent = await SaveAsync(second);
         Assert.That(independent.StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable));
+    }
+
+    private static WebApplicationFactory<Program> Host(params (string Key, string Value)[] settings)
+        => new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        {
+            foreach (var setting in settings) builder.UseSetting(setting.Key, setting.Value);
+            builder.ConfigureServices(services => services.AddAuthentication(options =>
+            {
+                options.DefaultAuthenticateScheme = Scheme;
+                options.DefaultChallengeScheme = Scheme;
+            }).AddScheme<AuthenticationSchemeOptions, HeaderAuthenticationHandler>(Scheme, _ => { }));
+        });
+
+    private static Task<HttpResponseMessage> CommandAsync(HttpClient client, string path, string method)
+    {
+        var request = new HttpRequestMessage(new HttpMethod(method), path)
+        {
+            Content = JsonContent.Create(new { commandId = Guid.NewGuid(), answer = "Atina" })
+        };
+        return client.SendAsync(request);
     }
 
     private static Task<HttpResponseMessage> SaveAsync(HttpClient client)
