@@ -59,6 +59,15 @@ export type Room = z.infer<typeof snapshot> & { clockOffsetMs?: number };
 export type GameLanguage = Room['configuration']['gameLanguage'];
 export type RoomColumn = Room['configuration']['columns'][number];
 
+export function isTransientRoomError(error: unknown) {
+  return error instanceof ApiError && (error.code === 'TIMEOUT' || error.code === 'NETWORK_ERROR' ||
+    error.status === 408 || error.status >= 500);
+}
+
+export function isUncertainRoomCommand(error: unknown) {
+  return isTransientRoomError(error) || (error instanceof ApiError && error.code === 'INVALID_RESPONSE');
+}
+
 function checkCode(code: string) {
   if (!codePattern.test(code)) throw new ApiError(0, 'INVALID_CODE');
 }
@@ -114,8 +123,7 @@ export function submitAnswers(code: string, roundId: string, commandId: string) 
   }), post({ commandId }));
 }
 
-export function castVote(room: Room, roundId: string, columnId: string, answerId: string, accepted: boolean) {
-  const commandId = crypto.randomUUID();
+export function castVote(room: Room, roundId: string, columnId: string, answerId: string, accepted: boolean, commandId: string) {
   return request('vote', '/rooms/' + room.roomCode + '/rounds/' + roundId + '/reviews/' + answerId + '/votes',
     z.object({
       mock: z.literal(false), commandId: z.literal(commandId), roomCode: z.literal(room.roomCode),

@@ -9,7 +9,9 @@ import { Navigate, Route, Routes, useLocation, useNavigate, useParams } from 're
 import { QueryClient, QueryClientProvider, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '../../api/http';
 import { ActiveGame } from './ActiveGame';
-import { startRound, prepareCreateRoom, getGameLanguages, getRoom, prepareJoinRoom, type Room } from '../../api/rooms';
+import { mergeRoomSnapshot } from './mergeRoomSnapshot';
+import { startRound, prepareCreateRoom, getGameLanguages, getRoom, prepareJoinRoom,
+  isTransientRoomError, isUncertainRoomCommand, type Room } from '../../api/rooms';
 import { CreateRoomScreen } from '../../screens/CreateRoomScreen';
 import { JoinRoomScreen } from '../../screens/JoinRoomScreen';
 import { WaitingRoomScreen } from '../../screens/WaitingRoomScreen';
@@ -57,12 +59,6 @@ export function LobbyRoutes({ expire, wake, checking }: RecoveryProps) {
 
 type RoomCommand = () => Promise<Room>;
 
-function isTransientRoomError(error: Error | null) {
-  if (!(error instanceof ApiError)) return false;
-  return error.code === 'TIMEOUT' || error.code === 'NETWORK_ERROR' ||
-    error.status === 408 || error.status >= 500;
-}
-
 function useRoomCommand(checking: boolean) {
   const navigate = useNavigate();
   const client = useQueryClient();
@@ -105,9 +101,7 @@ function useRoomCommand(checking: boolean) {
         inFlight.current = false;
         if (error instanceof ApiError && error.code === 'RATE_LIMITED' &&
             error.retryAfterSeconds !== undefined) blockRetries(error.retryAfterSeconds);
-        if (isTransientRoomError(error) || (error instanceof ApiError && error.code === 'INVALID_RESPONSE')) {
-          uncertain.current = attempt;
-        }
+        if (isUncertainRoomCommand(error)) uncertain.current = attempt;
       },
       onSuccess: room => {
         const queryKey = ['room', room.roomCode];
@@ -211,16 +205,12 @@ function RoomSession({ expire, wake, checking, onEnd }: RecoveryProps & { onEnd:
       if (!deadline) return false;
       return Math.max(2000, Date.parse(deadline) - Date.now() - (data?.clockOffsetMs ?? 0) + 500);
     },
-    structuralSharing: (previous, incoming) => {
-      const old = previous as Room | undefined;
-      const next = incoming as Room;
-      return old && old.roomId === next.roomId && old.stateVersion > next.stateVersion ? old : next;
-    },
+    structuralSharing: (previous, incoming) => mergeRoomSnapshot(previous as Room | undefined, incoming as Room),
     retry: false,
   });
   useExpiry(query.error, expire);
   const { refetch } = query;
-  // Commit the lock before reading so even an immediate response reconciles the draft.
+  // Commit the lock before reading so even an immediate response reconciles pending writes.
   useEffect(() => {
     if (!verifying) return;
     let current = true;
@@ -237,13 +227,14 @@ function RoomSession({ expire, wake, checking, onEnd }: RecoveryProps & { onEnd:
     return () => { current = false; };
   }, [verifying, refetch]);
 
+  function verifyRoom() {
+    verificationPending.current = true;
+    setVerifying(true);
+  }
+
   function refresh(reason?: unknown) {
-    if (reason instanceof ApiError && reason.code === 'TIMEOUT') {
-      verificationPending.current = true;
-      setVerifying(true);
-    } else {
-      void refetch();
-    }
+    if (reason instanceof ApiError && reason.code === 'TIMEOUT') verifyRoom();
+    else void refetch();
   }
   const [action, choose] = useState<'leave' | 'finish' | null>(null);
   const returnFocus = useRef<HTMLButtonElement | null>(null);
@@ -314,7 +305,7 @@ function RoomSession({ expire, wake, checking, onEnd }: RecoveryProps & { onEnd:
   </main></GameLayout>;
   if (room?.round && (room.phase === 'answering' || room.phase === 'reviewing')) {
     return <ActiveGame key={JSON.stringify([room.roomId, room.round.roundId, room.currentPlayerId])} room={room} round={room.round}
-      refresh={refresh} expire={expire} offline={recovering}
+      refresh={room.phase === 'reviewing' ? verifyRoom : refresh} expire={expire} offline={recovering}
       refreshing={status === 'refreshing' && !query.isError} />;
   }
   if (!room || query.isError || room.phase !== 'lobby') {
