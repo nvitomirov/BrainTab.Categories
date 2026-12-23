@@ -166,6 +166,9 @@ public sealed partial class AnonymousSessionTests
         using var firstResponse = attempts[0];
         using var secondResponse = attempts[1];
         attempts.Select(r => r.StatusCode).Should().BeEquivalentTo([HttpStatusCode.OK, HttpStatusCode.Conflict]);
+        var rejected = attempts.Single(r => r.StatusCode == HttpStatusCode.Conflict);
+        (await rejected.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString()
+            .Should().Be("ROOM_FULL");
         var winner = firstResponse.IsSuccessStatusCode ? first : second;
         var retry = await JoinRoomAsync(winner, code!, Guid.NewGuid());
         retry.GetProperty("stateVersion").GetInt32().Should().Be(2);

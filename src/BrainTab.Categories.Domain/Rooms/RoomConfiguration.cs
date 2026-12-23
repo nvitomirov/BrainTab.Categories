@@ -1,8 +1,13 @@
+using System.Text;
+
 namespace BrainTab.Categories.Domain.Rooms;
 
 public sealed class RoomConfiguration
 {
     public const int DefaultPlayerCapacity = 4;
+    public const int MaximumColumnCount = 12;
+    public const int MaximumColumnKeyLength = 64;
+    public const int MaximumColumnLabelLength = 28;
 
     private const int MinimumPlayerCapacity = 2;
     private const int MaximumPlayerCapacity = 8;
@@ -64,9 +69,11 @@ public sealed class RoomConfiguration
         ArgumentOutOfRangeException.ThrowIfGreaterThan(roundDuration, MaximumRoundDuration);
         if (columns is null) return;
         var keys = new HashSet<string>(StringComparer.Ordinal);
-        if (columns.Count == 0 || columns.Any(column => column is null ||
+        if (columns.Count is 0 or > MaximumColumnCount || columns.Any(column => column is null ||
             string.IsNullOrWhiteSpace(column.Key) || string.IsNullOrWhiteSpace(column.Label) ||
-            column.Key.Contains('\0') || column.Label.Contains('\0') || !keys.Add(column.Key)))
+            column.Key.Contains('\0') || column.Label.Contains('\0') ||
+            column.Key.EnumerateRunes().Count() > MaximumColumnKeyLength ||
+            column.Label.EnumerateRunes().Count() > MaximumColumnLabelLength || !keys.Add(column.Key)))
         {
             throw new ArgumentException("Select at least one column with a unique key and a non-empty label.", nameof(columns));
         }

@@ -89,6 +89,7 @@ static WebApplication BuildApi(WebApplicationBuilder builder, string? postgres)
 {
     builder.AddHostTelemetry(!string.IsNullOrWhiteSpace(postgres));
     builder.Services.AddSingleton<ICountryResolver>(new HeaderCountryResolver(builder.Configuration));
+    builder.Services.AddGameCommandRateLimiting(builder.Configuration);
     builder.Services.AddSingleton<WorkerHealthTracker>();
 
     if (!string.IsNullOrWhiteSpace(postgres))
@@ -168,6 +169,7 @@ static WebApplication BuildApi(WebApplicationBuilder builder, string? postgres)
     app.UseSwaggerUI();
 
     var api = app.MapGroup("/api").WithTags("Game API");
+    api.AddEndpointFilter<CommandRateLimitFilter>();
     api.AddEndpointFilter<CommandCorrelationFilter>();
     api.MapGet("/health", () => TypedResults.Ok(new HealthResponse(DeploymentHosting.Revision(app.Configuration))))
         .AllowAnonymous()
