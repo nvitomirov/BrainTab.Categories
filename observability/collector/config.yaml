@@ -18,7 +18,7 @@ processors:
       - keep_keys(log.attributes, ["workload"])
     metric_statements:
       - keep_keys(resource.attributes, ["service.name", "service.version", "deployment.environment.name", "service.instance.id"])
-      - keep_keys(datapoint.attributes, ["workload"])
+      - keep_keys(datapoint.attributes, ["workload", "worker"])
     trace_statements:
       - keep_keys(resource.attributes, ["service.name", "service.version", "deployment.environment.name", "service.instance.id"])
       - keep_keys(span.attributes, ["workload"])

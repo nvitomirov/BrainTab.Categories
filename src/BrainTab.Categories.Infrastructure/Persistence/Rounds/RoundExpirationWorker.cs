@@ -1,3 +1,4 @@
+using BrainTab.Categories.Infrastructure.Diagnostics;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -8,10 +9,14 @@ namespace BrainTab.Categories.Infrastructure.Persistence.Rounds;
 internal sealed class RoundExpirationWorker(
     IServiceScopeFactory scopeFactory,
     TimeProvider clock,
+    WorkerHealthTracker tracker,
     ILogger<RoundExpirationWorker> logger) : BackgroundService
 {
+    private readonly WorkerHealth health = tracker[WorkerName.RoundExpirationWorker];
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        health.Start();
         using var worker = logger.BeginScope(new Dictionary<string, object> { ["workerName"] = nameof(RoundExpirationWorker) });
         try
         {
@@ -20,6 +25,7 @@ internal sealed class RoundExpirationWorker(
             do
             {
                 TimeSpan interval;
+                health.BeginPoll();
                 try
                 {
                     var foundWork = await ExpireDueRoundsAsync(stoppingToken);
@@ -27,6 +33,7 @@ internal sealed class RoundExpirationWorker(
                 }
                 catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
                 {
+                    health.FailPendingPoll();
                     logger.LogError(exception, "Could not scan for expired rounds with {errorCode}", "round_scan_failed");
                     interval = backoff.Reset();
                 }
@@ -53,6 +60,7 @@ internal sealed class RoundExpirationWorker(
 
         while (true)
         {
+            health.BeginPoll();
             await using var database = new CategoriesDbContext(options);
             await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
 
@@ -72,6 +80,7 @@ internal sealed class RoundExpirationWorker(
                 FOR UPDATE OF room, round SKIP LOCKED
                 """).ToListAsync(cancellationToken);
             var candidate = claimed.SingleOrDefault();
+            health.Succeeded(candidate is not null);
             if (candidate is null)
             {
                 return after is not null;
