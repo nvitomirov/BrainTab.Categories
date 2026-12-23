@@ -60,7 +60,9 @@ export function ReviewAnswer({ room, roundId, columnId, item, closed, offline, e
       await castVote(room, roundId, columnId, item.answerId, accepted, attempt.commandId);
       if (!busy.current || !currentColumn(client.getQueryData<Room>(key))) return;
       // A cache write clears the query error, but cannot verify other votes.
-      if (client.getQueryState(key)?.status === 'error') refresh();
+      const state = client.getQueryState(key);
+      if (state?.error instanceof ApiError && state.error.code === 'INVALID_RESPONSE') return;
+      if (state?.status === 'error') refresh();
       client.setQueryData<Room>(key, current => {
         const round = current?.round;
         const review = round?.review;

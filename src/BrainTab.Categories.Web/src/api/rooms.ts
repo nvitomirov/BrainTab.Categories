@@ -16,7 +16,8 @@ const codePattern = /^[A-Z0-9]{6}$/;
 const review = z.object({
   column: z.object({ id, name: id }), endsAt: z.iso.datetime({ offset: true }),
   answers: z.array(z.object({ answerId: id, authorId: id, canVote: z.boolean(), myVote: z.boolean().nullable(),
-    authorNickname: z.string().nullable(), text: z.string() })),
+    authorNickname: z.string().nullable(), text: z.string() }))
+    .refine(answers => new Set(answers.map(answer => answer.answerId)).size === answers.length),
 });
 const results = z.object({
   mock: z.literal(false),
@@ -33,7 +34,7 @@ const round = z.object({
   roundId: id, number: z.int().positive(), letter: id, endsAt: z.iso.datetime({ offset: true }),
   submittedAt: z.iso.datetime({ offset: true }).nullable(),
   myAnswers: z.array(z.object({ columnId: id, answer: z.string() })).nullable(),
-  waitingForNext: z.boolean().default(false), review: review.nullable(), results: results.nullish(),
+  waitingForNext: z.boolean().default(false), activeColumnId: id.nullish(), review: review.nullable(), results: results.nullish(),
 });
 export type ActiveRound = z.infer<typeof round>;
 const snapshot = z.object({
@@ -50,10 +51,32 @@ const snapshot = z.object({
     status: z.enum(['connected', 'disconnected', 'left']).default('connected'), reconnectDeadline: z.string().nullish(),
     readyForNext: z.boolean().default(false),
   })),
-}).refine(room => room.invitationPath === '/join/' + room.roomCode &&
-  (room.phase !== 'answering' || Array.isArray(room.round?.myAnswers)) &&
-  room.members.some(m => m.playerId === room.currentPlayerId) &&
-  room.members.some(m => m.playerId === room.hostPlayerId));
+}).refine(room => {
+  const members = new Set(room.members.map(member => member.playerId));
+  if (room.invitationPath !== '/join/' + room.roomCode ||
+      !members.has(room.currentPlayerId) || !members.has(room.hostPlayerId)) return false;
+
+  const { phase, round } = room;
+  if (phase === 'lobby' || phase === 'finished') return round === null;
+  if (!round) return false;
+  const columns = new Set(room.configuration.columns.map(column => column.id));
+  const { review, activeColumnId, myAnswers, results, waitingForNext } = round;
+  if (myAnswers?.some(answer => !columns.has(answer.columnId))) return false;
+  const noReview = review === null && activeColumnId == null;
+  switch (phase) {
+    case 'answering':
+      return noReview && !results && !waitingForNext && myAnswers !== null;
+    case 'reviewing':
+      if (results) return false;
+      if (waitingForNext) return noReview;
+      return !!review && activeColumnId === review.column.id && columns.has(activeColumnId) &&
+        review.answers.some(answer => answer.authorId === room.currentPlayerId) &&
+        review.answers.every(answer => members.has(answer.authorId));
+    case 'results':
+      return noReview && (!results || results.players.every(player => members.has(player.playerId) &&
+        player.cells.every(cell => columns.has(cell.columnId))));
+  }
+});
 const command = z.object({ snapshot, mock: z.literal(false) });
 export type Room = z.infer<typeof snapshot> & { clock?: ClockSample; readStartedAt?: number };
 

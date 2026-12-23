@@ -12,6 +12,7 @@ type Props = {
   room: Room;
   round: ActiveRound;
   offline: boolean;
+  invalidSnapshot: boolean;
   refreshing: boolean;
   refresh: (reason?: unknown) => void;
   expire: () => void;
@@ -35,7 +36,7 @@ function useRoundCountdown({ room, round, offline, refresh }: Props) {
 }
 
 export function ActiveGame(props: Props) {
-  const { room, round, offline, refreshing, refresh, expire } = props;
+  const { room, round, offline, invalidSnapshot, refreshing, refresh, expire } = props;
   const review = round.review;
   const countdown = useRoundCountdown(props);
   const { secondsLeft, formatted } = countdown;
@@ -50,7 +51,9 @@ export function ActiveGame(props: Props) {
     }
   }, [review, secondsLeft]);
 
-  if (review) {
+  // Keep the draft hook mounted while the room error and retry action replace the controls.
+  if (invalidSnapshot) return null;
+  if (room.phase === 'reviewing' && review) {
     const columns = room.configuration.columns;
     const position = columns.findIndex(column => column.id === review.column.id) + 1;
     const empty = review.answers.every(answer => !answer.text.trim());
@@ -65,6 +68,7 @@ export function ActiveGame(props: Props) {
     </VotingScreen>;
   }
 
+  if (room.phase !== 'answering') return null;
   const columns = room.configuration.columns;
   return <RoundScreen room={{
     phase: room.phase,
