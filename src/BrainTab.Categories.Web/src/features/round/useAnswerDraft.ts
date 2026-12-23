@@ -37,7 +37,7 @@ export function useAnswerDraft({ room, round, offline, closed, refresh, expire }
   const [sending, setSending] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
   const [view, setView] = useState(() => snapshot());
-  const deadline = useRef({ endsAt: scope.expiresAt, offset: room.clockOffsetMs });
+  const deadline = useRef({ endsAt: scope.expiresAt, offset: room.clock?.offsetMs });
   const submitted = confirmed || !!round.submittedAt ||
     room.members.some(m => m.playerId === playerId && m.submittedRound);
   const finished = submitted || room.phase !== 'answering';
@@ -64,8 +64,8 @@ export function useAnswerDraft({ room, round, offline, closed, refresh, expire }
   }
 
   useLayoutEffect(() => {
-    deadline.current = { endsAt: scope.expiresAt, offset: room.clockOffsetMs };
-  }, [scope.expiresAt, room.clockOffsetMs]);
+    deadline.current = { endsAt: scope.expiresAt, offset: room.clock?.offsetMs };
+  }, [scope.expiresAt, room.clock?.offsetMs]);
 
   useLayoutEffect(() => {
     setSaving(false);
@@ -82,7 +82,7 @@ export function useAnswerDraft({ room, round, offline, closed, refresh, expire }
     }
     if (!model.loaded) {
       model.loaded = true;
-      const draft = readDraft(scope, room.configuration.columns.map(c => c.id), serverNow(room.clockOffsetMs));
+      const draft = readDraft(scope, room.configuration.columns.map(c => c.id), serverNow(room.clock?.offsetMs));
       if (draft) {
         for (const edit of draft.edits) model.pending.set(edit.columnId, edit);
         model.submission = draft.submission;

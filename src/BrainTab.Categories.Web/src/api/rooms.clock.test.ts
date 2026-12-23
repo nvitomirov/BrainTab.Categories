@@ -21,5 +21,6 @@ it.each([2999, 3000, 4000])('distinguishes a slow read from a measured offset at
       members: [{ playerId: 'p1', nickname: 'Ana', avatar: null, isHost: true, isActive: true }],
     }, { headers: { Date: new Date(now + 120000).toUTCString() } });
   });
-  expect((await getRoom('ABC123')).clockOffsetMs).toBe(elapsed < 3000 ? 120500 + elapsed / 2 : undefined);
+  expect((await getRoom('ABC123')).clock).toEqual(elapsed < 3000
+    ? { offsetMs: 120500 + elapsed / 2, measuredAt: elapsed } : undefined);
 });

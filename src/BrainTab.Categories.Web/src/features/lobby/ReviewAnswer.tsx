@@ -37,7 +37,7 @@ export function ReviewAnswer({ room, roundId, columnId, item, closed, expire, re
     const review = room.round?.review;
     if (!review || !currentColumn(client.getQueryData<Room>(['room', room.roomCode]))) return;
     const deadline = Date.parse(review.endsAt);
-    if (busy.current || own || item.myVote != null || !item.canVote || closed || !remainingMs(deadline, room.clockOffsetMs)) return;
+    if (busy.current || own || item.myVote != null || !item.canVote || closed || !remainingMs(deadline, room.clock?.offsetMs)) return;
     busy.current = true;
     setPending(true);
     setError('');

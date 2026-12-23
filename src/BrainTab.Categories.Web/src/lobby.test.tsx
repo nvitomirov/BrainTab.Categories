@@ -505,6 +505,30 @@ it('samples the start response and uses a valid zero offset when the device cloc
   await waitFor(() => expect(screen.getByRole('timer').textContent).toBe('01:30'));
 });
 
+const delayedStarts = [[-120000, false], [120000, false], [120000, true]] as const;
+it.each(delayedStarts)('keeps the newer GET clock after late start (offset %i, tie %s)', async (offset, tied) => {
+  if (tied) vi.spyOn(performance, 'now').mockReturnValue(10);
+  const now = vi.spyOn(Date, 'now').mockReturnValue(localTime);
+  const server = localTime + offset;
+  const snapshot = { ...active, round: { ...round, endsAt: new Date(server + 90000).toISOString() } };
+  const start = Response.json({ snapshot, mock: false }, serverHeaders(server));
+  let release!: () => void;
+  vi.spyOn(start, 'json').mockImplementation(() => new Promise(resolve => {
+    release = () => resolve({ snapshot, mock: false });
+  }));
+  const request = visit('/room/ABC123', Response.json({ ...room, members: [host, guest] }), start);
+  fireEvent.click(await screen.findByRole('button', { name: 'Pokreni rundu' }));
+  await waitFor(() => expect(release).toBeDefined());
+  now.mockReturnValue(server);
+  request.mockResolvedValueOnce(Response.json(snapshot, serverHeaders(server)));
+  await act(async () => { await vi.mocked(watchRoom).mock.calls.at(-1)![2](snapshot.stateVersion); });
+  await screen.findByText('01:30');
+  await act(async () => { release(); });
+  // Flush the queued React Query notification before checking the displayed clock.
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+  expect(screen.getByRole('timer').textContent).toBe('01:30');
+});
+
 it('uses server time for rejoin deadlines and immediately replaces an expired review clock', async () => {
   vi.spyOn(Date, 'now').mockReturnValue(localTime);
   const server = localTime - 120000;
@@ -1233,6 +1257,73 @@ it('never assumes missing private answers mean empty cells', async () => {
   await screen.findByRole('alert');
   expect(next).toHaveBeenCalledTimes(3);
   expect(sessionStorage.getItem('roundDraft')).toContain('Ada');
+});
+
+it('rechecks the room on wake when the device clock was set back while hidden', async () => {
+  const now = vi.spyOn(Date, 'now').mockReturnValue(localTime);
+  const server = localTime - 120000;
+  const snapshot = { ...active, round: { ...round, endsAt: new Date(server + 60000) } };
+  const request = visit('/room/ABC123', Response.json(snapshot, serverHeaders(server)));
+  await screen.findByText('01:00');
+  const [, , refresh, , wake] = vi.mocked(watchRoom).mock.calls.at(-1)!;
+  wake!.addEventListener('resume', () => { void refresh(); });
+  now.mockReturnValue(server + 30000);
+  request.mockResolvedValueOnce(Response.json({ participant: profile, mock: false,
+    expiresAt: new Date(server + 86400000) }))
+    .mockResolvedValueOnce(Response.json(snapshot, serverHeaders(server + 30000)));
+  await act(async () => {
+    document.dispatchEvent(new Event('visibilitychange'));
+    window.dispatchEvent(new Event('focus'));
+  });
+  expect(request.mock.calls.slice(3).map(([url]) => url)).toEqual(['/api/session/renew', '/api/rooms/ABC123']);
+  await screen.findByText('00:30');
+});
+
+it.each(['saved', 'pending'])('verifies the round before unlocking a %s answer after local expiry', async state => {
+  const now = vi.spyOn(Date, 'now').mockReturnValue(localTime);
+  const snapshot = { ...active, round: { ...round, endsAt: new Date(localTime + 60000) } };
+  const request = visit('/room/ABC123', Response.json(snapshot, serverHeaders(localTime)));
+  const input = await screen.findByRole<HTMLInputElement>('textbox');
+  if (state === 'saved') request.mockImplementationOnce(saved);
+  fireEvent.change(input, { target: { value: 'Ada' } });
+  if (state === 'saved') await waitFor(() => expect(sessionStorage.getItem('roundDraft')).toBeNull());
+  const before = request.mock.calls.length;
+  let complete!: (response: Response) => void;
+  request.mockImplementationOnce(() => new Promise(resolve => { complete = resolve; }));
+  now.mockReturnValue(localTime + 120000);
+  await waitFor(() => expect(input.disabled).toBe(true));
+  now.mockReturnValue(localTime + 10000);
+  await waitFor(() => expect(request.mock.calls.length > before || !input.disabled).toBe(true));
+  expect(input.value).toBe('Ada');
+  expect(input.disabled).toBe(true);
+  expect(request.mock.calls.slice(before).map(([url]) => url)).toEqual(['/api/rooms/ABC123']);
+  const myAnswers = state === 'saved' ? [{ columnId: 'city', answer: 'Ada' }] : [];
+  request.mockImplementationOnce(saved);
+  await act(async () => { complete(Response.json({ ...snapshot, round: { ...snapshot.round, myAnswers } },
+    serverHeaders(localTime + 10000))); });
+  await waitFor(() => expect(input.disabled).toBe(false));
+  await waitFor(() => expect(sessionStorage.getItem('roundDraft')).toBeNull());
+  expect(input.value).toBe('Ada');
+  expect(request.mock.calls.filter(([, options]) => options.method === 'PUT')).toHaveLength(1);
+});
+
+it('keeps writes paused after a failed expiry check until a retry confirms the phase', async () => {
+  const now = vi.spyOn(Date, 'now').mockReturnValue(localTime);
+  const snapshot = { ...active, round: { ...round, endsAt: new Date(localTime + 60000) } };
+  const request = visit('/room/ABC123', Response.json(snapshot), new Response(null, { status: 503 }),
+    Response.json(reviewing(0, true, localTime + 20000)));
+  const input = await screen.findByRole<HTMLInputElement>('textbox');
+  fireEvent.change(input, { target: { value: 'Ada' } });
+  now.mockReturnValue(localTime + 120000);
+  await waitFor(() => expect(input.disabled).toBe(true));
+  now.mockReturnValue(localTime + 10000);
+  const retry = await screen.findByRole('button', { name: 'Pokušaj ponovo' });
+  expect(input.disabled).toBe(true);
+  expect(sessionStorage.getItem('roundDraft')).toContain('Ada');
+  fireEvent.click(retry);
+  await screen.findByText('Kategorija 1 / 2');
+  expect(sessionStorage.getItem('roundDraft')).toBeNull();
+  expect(request.mock.calls.slice(3).map(([url]) => url)).toEqual(['/api/rooms/ABC123', '/api/rooms/ABC123']);
 });
 
 it('preserves a draft through apparent expiry on wake and saves only after clock correction', async () => {

@@ -53,7 +53,7 @@ export function LifecycleControls({ room, action, choose, home, refresh, recover
     <div aria-live="polite" className="empty:hidden game-message">
       {room.members.map(m => m.status === 'disconnected' && m.reconnectDeadline
         ? <p key={m.playerId}>{t('lobby:lostConnection', { name: m.nickname,
-          seconds: secondsUntil(Date.parse(m.reconnectDeadline), room.clockOffsetMs) })}</p>
+          seconds: secondsUntil(Date.parse(m.reconnectDeadline), room.clock?.offsetMs) })}</p>
         : !m.isActive && <p key={m.playerId}>{t('lobby:departed', { name: m.nickname })}</p>)}
       {active.length === 1 && room.phase === 'results' && <p>{t('lobby:waitPlayer', { code: room.roomCode })}</p>}
     </div>

@@ -4,7 +4,7 @@ import { discardDraft } from '../round/draftStorage';
 import { LifecycleControls } from './LifecycleControls';
 import { LiveResults } from '../../screens/LiveResults';
 import { t } from '../../i18n';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router';
 import { QueryClient, QueryClientProvider, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '../../api/http';
@@ -186,14 +186,20 @@ function RoomSession({ expire, wake, checking, onEnd }: RecoveryProps & { onEnd:
       const deadline = data?.phase === 'reviewing' ? data.round?.review?.endsAt
         : data?.phase === 'answering' ? data.round?.endsAt : null;
       if (!deadline) return false;
-      return Math.max(2000, remainingMs(Date.parse(deadline), data?.clockOffsetMs) + 500);
+      return Math.max(2000, remainingMs(Date.parse(deadline), data?.clock?.offsetMs) + 500);
     },
     structuralSharing: (previous, incoming) => {
       const old = previous as Room | undefined;
       const next = incoming as Room;
       if (!old || old.roomId !== next.roomId) return next;
       if (old.stateVersion > next.stateVersion) return old;
-      return next.clockOffsetMs === undefined ? { ...next, clockOffsetMs: old.clockOffsetMs } : next;
+      // Prefer the personalized GET over a delayed start receipt for the same version.
+      const delayedStart = old.stateVersion === next.stateVersion &&
+        old.readStartedAt !== undefined && next.readStartedAt === undefined;
+      const [snapshot, other] = delayedStart ? [old, next] : [next, old];
+      // Compare header arrival times independently. Keep the preferred snapshot's clock on ties.
+      if (!other.clock || (snapshot.clock && snapshot.clock.measuredAt >= other.clock.measuredAt)) return snapshot;
+      return { ...snapshot, clock: other.clock };
     },
     retry: false,
   });
@@ -216,14 +222,14 @@ function RoomSession({ expire, wake, checking, onEnd }: RecoveryProps & { onEnd:
     return () => { current = false; };
   }, [verifying, refetch]);
 
-  function refresh(reason?: unknown) {
+  const refresh = useCallback((reason?: unknown) => {
     if (reason instanceof ApiError && reason.code === 'TIMEOUT') {
       verificationPending.current = true;
       setVerifying(true);
     } else {
       void refetch();
     }
-  }
+  }, [refetch]);
   const [action, choose] = useState<'leave' | 'finish' | null>(null);
   const returnFocus = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
