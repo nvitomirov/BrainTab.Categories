@@ -21,12 +21,20 @@ On the first visit, a player chooses a nickname and optional avatar. With that p
 | Review | Up to 15 seconds per category, 3 seconds if empty |
 | Alphabet | The server copies the selected catalog alphabet when the host creates a room. The initial catalog has 26 English letters and 30 Serbian Latin letters including Č, Ć, Dž, Đ, Lj, Nj, Š and Ž. |
 | Entry | Case-insensitive short code and invitation route containing the code |
+| Room columns | 1–12 columns; keys contain at most 64 Unicode scalar values and labels at most 28 |
+| Answer | At most 100 Unicode scalar values; blank text clears the cell |
 | Return | The same valid session restores the player's place |
 | Host departure | The earliest joined active player takes over the role |
 | Connection loss | The server reserves a disconnected player’s seat for five minutes. The room closes when the last membership ends. |
 
 `RoomConfiguration` enforces the capacity and answer-entry duration ranges above and sets the 15-second review duration. `Room.StartGame` requires the host and at least two players, then changes status to `InGame`. `Round.Start` creates the first timed round.
 
-Before implementation, confirm behavior with one remaining player, answer length limits, and number of extra columns. Accounts, public matchmaking, historical statistics, and LLM validation are deferred to later phases.
+## API request limits
+
+Mutating game commands use a fixed one-minute window, partitioned by authenticated participant and operation. Room creation allows 5 requests, joining allows 10, draft saves allow 120, and each other game command allows 30. A participant exhausting one operation does not consume another participant's or operation's quota.
+
+Oversized input returns HTTP 400 with a stable machine code. Rate exhaustion returns HTTP 429 with `{"code":"RATE_LIMITED","error":"..."}` and an integer `Retry-After` header in seconds. Clients should select localized text by `code`, retain unsaved input and wait for `Retry-After` before retrying.
+
+Before implementation, confirm behavior with one remaining player. Accounts, public matchmaking, historical statistics, and LLM validation are deferred to later phases.
 
 [← Documentation index](../00-index.md)

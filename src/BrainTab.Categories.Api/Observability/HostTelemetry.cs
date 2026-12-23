@@ -2,6 +2,7 @@ using System.Diagnostics;
 using BrainTab.Categories.Api.Deployment;
 using BrainTab.Categories.Api.Observability.Logging;
 using BrainTab.Categories.Application.Diagnostics;
+using BrainTab.Categories.Infrastructure.Diagnostics;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using OpenTelemetry.Metrics;
@@ -29,7 +30,7 @@ internal static class HostTelemetry
                     ["braintab.traffic"] = traffic
                 }))
             .WithMetrics(metrics => metrics
-                .AddMeter("System.Runtime", "Microsoft.AspNetCore.Hosting", "Npgsql", GameTelemetry.MeterName)
+                .AddMeter("System.Runtime", "Microsoft.AspNetCore.Hosting", "Npgsql", GameTelemetry.MeterName, WorkerHealthTracker.MeterName)
                 .AddView(instrument => instrument.Meter.Name switch
                 {
                     "Microsoft.AspNetCore.Hosting" => new MetricStreamConfiguration

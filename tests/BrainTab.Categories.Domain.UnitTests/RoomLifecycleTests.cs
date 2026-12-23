@@ -39,7 +39,7 @@ public class RoomLifecycleTests
         host.Disconnect(now, TimeSpan.FromMinutes(1));
         host.Disconnect(now.AddSeconds(10), TimeSpan.FromMinutes(1));
         host.ReconnectDeadline.Should().Be(now.AddMinutes(1));
-        Assert.Throws<InvalidOperationException>(() => room.Join(Guid.NewGuid()));
+        Assert.Throws<RoomFullException>(() => room.Join(Guid.NewGuid()));
         host.Reconnect(now.AddSeconds(59));
         host.Status.Should().Be(RoomMemberStatus.Connected);
         room.HostMemberId.Should().Be(host.Id);

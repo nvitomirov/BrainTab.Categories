@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using BrainTab.Categories.Application.Diagnostics;
+using BrainTab.Categories.Infrastructure.Diagnostics;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
@@ -15,13 +16,15 @@ public sealed class OutboxDispatcher(
         handlers.ToDictionary(handler => handler.EventType, StringComparer.Ordinal);
 
     public Task<bool> DispatchNextAsync(CancellationToken cancellationToken = default)
-        => DispatchNextAsync(cancellationToken, null);
+        => DispatchNextAsync(cancellationToken, null, null);
 
-    internal async Task<bool> DispatchNextAsync(CancellationToken cancellationToken, Action<Exception>? reportFailure)
+    internal async Task<bool> DispatchNextAsync(CancellationToken cancellationToken, Action<Exception>? reportFailure,
+        WorkerHealth? health)
     {
         if (_handlers.Count == 0)
         {
             GameTelemetry.SetOutboxBacklog(0, TimeSpan.Zero);
+            health?.FailPendingPoll();
             return false;
         }
 
@@ -52,6 +55,7 @@ public sealed class OutboxDispatcher(
             .AsTracking()
             .ToListAsync(cancellationToken);
         var message = messages.SingleOrDefault();
+        health?.Succeeded(message is not null);
         if (message is null)
         {
             return false;

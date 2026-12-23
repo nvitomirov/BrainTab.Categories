@@ -16,10 +16,10 @@ Record the affected environment, UTC interval, release revision, affected operat
 
 ## Workers
 
-1. Check whether the affected worker should run in this deployment. Compare heartbeat, scan errors, pending count, oldest age and processing rate. Distinguish disabled dispatch from a stalled process.
+1. Confirm the instance should be awake and is still exporting. Check [worker gauges](../metrics-catalog.md) by instance and worker. A database-free host reports disabled workers. Check the startup window before investigating a missing first timestamp. If the entire stream is missing, follow [Telemetry](#telemetry).
 2. For overdue rounds, compare deadlines with committed review starts. Check database locks and capacity before scaling. For outbox lag, compare retry schedules, publication errors and event IDs across attempts.
 3. Restore the dependency or failed worker. Preserve pending records and use the existing retry path. Avoid manual publication and edits to finalized results.
-4. Verify the queue drains, each round enters review once, late answers stay rejected and repeated deliveries cause no duplicate effects.
+4. Verify that the last success advances and `worker_stalled` returns to 0, including on empty polls. Check that the queue drains, each round enters review once, late answers stay rejected and repeated deliveries cause no duplicate effects.
 
 ## Live updates
 
