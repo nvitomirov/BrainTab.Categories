@@ -31,7 +31,13 @@ function fixture(fault) {
       if (pathname === prefix + 'prometheus/api/v1/query') {
         assert.ok(query.includes(metric.name));
         const value = fault === 'metric' ? -1 : metric.gauge.dataPoints[0].asDouble;
-        return Response.json({ data: { result: [{ value: [1, String(value)] }] } });
+        const resource = posts['/v1/metrics'].resourceMetrics[0].resource.attributes;
+        const instance = resource.find(a => a.key === 'service.instance.id')?.value.stringValue;
+        const worker = metric.gauge.dataPoints[0].attributes.find(a => a.key === 'worker')?.value.stringValue;
+        assert.equal(instance, 'smoke-instance');
+        assert.equal(worker, 'OutboxWorker');
+        const labels = { instance: fault === 'instance' ? 'collector' : instance, worker: fault === 'worker' ? '' : worker };
+        return Response.json({ data: { result: [{ metric: labels, value: [1, String(value)] }] } });
       }
       if (pathname === prefix + 'loki/loki/api/v1/query_range') {
         assert.ok(query.includes('trace_id="' + span.traceId + '"'));
@@ -62,7 +68,7 @@ test('sends all three OTLP signals, queries private stores through Grafana and i
 
 for (const [fault, error] of Object.entries({
   grafana: /Grafana/, reject: /rejected/, metric: /Prometheus/, log: /Loki/,
-  trace: /Tempo/, privacy: /forbidden/,
+  trace: /Tempo/, privacy: /forbidden/, worker: /Prometheus/, instance: /Prometheus/,
 })) {
   test('rejects ' + fault + ' failures with a specific diagnostic', async () => {
     await assert.rejects(verifySignals(fixture(fault).options), error);

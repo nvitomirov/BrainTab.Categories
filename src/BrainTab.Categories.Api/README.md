@@ -32,7 +32,7 @@ The browser sends the cookie when reading the profile or using the persisted rev
 
 ## Rooms
 
-Use the session cookie from `POST /api/profile` for all room commands and reads. To create a lobby, send `POST /api/rooms` with an optional configuration. Defaults are four players, 90 seconds for entry, 15 seconds per review category, and seven columns. Choose 2–8 players and 30–300 seconds for entry. Custom columns need unique IDs and non-empty names.
+Use the session cookie from `POST /api/profile` for all room commands and reads. To create a lobby, send `POST /api/rooms` with an optional configuration. Defaults are four players, 90 seconds for entry, 15 seconds per review category, and seven columns. Choose 2–8 players and 30–300 seconds for entry. Rooms accept 1–12 columns. Custom columns need unique IDs of at most 64 Unicode scalar values and non-empty names of at most 28.
 
 Read `GET /api/game-languages` before creating a room. Each array entry contains a `locale`, its ordered `alphabet` and ordered `columns` with `id` and `name`. Send the exact locale in `configuration.gameLanguage`. Unknown or incomplete configurations return HTTP 400 on creation. Omit the field for legacy Serbian Latin behavior with the supplied labels. The server resolves built-in names by ID for language-aware clients. Give each custom column a distinct ID such as `custom-<uuid>` to preserve its name even when it matches a built-in label.
 
@@ -71,7 +71,11 @@ Apply `UseUuidCommandIds` before deploying the API and update clients together. 
 
 The shared game phases are `lobby`, `answering`, `reviewing`, `results` and `finished`. The last phase is reserved for game completion.
 
-Invalid input returns HTTP 400. Missing or expired sessions return 401, non-member reads return 403, and unknown codes return 404. Joining a full or started room as a new player returns 409. An unconfigured database returns 503.
+Invalid input returns HTTP 400. Client-safe errors contain stable `code` and English `error` fields; translate by `code`, not by message text. Missing or expired sessions return 401, non-member reads return 403, and unknown codes return 404. Joining a full room returns 409 with `ROOM_FULL`; starting an already started game returns 409 with `GAME_STARTED`. An unconfigured database returns 503.
+
+## Request rates
+
+Game commands use one-minute fixed windows per authenticated participant and operation: create room 5, join room 10, save answer 120, and every other game command 30. Exceeding a quota returns HTTP 429 with `code: "RATE_LIMITED"` and integer `Retry-After` seconds. A client should retain entered data and wait before retrying. Another session or operation has an independent quota. Inactive partitions expire after two minutes and the in-memory store is bounded to 4,096 partitions; `ApiRateLimits__MaxPartitions` can lower or raise that bound up to 100,000. Operators can override a positive limit with `ApiRateLimits__<GameCommand>`, for example `ApiRateLimits__SaveAnswer=120`.
 
 ## Start a game
 
@@ -89,7 +93,7 @@ The hub closes the connection at the session expiry recorded during authenticati
 
 ## Save an answer
 
-Send `PUT /api/rooms/{code}/rounds/{roundId}/answers/{columnId}` with `{ "commandId": "dc8c1657-d307-4013-aac6-c83f8bec1a47", "answer": "Čačak" }`. Use the round UUID and column ID from the room snapshot. The session determines the player. The server preserves nonblank text as entered. Empty or whitespace-only text clears that cell and returns an empty string. Other cells remain unchanged.
+Send `PUT /api/rooms/{code}/rounds/{roundId}/answers/{columnId}` with `{ "commandId": "dc8c1657-d307-4013-aac6-c83f8bec1a47", "answer": "Čačak" }`. Use the round UUID and column ID from the room snapshot. The session determines the player. The server preserves nonblank text as entered, up to 100 Unicode scalar values. Empty or whitespace-only text clears that cell and returns an empty string. Other cells remain unchanged.
 
 A successful save returns `commandId`, `roomCode`, `roundId`, `columnId`, `playerId`, `answer`, `savedAt`, `stateVersion` and `mock: false`. Drafts are private. Saving leaves the shared room version unchanged and sends no SignalR notification. Refresh the room to read your latest `round.myAnswers`.
 

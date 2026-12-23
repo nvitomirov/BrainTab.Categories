@@ -2,6 +2,7 @@ using System.Data.Common;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using System.Net.Http.Json;
+using BrainTab.Categories.Infrastructure.Diagnostics;
 using BrainTab.Categories.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -60,6 +61,42 @@ public sealed class TelemetryTests
         Assert.That(tags["braintab.traffic"], Is.EqualTo(expected));
         Assert.That(tags["service.instance.id"], Is.Not.Empty);
         Assert.That(meters.Attributes, Is.EquivalentTo(traces.Attributes));
+    }
+
+    [Test]
+    public void WorkerGaugesUseTheHostResourceAndOnlyTheWorkerDimension()
+    {
+        using var host = Host();
+        var tracker = host.Services.GetRequiredService<WorkerHealthTracker>();
+        var poll = tracker[WorkerName.OutboxWorker];
+        poll.Start();
+        poll.BeginPoll();
+        poll.Succeeded(false);
+        var provider = host.Services.GetRequiredService<MeterProvider>();
+        Assert.That(provider.ForceFlush(), Is.True);
+        Assert.That(provider.GetResource().Attributes.ToDictionary()["service.instance.id"], Is.Not.Empty);
+        var gauges = metrics.Where(m => m.MeterName == WorkerHealthTracker.MeterName).ToArray();
+        Assert.That(gauges, Has.Length.EqualTo(4));
+        var values = new Dictionary<(string Gauge, string Worker), double>();
+        foreach (var gauge in gauges)
+        {
+            foreach (var point in gauge.GetMetricPoints())
+            {
+                Assert.That(point.Tags.Count, Is.EqualTo(1));
+                foreach (var tag in point.Tags)
+                {
+                    Assert.That(tag.Key, Is.EqualTo("worker"));
+                    values.Add((gauge.Name, (string)tag.Value!), point.GetGaugeLastValueDouble());
+                }
+            }
+        }
+        Assert.That(values[("worker_enabled", "OutboxWorker")], Is.EqualTo(1));
+        Assert.That(values[("worker_poll_status", "OutboxWorker")], Is.EqualTo(2));
+        Assert.That(values[("worker_stalled", "OutboxWorker")], Is.Zero);
+        Assert.That(values[("worker_last_success_timestamp_seconds", "OutboxWorker")],
+            Is.EqualTo(poll.Read().LastSuccess!.Value.ToUnixTimeMilliseconds() / 1000d));
+        Assert.That(values[("worker_enabled", "RoundExpirationWorker")], Is.Zero);
+        Assert.That(values[("worker_enabled", "RoomLifecycleWorker")], Is.Zero);
     }
 
     [Test]

@@ -185,25 +185,28 @@ it.skipIf(!origin)('reviews two categories, restores private votes and starts a 
     }
     const answer = answerBy(snapshot, member.currentPlayerId);
     expect(answer.text).toBe('Atina');
-    await castVote(snapshot, roundId, 'city', answer.answerId, true);
+    const voteId = crypto.randomUUID();
+    const vote = await castVote(snapshot, roundId, 'city', answer.answerId, true, voteId);
+    expect(vote.commandId).toBe(voteId);
     expect(answerBy(await read(), member.currentPlayerId).myVote).toBe(true);
     guest.use();
     const guestCity = await read();
     expect(guestCity.round!.letter).toBe(active.round!.letter);
     expect(guestCity.round!.review!.column).toEqual(columns[0]);
     expect(answerBy(guestCity, member.currentPlayerId).myVote).toBeNull();
-    await castVote(guestCity, roundId, 'city', answerBy(guestCity, active.currentPlayerId).answerId, false);
+    await castVote(guestCity, roundId, 'city', answerBy(guestCity, active.currentPlayerId).answerId, false, crypto.randomUUID());
     expect((await read()).round!.review!.column.id).toBe('country');
     await vi.waitFor(() => expect(reviewing).toHaveBeenCalledWith(expect.objectContaining({
       columnId: 'country', roundId,
     })), { timeout: 30000, interval: 250 });
     host.use();
     expect(await hub.invoke<boolean>('Heartbeat')).toBe(true);
+    expect(await castVote(snapshot, roundId, 'city', answer.answerId, true, voteId)).toEqual(vote);
     const country = await read();
     const nextAnswer = answerBy(country, member.currentPlayerId);
     expect(nextAnswer.text).toBe('Austrija');
     expect(nextAnswer.myVote).toBeNull();
-    await castVote(country, roundId, 'country', nextAnswer.answerId, false);
+    await castVote(country, roundId, 'country', nextAnswer.answerId, false, crypto.randomUUID());
     await hub.stop();
     await hub.start();
     await hub.invoke('Subscribe', room.roomCode);
@@ -214,7 +217,7 @@ it.skipIf(!origin)('reviews two categories, restores private votes and starts a 
     guest.use();
     const guestCountry = await read();
     expect(answerBy(guestCountry, member.currentPlayerId).myVote).toBeNull();
-    await castVote(guestCountry, roundId, 'country', answerBy(guestCountry, active.currentPlayerId).answerId, false);
+    await castVote(guestCountry, roundId, 'country', answerBy(guestCountry, active.currentPlayerId).answerId, false, crypto.randomUUID());
     expect((await read()).phase).toBe('results');
     await vi.waitFor(() => expect(ready).toHaveBeenCalled(), { timeout: 30000, interval: 250 });
     const final = await read();

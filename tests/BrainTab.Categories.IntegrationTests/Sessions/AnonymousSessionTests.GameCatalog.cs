@@ -101,7 +101,8 @@ public sealed partial class AnonymousSessionTests
         foreach (var locale in new[] { "fr-FR", "es-ES", "it-IT", "pt-PT", "nl-NL", "unknown" })
         {
             available!.Should().NotContain(x => x.GetProperty("locale").GetString() == locale);
-            using var response = await host.PostAsJsonAsync("/api/rooms", new
+            using var invalidHost = CreateClient(app, (await CreateProfileAsync(client, $"Player-{locale}")).Token);
+            using var response = await invalidHost.PostAsJsonAsync("/api/rooms", new
             {
                 commandId = Guid.NewGuid(), configuration = new { gameLanguage = locale }
             });

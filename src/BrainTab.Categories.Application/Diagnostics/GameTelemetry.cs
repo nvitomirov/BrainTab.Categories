@@ -1,0 +1,58 @@
+using System.Diagnostics.Metrics;
+
+namespace BrainTab.Categories.Application.Diagnostics;
+
+public static class GameTelemetry
+{
+    public const string MeterName = "BrainTab.Categories.Game";
+    private static readonly Meter TelemetryMeter = new(MeterName);
+    private static readonly Histogram<double> CommandDuration =
+        TelemetryMeter.CreateHistogram<double>("game_command_duration_seconds", "s");
+    private static readonly Histogram<double> RoundTransitionDelay =
+        TelemetryMeter.CreateHistogram<double>("game_round_transition_delay_seconds", "s");
+    private static readonly Histogram<double> OutboxDispatchDuration =
+        TelemetryMeter.CreateHistogram<double>("outbox_dispatch_duration_seconds", "s");
+
+    private static long roundPending;
+    private static double roundOldestAge;
+    private static long outboxPending;
+    private static double outboxOldestAge;
+
+    static GameTelemetry()
+    {
+        TelemetryMeter.CreateObservableGauge("round_expiration_pending",
+            () => new Measurement<long>(Volatile.Read(ref roundPending)));
+        TelemetryMeter.CreateObservableGauge("round_expiration_oldest_age_seconds",
+            () => new Measurement<double>(Volatile.Read(ref roundOldestAge)), "s");
+        TelemetryMeter.CreateObservableGauge("outbox_pending_messages",
+            () => new Measurement<long>(Volatile.Read(ref outboxPending)));
+        TelemetryMeter.CreateObservableGauge("outbox_oldest_message_age_seconds",
+            () => new Measurement<double>(Volatile.Read(ref outboxOldestAge)), "s");
+    }
+
+    public static void RecordCommand(string command, string outcome, TimeSpan duration)
+        => CommandDuration.Record(Seconds(duration),
+            new KeyValuePair<string, object?>("command", command),
+            new KeyValuePair<string, object?>("outcome", outcome));
+
+    public static void RecordRoundTransition(TimeSpan delay)
+        => RoundTransitionDelay.Record(Seconds(delay));
+
+    public static void RecordOutboxDispatch(string outcome, TimeSpan duration)
+        => OutboxDispatchDuration.Record(Seconds(duration),
+            new KeyValuePair<string, object?>("outcome", outcome));
+
+    public static void SetRoundBacklog(long pending, TimeSpan oldestAge)
+    {
+        Volatile.Write(ref roundPending, Math.Max(0, pending));
+        Volatile.Write(ref roundOldestAge, Seconds(oldestAge));
+    }
+
+    public static void SetOutboxBacklog(long pending, TimeSpan oldestAge)
+    {
+        Volatile.Write(ref outboxPending, Math.Max(0, pending));
+        Volatile.Write(ref outboxOldestAge, Seconds(oldestAge));
+    }
+
+    private static double Seconds(TimeSpan value) => Math.Max(0, value.TotalSeconds);
+}

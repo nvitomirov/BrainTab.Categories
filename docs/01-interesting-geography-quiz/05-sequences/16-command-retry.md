@@ -54,6 +54,26 @@ response even after the category changes or results become available. Reusing
 the UUID for a different request returns HTTP 409. A new UUID cannot change a
 final vote.
 
+The client locks voting while it checks the room after a failed vote. A
+timeout, network failure, invalid success response, HTTP 408 or server error
+leaves the outcome uncertain. The client keeps the command UUID in memory
+for that answer. Reconnecting does not submit a vote.
+
+- A non-null `myVote` confirms the decision, including a rejection (`false`).
+  A late room snapshot with a missing vote cannot clear it, even when the
+  public room version has not changed.
+- If the check fails, voting stays locked until a successful refresh. If the
+  vote is still missing and voting is open, the player can click again.
+  Repeating the same uncertain decision reuses its UUID. Changing the
+  decision or retrying after a definitive rejection starts a new command.
+- A conflict alone does not establish that voting has closed. The client
+  checks the current category, voting eligibility and deadline.
+
+Votes and retries are scoped to the current session, room, membership,
+round, column and answer. A late receipt cannot change another category.
+Reloading the page discards pending UUIDs and restores confirmed votes
+from the server.
+
 The server serializes commands for the participant and checks the receipt before
 checking the current review. For a new command it locks the room, verifies active
 membership, then locks and reloads the round. The vote, any category transition,
