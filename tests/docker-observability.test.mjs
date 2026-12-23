@@ -1,12 +1,18 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { accessSync } from 'node:fs';
+import { accessSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 
 const directory = fileURLToPath(new URL('../docker/', import.meta.url));
 const overlay = 'compose.observability.yaml';
 const monitoring = ['collector', 'grafana', 'loki', 'prometheus', 'tempo'];
+
+test('Collector retains the worker metric dimension without expanding log or trace labels', () => {
+  const config = readFileSync(new URL('../observability/collector/config.yaml', import.meta.url), 'utf8');
+  assert.ok(config.includes('keep_keys(datapoint.attributes, ["workload", "worker"])'));
+  for (const signal of ['log', 'span']) assert.ok(config.includes(`keep_keys(${signal}.attributes, ["workload"])`));
+});
 
 function config(files, password = 'test-only') {
   const env = { ...process.env, COMPOSE_DISABLE_ENV_FILE: '1', POSTGRES_PASSWORD: 'test-only',

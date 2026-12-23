@@ -3,6 +3,7 @@ using System.Text.Json;
 using BrainTab.Categories.Api.Realtime;
 using BrainTab.Categories.Application.Abstractions;
 using BrainTab.Categories.Infrastructure.Persistence.Rooms;
+using BrainTab.Categories.Infrastructure.Diagnostics;
 using Moq;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
@@ -42,7 +43,8 @@ public class LoggingTests
             });
             await using var services = new ServiceCollection().AddSingleton(lifecycle.Object).BuildServiceProvider();
             using var worker = new RoomLifecycleWorker(services.GetRequiredService<IServiceScopeFactory>(),
-                new LifecycleSettings { WorkerIntervalSeconds = 1 }, factory.CreateLogger<RoomLifecycleWorker>());
+                new LifecycleSettings { WorkerIntervalSeconds = 1 }, factory.CreateLogger<RoomLifecycleWorker>(),
+                TimeProvider.System, host.Services.GetRequiredService<WorkerHealthTracker>());
             await worker.StartAsync(CancellationToken.None);
             try { await nextSweep.Task.WaitAsync(TimeSpan.FromSeconds(15)); }
             finally { await worker.StopAsync(CancellationToken.None); }

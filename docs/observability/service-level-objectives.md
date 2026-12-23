@@ -27,10 +27,16 @@ These thresholds are starting values for staging. Calibrate them with baseline a
 | Database pool saturation | In-use connections exceed 85% of configured capacity for 5 min | Warning | [API and database](runbooks/README.md#api-and-database) |
 | Round expiration delayed | Oldest overdue round exceeds 5 s on two consecutive checks | High | [Workers](runbooks/README.md#workers) |
 | Outbox backlog | Oldest pending event exceeds 30 s with dispatch enabled | High | [Workers](runbooks/README.md#workers) |
-| Worker stopped | Expected worker has no successful poll for 1 min after startup grace | Critical | [Workers](runbooks/README.md#workers) |
+| Worker stopped | Expected, awake instance reports [a stalled worker](#worker-freshness) | Critical | [Workers](runbooks/README.md#workers) |
 | Reconnect failures | Over 1% of completed episodes fail in 10 min | Warning | [Live updates](runbooks/README.md#live-updates) |
 | Telemetry missing | Expected target or heartbeat absent for 2 min | High | [Telemetry](runbooks/README.md#telemetry) |
 
 An outbox retry can legitimately wait up to 60 seconds. Show the next eligible retry time and sustained backlog growth when evaluating a 30-second breach. Revisit the threshold if expected retries repeatedly trigger it.
 
 Group notifications by environment, service and incident. Suppress dependent symptoms during a confirmed database outage. Route critical incidents to the designated responder, high severity to the service owner and warnings to a review queue. Include time range, dashboard link, current value and runbook. Test firing and recovery with a local receiver before enabling external delivery. Use independent monitoring for complete monitoring-stack outages.
+
+### Worker freshness
+
+Evaluate `worker_stalled == 1` separately for each enabled worker on each expected, awake instance. The gauge already includes the timeout. A second one-minute hold would delay detection. Use fresh samples and exclude [scheduled sleep](../deployment/render-supabase.md#sleep-restart-and-operating-limits) and retired instances. Route unexpected loss of the entire stream to the telemetry rule.
+
+The first 30 seconds after worker start are a grace period. Without any successful poll, a stall begins strictly after 90 seconds from start. Once a poll succeeds, the deadline is 60 seconds from that success, including successes during startup. Exactly 60 seconds is still healthy. The next successful check clears the stall immediately, even with an empty queue. Elapsed time uses the monotonic clock. Collection and export intervals determine when a change becomes visible. Keep normal polling intervals below the timeout.
