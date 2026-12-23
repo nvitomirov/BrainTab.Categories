@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ApiError, post, request } from './http';
+import { sampleClock, type ClockSample } from '../shared/serverClock';
 
 const id = z.string().min(1);
 const alphabet = z.array(z.string().trim().min(1)).nonempty().refine(items => new Set(items).size === items.length);
@@ -76,10 +77,19 @@ const snapshot = z.object({
   }
 });
 const command = z.object({ snapshot, mock: z.literal(false) });
-export type Room = z.infer<typeof snapshot> & { clockOffsetMs?: number };
+export type Room = z.infer<typeof snapshot> & { clock?: ClockSample; readStartedAt?: number };
 
 export type GameLanguage = Room['configuration']['gameLanguage'];
 export type RoomColumn = Room['configuration']['columns'][number];
+
+export function isTransientRoomError(error: unknown) {
+  return error instanceof ApiError && (error.code === 'TIMEOUT' || error.code === 'NETWORK_ERROR' ||
+    error.status === 408 || error.status >= 500);
+}
+
+export function isUncertainRoomCommand(error: unknown) {
+  return isTransientRoomError(error) || (error instanceof ApiError && error.code === 'INVALID_RESPONSE');
+}
 
 function checkCode(code: string) {
   if (!codePattern.test(code)) throw new ApiError(0, 'INVALID_CODE');
@@ -104,21 +114,19 @@ export function prepareJoinRoom(code: string) {
 
 export async function getRoom(code: string, signal?: AbortSignal): Promise<Room> {
   checkCode(code);
-  let clockOffsetMs = 0;
+  const readStartedAt = performance.now();
+  let clock: ClockSample | undefined;
   const data = await request('loadRoom', '/rooms/' + code, snapshot.refine(room => room.roomCode === code),
-    { signal }, (date, elapsedMs) => {
-      // HTTP Date has whole-second precision. Ignore small differences and slow samples.
-      const delta = Date.parse(date ?? '') + 500 + elapsedMs / 2 - Date.now();
-      if (Number.isFinite(delta) && Math.abs(delta) > 1000 && elapsedMs < 3000) clockOffsetMs = delta;
-    });
-  return { ...data, clockOffsetMs };
+    { signal }, (date, elapsedMs) => { clock = sampleClock(date, elapsedMs); });
+  return { ...data, clock, readStartedAt };
 }
 
-
-export async function startRound(code: string, commandId: string) {
+export async function startRound(code: string, commandId: string): Promise<Room> {
+  let clock: ClockSample | undefined;
   const result = await request('startRound', '/rooms/' + code + '/start',
-    command.refine(data => data.snapshot.roomCode === code && !!data.snapshot.round), post({ commandId }));
-  return result.snapshot;
+    command.refine(data => data.snapshot.roomCode === code && !!data.snapshot.round), post({ commandId }),
+    (date, elapsedMs) => { clock = sampleClock(date, elapsedMs); });
+  return { ...result.snapshot, clock };
 }
 
 export function saveAnswer(code: string, roundId: string, columnId: string, answer: string, commandId: string) {
@@ -136,8 +144,7 @@ export function submitAnswers(code: string, roundId: string, commandId: string) 
   }), post({ commandId }));
 }
 
-export function castVote(room: Room, roundId: string, columnId: string, answerId: string, accepted: boolean) {
-  const commandId = crypto.randomUUID();
+export function castVote(room: Room, roundId: string, columnId: string, answerId: string, accepted: boolean, commandId: string) {
   return request('vote', '/rooms/' + room.roomCode + '/rounds/' + roundId + '/reviews/' + answerId + '/votes',
     z.object({
       mock: z.literal(false), commandId: z.literal(commandId), roomCode: z.literal(room.roomCode),

@@ -7,6 +7,7 @@ import { CreateRoomScreen } from '../screens/CreateRoomScreen';
 import { JoinRoomScreen } from '../screens/JoinRoomScreen';
 import { WaitingRoomScreen } from '../screens/WaitingRoomScreen';
 import { RoundScreen } from '../screens/RoundScreen';
+import { useCountdown } from '../hooks/useCountdown';
 import { VotingCard, VotingScreen } from '../screens/VotingScreen';
 import { ResultsScreen } from '../screens/ResultsScreen';
 import type { RoomStateView } from '../shared/gameTypes';
@@ -52,6 +53,7 @@ export function DesignPreview({ screen }: { screen: string }) {
 function PreviewContent({ screen, room, playerId }: { screen: string; room: RoomStateView; playerId: string }) {
   useTranslation();
   const offline = screen === 'round-offline';
+  const countdown = useCountdown(offline || screen === 'round' ? room.phaseEndsAt : null, 0);
   const closed = screen === 'voting-closed';
   const tie = screen === 'results-tie';
   switch (screen) {
@@ -69,7 +71,7 @@ function PreviewContent({ screen, room, playerId }: { screen: string; room: Room
     case 'round-offline':
     case 'round': return <RoundScreen room={{ ...room, phase: 'answering' }} playerId={playerId}
       pendingColumns={new Set(offline ? Object.keys(room.myAnswers) : [])}
-      connectionStatus={offline ? 'reconnecting' : 'connected'} autosaveState={offline ? 'idle' : 'saved'} clockOffsetMs={0}
+      connectionStatus={offline ? 'reconnecting' : 'connected'} autosaveState={offline ? 'idle' : 'saved'} countdown={countdown}
       onUpdateAnswer={noop} onFinishEarly={noop} />;
     case 'voting-closed':
     case 'voting': return <VotingScreen letter={room.letter} category="Grad" position={1}

@@ -1,4 +1,5 @@
 using BrainTab.Categories.Infrastructure.Persistence;
+using BrainTab.Categories.Infrastructure.Diagnostics;
 using BrainTab.Categories.Infrastructure.Persistence.Outbox;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
@@ -52,5 +53,8 @@ public class OutboxWorkerTests
 
         worker.ExecuteTask!.IsCompleted.Should().BeTrue();
         worker.ExecuteTask.IsFaulted.Should().BeFalse();
+        var poll = provider.GetRequiredService<WorkerHealthTracker>()[WorkerName.OutboxWorker].Read();
+        poll.Status.Should().Be(PollStatus.Failed);
+        poll.LastSuccess.Should().BeNull();
     }
 }

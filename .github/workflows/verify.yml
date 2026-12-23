@@ -86,7 +86,17 @@ jobs:
           node scripts/version.mjs check
           node --test tests/version.test.mjs
       - run: npm ci --prefix src/BrainTab.Categories.Web
-      - run: node --test tests/visual-studio.test.mjs tests/docker-compose.test.mjs tests/render-deploy.test.mjs
+      - run: >-
+          node --test tests/visual-studio.test.mjs tests/docker-compose.test.mjs tests/render-deploy.test.mjs
+          tests/signalr-recipient-tracker.test.mjs
+      - name: Evaluate Prometheus alert firing and recovery
+        run: >-
+          docker run --rm
+          --volume "$PWD/observability/prometheus:/rules:ro"
+          --workdir /rules
+          --entrypoint promtool
+          prom/prometheus:v3.8.0
+          test rules worker-alerts.test.yaml
       - name: Build and test encrypted backup and restore with a disposable database
         run: |
           docker build -f docker/backup/Dockerfile -t categories-backup:test .

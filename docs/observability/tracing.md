@@ -2,6 +2,14 @@
 
 Use W3C trace context across supported HTTP boundaries. Validate incoming context and keep authorization independent of it. Start a fresh root when context is absent or invalid. Do not forward arbitrary baggage.
 
+## Current API spans
+
+The API enriches the existing ASP.NET Core server activity with the HTTP method, route template and response status. Unmatched requests use a fixed label. It clears incoming trace state and baggage before application code runs. The request span shares the trace and span IDs used by request logs.
+
+For each EF Core command against PostgreSQL, [HostTelemetry](../../src/BrainTab.Categories.Api/Observability/HostTelemetry.cs) creates one client span from the terminal event's start time and duration. The span uses a constant name, the database system and a bounded error or cancellation indication. It never reads command text, parameters or exception messages. Driver activities stay outside the trace provider. Npgsql owns the [duration histogram](metrics-catalog.md#in-process-api-measurements).
+
+Run `dotnet test BrainTab.Categories.sln --configuration Release --filter FullyQualifiedName~TelemetryTests` to check the in-memory exports. The PostgreSQL cases require Docker and execute one parameterized statement per request with background polling disabled.
+
 ## Example future start-game flow
 
 ```text

@@ -1,7 +1,7 @@
 import { logger } from '../../observability/logger';
 import { VotingScreen } from '../../screens/VotingScreen';
 import { t } from '../../i18n';
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ReviewAnswer } from './ReviewAnswer';
 import { useAnswerDraft } from '../round/useAnswerDraft';
 import type { ActiveRound, Room } from '../../api/rooms';
@@ -18,9 +18,28 @@ type Props = {
   expire: () => void;
 };
 
-export function ActiveGame({ room, round, offline, invalidSnapshot, refreshing, refresh, expire }: Props) {
+function useRoundCountdown({ room, round, offline, refresh }: Props) {
+  const estimate = useCountdown(Date.parse(round.review?.endsAt ?? round.endsAt), room.clock?.offsetMs ?? 0);
+  const [expiredAt, setExpiredAt] = useState<number | null>(null);
+  const expired = room.phase === 'answering' && estimate.secondsLeft === 0;
+  // A wall-clock change can make an expired timer positive without a new room read.
+  // Keep both the form and writer locked until a GET started after expiry confirms it.
+  const needsRead = room.phase === 'answering' && expiredAt !== null &&
+    (room.readStartedAt === undefined || room.readStartedAt <= expiredAt);
+  useLayoutEffect(() => {
+    if (!needsRead) setExpiredAt(expired ? performance.now() : null);
+  }, [expired, needsRead]);
+  useEffect(() => {
+    if (needsRead && !expired && !offline) refresh();
+  }, [needsRead, expired, offline, refresh]);
+  return needsRead ? { secondsLeft: 0, formatted: '00:00' } : estimate;
+}
+
+export function ActiveGame(props: Props) {
+  const { room, round, offline, invalidSnapshot, refreshing, refresh, expire } = props;
   const review = round.review;
-  const { secondsLeft, formatted } = useCountdown(Date.parse(review?.endsAt ?? round.endsAt), room.clockOffsetMs ?? 0);
+  const countdown = useRoundCountdown(props);
+  const { secondsLeft, formatted } = countdown;
   // Block new commands during a normal refresh without cancelling an in-flight save or submission.
   const draft = useAnswerDraft({ room, round, offline: offline && !refreshing, closed: !!review || secondsLeft === 0, expire, refresh });
   const { submitted, sending, error, saving } = draft;
@@ -45,7 +64,7 @@ export function ActiveGame({ room, round, offline, invalidSnapshot, refreshing, 
       formatted={formatted} offline={offline} closed={!secondsLeft}>
       {empty ? <p>{t('review:none')}</p> : [...own, ...others].map(item => <ReviewAnswer key={JSON.stringify([review.column.id, item.answerId])}
         room={room} roundId={round.roundId} columnId={review.column.id} item={item}
-        closed={offline || !secondsLeft} expire={expire} refresh={refresh} />)}
+        offline={offline} closed={!secondsLeft} expire={expire} refresh={refresh} />)}
     </VotingScreen>;
   }
 
@@ -56,13 +75,13 @@ export function ActiveGame({ room, round, offline, invalidSnapshot, refreshing, 
     players: room.members.map(m => ({
       id: m.playerId, submittedRound: m.playerId === room.currentPlayerId ? submitted : m.submittedRound,
     })),
-    roundNumber: round.number, letter: round.letter, phaseEndsAt: Date.parse(round.endsAt),
+    roundNumber: round.number, letter: round.letter,
     categories: columns.map(c => c.id), myAnswers: draft.answers,
   }} labels={Object.fromEntries(columns.map(c => [c.id, c.name]))}
     playerId={room.currentPlayerId} sending={sending} retry={draft.retry && !submitted && !sending}
     error={error && t(`errors:${error}`)} connectionStatus={offline ? 'reconnecting' : 'connected'}
     autosaveState={error ? 'error' : saving ? 'saving' : draft.unsaved ? 'idle' : 'saved'}
-    clockOffsetMs={room.clockOffsetMs ?? 0}
+    countdown={countdown}
     pendingColumns={draft.pendingColumns}
     conflicts={draft.conflicts} onResolve={draft.resolve}
     notice={!draft.persisted ? t('game:storageFailed') : draft.unsaved && offline ? t('game:localDraft')

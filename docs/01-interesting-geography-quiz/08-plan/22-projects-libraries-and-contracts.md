@@ -17,7 +17,7 @@ The solution contains nine .NET projects. See the [current project diagram](../0
 | Current | `BrainTab.Categories.IntegrationTests` | Tests transaction rollback and event dispatch | NUnit, Testcontainers, PostgreSQL |
 | Planned | `apps/web` | React SPA for mobile and desktop | TypeScript, Vite, React Router, React Hook Form, Zod |
 | Planned | `apps/web` state and transport | HTTP commands, room snapshots, local drafts, live connection | TanStack Query, Zustand, SignalR JavaScript client; service names remain proposals |
-| Planned expansion | `BrainTab.Categories.Api` | Limit request rates | ASP.NET Core middleware |
+| Current | `BrainTab.Categories.Api` | Bound game command rates per participant and operation | ASP.NET Core rate limiting middleware; stable error codes and `Retry-After` |
 | Planned | `BrainTab.Categories.Contracts` | Input commands, responses, snapshots, and events | Command ID, round ID, state version, validation errors |
 | Planned expansion | `BrainTab.Categories.Infrastructure` | Redis coordination and SignalR publishing | StackExchange.Redis, SignalR Redis backplane |
 | Planned | Round deadline worker | Delayed transitions and abandoned rooms | .NET BackgroundService using application handlers |
@@ -33,6 +33,10 @@ A new player first chooses a nickname and optional avatar, then creates or joins
 In the target design, the API identifies the anonymous session through a secure HttpOnly cookie. It checks membership and permissions for every command, read, and subscription. Before review, only the author can receive their answer text. A shared SignalR event carries a public phase or version change. After reconnecting, the client rejoins an authorized group and loads a personalized snapshot. Protected answers require a private caching policy.
 
 PostgreSQL owns persistent state, deadlines, points, and command receipts. Redis holds short-lived presence data, cache, and coordination between instances. Results are published only after a successful transaction. A missed notification is resolved by rereading the database through the API. A worker in a separate process uses the same configured SignalR backplane to publish or delegates publishing to the API process.
+
+## Error contract
+
+Client-safe failures use a JSON object with stable `code` and human-readable `error`. Input boundaries use `INVALID_ROOM_CONFIGURATION`, `COLUMN_ID_TOO_LONG` or `ANSWER_TOO_LONG`; other invalid requests use `INVALID_REQUEST`. Room-capacity and repeated-start conflicts use `ROOM_FULL` and `GAME_STARTED`. Other conflicts use `CONFLICT` unless a more specific existing code applies, such as `INACTIVE_GAME_TAB`. Rate exhaustion uses `RATE_LIMITED` with HTTP 429 and `Retry-After` seconds. UI translations must depend on `code`, not the English `error` text.
 
 ## Plan references
 

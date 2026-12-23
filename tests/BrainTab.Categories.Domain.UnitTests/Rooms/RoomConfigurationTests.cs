@@ -86,4 +86,37 @@ public class RoomConfigurationTests
         create.Should().Throw<ArgumentOutOfRangeException>()
             .WithParameterName("roundDuration");
     }
+    [Test]
+    public void Create_AcceptsTheMaximumColumnCountAndLengths()
+    {
+        var columns = Enumerable.Range(0, 12)
+            .Select(index => new RoomColumn(index == 0 ? new string('k', 64) : $"column-{index}",
+                index == 0 ? new string('ž', 28) : $"Column {index}"))
+            .ToArray();
+
+        var configuration = TestGame.Configuration(columns: columns);
+
+        configuration.Columns.Should().HaveCount(12);
+    }
+
+    [Test]
+    public void Create_RejectsMoreThanTwelveColumns()
+    {
+        var columns = Enumerable.Range(0, 13).Select(index => new RoomColumn($"column-{index}", $"Column {index}")).ToArray();
+
+        Action create = () => TestGame.Configuration(columns: columns);
+
+        create.Should().Throw<ArgumentException>().WithParameterName("columns");
+    }
+
+    [TestCase(65, 1)]
+    [TestCase(1, 29)]
+    public void Create_RejectsOversizedColumnText(int keyLength, int labelLength)
+    {
+        Action create = () => TestGame.Configuration(columns:
+            [new RoomColumn(new string('k', keyLength), new string('ž', labelLength))]);
+
+        create.Should().Throw<ArgumentException>().WithParameterName("columns");
+    }
+
 }

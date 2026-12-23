@@ -2,6 +2,7 @@ import { ApiError } from '../../api/http';
 import { useEffect, useState } from 'react';
 import { changeMembership, type Room } from '../../api/rooms';
 import { t } from '../../i18n';
+import { secondsUntil } from '../../shared/serverClock';
 
 type Props = {
   recovering: boolean;
@@ -14,7 +15,7 @@ type Props = {
 };
 
 export function LifecycleControls({ room, action, choose, home, refresh, recovering, expire }: Props) {
-  const [now, setNow] = useState(Date.now);
+  const [, setTick] = useState(0);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const [ids] = useState(() => ({ leave: crypto.randomUUID(), finish: crypto.randomUUID() }));
@@ -22,7 +23,7 @@ export function LifecycleControls({ room, action, choose, home, refresh, recover
   const waiting = active.some(m => m.reconnectDeadline);
   useEffect(() => {
     if (!waiting) return;
-    const timer = setInterval(() => setNow(Date.now()), 1000);
+    const timer = setInterval(() => setTick(tick => tick + 1), 1000);
     return () => clearInterval(timer);
   }, [waiting]);
   function cancel() {
@@ -52,7 +53,7 @@ export function LifecycleControls({ room, action, choose, home, refresh, recover
     <div aria-live="polite" className="empty:hidden game-message">
       {room.members.map(m => m.status === 'disconnected' && m.reconnectDeadline
         ? <p key={m.playerId}>{t('lobby:lostConnection', { name: m.nickname,
-          seconds: Math.max(0, Math.ceil((Date.parse(m.reconnectDeadline) - now) / 1000)) })}</p>
+          seconds: secondsUntil(Date.parse(m.reconnectDeadline), room.clock?.offsetMs) })}</p>
         : !m.isActive && <p key={m.playerId}>{t('lobby:departed', { name: m.nickname })}</p>)}
       {active.length === 1 && room.phase === 'results' && <p>{t('lobby:waitPlayer', { code: room.roomCode })}</p>}
     </div>

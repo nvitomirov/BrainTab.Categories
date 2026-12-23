@@ -53,6 +53,17 @@ it.each([
   await expect(read(phase, data)).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
 });
 
+it('rejects duplicate answer IDs but allows identical text from different players', async () => {
+  const guest = { ...member, playerId: 'guest', nickname: 'Iva', isHost: false };
+  const other = { ...answer, authorId: guest.playerId, authorNickname: guest.nickname, canVote: true };
+  const readReview = (answerId: string) => read('reviewing', {
+    ...voting, review: { ...review, answers: [answer, { ...other, answerId }] },
+  }, { members: [member, guest] });
+
+  await expect(readReview('b')).resolves.toMatchObject({ phase: 'reviewing' });
+  await expect(readReview(answer.answerId)).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
+});
+
 it.each(['hostPlayerId', 'currentPlayerId'])('requires membership for %s', async key => {
   await expect(read('lobby', null, { [key]: 'other' })).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
 });

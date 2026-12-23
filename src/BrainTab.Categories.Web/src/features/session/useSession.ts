@@ -66,14 +66,18 @@ export function useSession() {
     let cancelled = false;
     let pending = false;
     let recovering = false;
-    let lastCheck = Date.now();
+    const checkTime = () => ({ wall: Date.now(), monotonic: performance.now() });
+    let lastCheck = checkTime();
     let timer = window.setTimeout(refresh, Math.min(day, delay));
     const current = () => !cancelled && activeVersion === requestVersion.current;
 
     function onWake(event: Event) {
       if (!current() || document.hidden) return;
+      // A device clock adjustment can hide elapsed time. Skip only when both clocks agree the check is recent.
+      const elapsed = Date.now() - lastCheck.wall;
+      const recent = elapsed >= 0 && elapsed < 15_000 && performance.now() - lastCheck.monotonic < 15_000;
       if (event.type !== 'online' && !('persisted' in event && event.persisted)
-        && Date.now() - lastCheck < 15_000 && !pending) return;
+        && recent && !pending) return;
       if (!recovering) {
         recovering = true;
         setChecking(true);
@@ -86,7 +90,7 @@ export function useSession() {
       if (!current() || pending) return;
       pending = true;
       window.clearTimeout(timer);
-      lastCheck = Date.now();
+      lastCheck = checkTime();
       try {
         const renewed = await renewSession();
         if (!current()) return;

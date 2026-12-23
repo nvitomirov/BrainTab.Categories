@@ -4,7 +4,8 @@ import { t } from '../../i18n';
 import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '../../api/http';
-import { castVote, type Room, type ActiveRound } from '../../api/rooms';
+import { remainingMs } from '../../shared/serverClock';
+import { castVote, isUncertainRoomCommand, type Room, type ActiveRound } from '../../api/rooms';
 
 type Props = {
   room: Room;
@@ -12,61 +13,81 @@ type Props = {
   columnId: string;
   item: NonNullable<ActiveRound['review']>['answers'][number];
   closed: boolean;
+  offline: boolean;
   expire: () => void;
-  refresh: (reason?: unknown) => void;
+  refresh: () => void;
 };
 
-export function ReviewAnswer({ room, roundId, columnId, item, closed, expire, refresh }: Props) {
+export function ReviewAnswer({ room, roundId, columnId, item, closed, offline, expire, refresh }: Props) {
   const client = useQueryClient();
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<'' | 'closed' | 'unconfirmed'>('');
+  const [failed, setFailed] = useState(false);
+  // The component remounts when the room, voter, round, column or answer changes.
+  const uncertain = useRef<{ accepted: boolean; commandId: string } | null>(null);
   const busy = useRef(false);
   const member = room.members.find(player => player.playerId === item.authorId);
   const avatar = AVATAR_OPTIONS.find(option => option.id === member?.avatar)?.id ?? 'koala';
   const own = item.authorId === room.currentPlayerId;
 
-  useEffect(() => { setError(''); }, [item.myVote]);
+  useEffect(() => {
+    if (item.myVote != null) {
+      uncertain.current = null;
+      setFailed(false);
+    }
+  }, [item.myVote]);
+  useEffect(() => () => { busy.current = false; }, []);
 
   function currentColumn(snapshot?: Room) {
-    return snapshot?.roomId === room.roomId && snapshot.phase === 'reviewing' &&
-      snapshot.round?.roundId === roundId && snapshot.round.review?.column.id === columnId;
+    return snapshot?.roomId === room.roomId && snapshot.currentPlayerId === room.currentPlayerId &&
+      snapshot.phase === 'reviewing' && snapshot.round?.roundId === roundId && snapshot.round.review?.column.id === columnId;
   }
 
   async function vote(accepted: boolean) {
-    const review = room.round?.review;
-    if (!review || !currentColumn(client.getQueryData<Room>(['room', room.roomCode]))) return;
+    const key = ['room', room.roomCode];
+    const snapshot = client.getQueryData<Room>(key);
+    const review = snapshot?.round?.review;
+    if (!snapshot || !review || !currentColumn(snapshot)) return;
+    const answer = review.answers.find(candidate => candidate.answerId === item.answerId);
     const deadline = Date.parse(review.endsAt);
-    if (busy.current || own || item.myVote != null || !item.canVote || closed || Date.now() + (room.clockOffsetMs ?? 0) >= deadline) return;
+    if (busy.current || own || offline || closed || !answer?.canVote || answer.myVote != null ||
+        !remainingMs(deadline, snapshot.clock?.offsetMs)) return;
+    const attempt = uncertain.current?.accepted === accepted ? uncertain.current : { accepted, commandId: crypto.randomUUID() };
+    uncertain.current = null;
     busy.current = true;
     setPending(true);
-    setError('');
+    setFailed(false);
     try {
-      await castVote(room, roundId, columnId, item.answerId, accepted);
-      // A vote receipt cannot validate the room. A cache write would clear the failed read.
-      if (client.getQueryState(['room', room.roomCode])?.status === 'error') return;
-      client.setQueryData<Room>(['room', room.roomCode], current => {
+      await castVote(room, roundId, columnId, item.answerId, accepted, attempt.commandId);
+      if (!busy.current || !currentColumn(client.getQueryData<Room>(key))) return;
+      // A cache write clears the query error, but cannot verify other votes.
+      const state = client.getQueryState(key);
+      if (state?.error instanceof ApiError && state.error.code === 'INVALID_RESPONSE') return;
+      if (state?.status === 'error') refresh();
+      client.setQueryData<Room>(key, current => {
         const round = current?.round;
         const review = round?.review;
-        if (!current || !round || !review || !currentColumn(current)) return current;
-        const answers = review.answers.map(answer => answer.answerId === item.answerId
+        if (!current || !round || !review || !currentColumn(current)) return undefined;
+        const answers = review.answers.map(answer => answer.answerId === item.answerId && answer.myVote == null
           ? { ...answer, myVote: accepted } : answer);
         return { ...current, round: { ...round, review: { ...review, answers } } };
       });
     } catch (reason) {
-      if (!currentColumn(client.getQueryData<Room>(['room', room.roomCode]))) return;
+      if (!busy.current || !currentColumn(client.getQueryData<Room>(key))) return;
       if (reason instanceof ApiError && reason.status === 401) return expire();
       if (reason instanceof ApiError && reason.code === 'INACTIVE_GAME_TAB') return;
-      setError(reason instanceof ApiError && reason.status === 409
-        ? 'closed' : 'unconfirmed');
-      refresh(reason);
+      if (isUncertainRoomCommand(reason)) uncertain.current = attempt;
+      setFailed(true);
+      refresh();
     } finally {
       busy.current = false;
       setPending(false);
     }
   }
 
+  const error = failed && !offline && item.myVote == null
+    ? t(closed || !item.canVote ? 'review:closed' : 'review:unconfirmed') : undefined;
   return <VotingCard nickname={item.authorNickname ?? member?.nickname ?? t('review:unknown')}
     avatar={avatar} text={item.text} own={own} vote={item.myVote}
-    disabled={closed || item.myVote != null || !item.canVote || pending} error={error && t(`review:${error}`)}
+    disabled={offline || closed || item.myVote != null || !item.canVote || pending} error={error}
     onVote={accepted => void vote(accepted)} />;
 }

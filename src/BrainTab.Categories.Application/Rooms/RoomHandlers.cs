@@ -18,7 +18,9 @@ public sealed class CreateRoomHandler(ICurrentParticipant current, IRoomStore ro
         }
         catch (ArgumentException)
         {
-            throw new ApplicationRequestException(ApplicationRequestFailure.Invalid, "Check the room capacity, round duration and selected columns.");
+            throw new ApplicationRequestException(ApplicationRequestFailure.Invalid,
+                "Check the room capacity, round duration and selected columns.",
+                ApplicationErrorCodes.InvalidRoomConfiguration);
         }
 
         return rooms.CreateAsync(participantId, selection, RoomRequest.ValidateCommandId(commandId), cancellationToken);

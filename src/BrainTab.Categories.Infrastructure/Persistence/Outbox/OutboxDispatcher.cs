@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using BrainTab.Categories.Application.Diagnostics;
+using BrainTab.Categories.Infrastructure.Diagnostics;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
@@ -14,18 +16,29 @@ public sealed class OutboxDispatcher(
         handlers.ToDictionary(handler => handler.EventType, StringComparer.Ordinal);
 
     public Task<bool> DispatchNextAsync(CancellationToken cancellationToken = default)
-        => DispatchNextAsync(cancellationToken, null);
+        => DispatchNextAsync(cancellationToken, null, null);
 
-    internal async Task<bool> DispatchNextAsync(CancellationToken cancellationToken, Action<Exception>? reportFailure)
+    internal async Task<bool> DispatchNextAsync(CancellationToken cancellationToken, Action<Exception>? reportFailure,
+        WorkerHealth? health)
     {
         if (_handlers.Count == 0)
         {
+            GameTelemetry.SetOutboxBacklog(0, TimeSpan.Zero);
+            health?.FailPendingPoll();
             return false;
         }
 
+        var now = clock.GetUtcNow();
+        var backlog = await database.OutboxMessages
+            .Where(message => message.ProcessedAt == null && message.InvalidAt == null)
+            .GroupBy(_ => 1)
+            .Select(group => new { Count = group.LongCount(), Oldest = group.Min(message => message.OccurredAt) })
+            .SingleOrDefaultAsync(cancellationToken);
+        GameTelemetry.SetOutboxBacklog(backlog?.Count ?? 0,
+            backlog is null ? TimeSpan.Zero : now - backlog.Oldest);
+
         var eventTypes = _handlers.Keys.ToArray();
         await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
-        var now = clock.GetUtcNow();
 
         var messages = await database.OutboxMessages
             .FromSql($"""
@@ -42,6 +55,7 @@ public sealed class OutboxDispatcher(
             .AsTracking()
             .ToListAsync(cancellationToken);
         var message = messages.SingleOrDefault();
+        health?.Succeeded(message is not null);
         if (message is null)
         {
             return false;
@@ -56,11 +70,14 @@ public sealed class OutboxDispatcher(
             ["outboxEventType"] = message.EventType,
             ["attemptNumber"] = message.AttemptCount
         });
+        var started = Stopwatch.GetTimestamp();
+        var committed = false;
         try
         {
             await DispatchAsync(message, cancellationToken);
             await database.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
+            committed = true;
 
             if (message.LastError is { } code)
                 logger?.LogWarning("Outbox dispatch recorded {errorCode}", code);
@@ -69,15 +86,20 @@ public sealed class OutboxDispatcher(
         }
         catch (Exception error) when (reportFailure is not null && !cancellationToken.IsCancellationRequested)
         {
-            // Report before leaving the attempt scope. Direct callers still receive the exception.
             reportFailure(error);
             return false;
         }
         finally
         {
+            GameTelemetry.RecordOutboxDispatch(CommittedOutcome(message, committed), Stopwatch.GetElapsedTime(started));
             database.Entry(message).State = EntityState.Detached;
         }
     }
+
+    internal static string CommittedOutcome(OutboxMessage message, bool committed)
+        => !committed ? "failure" :
+            message.InvalidAt is not null ? "invalid" :
+            message.NextAttemptAt is not null ? "retry" : "success";
 
     private async Task DispatchAsync(OutboxMessage message, CancellationToken cancellationToken)
     {
