@@ -16,7 +16,8 @@ const codePattern = /^[A-Z0-9]{6}$/;
 const review = z.object({
   column: z.object({ id, name: id }), endsAt: z.iso.datetime({ offset: true }),
   answers: z.array(z.object({ answerId: id, authorId: id, canVote: z.boolean(), myVote: z.boolean().nullable(),
-    authorNickname: z.string().nullable(), text: z.string() })),
+    authorNickname: z.string().nullable(), text: z.string() }))
+    .refine(answers => new Set(answers.map(answer => answer.answerId)).size === answers.length),
 });
 const results = z.object({
   mock: z.literal(false),
