@@ -72,12 +72,14 @@ public sealed class Room
         if (Status is RoomStatus.Closed or RoomStatus.Finished ||
             (Status == RoomStatus.InGame && _members.Any(m => m.ParticipantId == participantId)))
         {
-            throw new InvalidOperationException("Joining this game is no longer allowed.");
+            throw Status == RoomStatus.InGame
+                ? new GameAlreadyStartedException()
+                : new InvalidOperationException("Joining this game is no longer allowed.");
         }
 
         if (PlayerCount >= PlayerCapacity)
         {
-            throw new InvalidOperationException("The room is full.");
+            throw new RoomFullException();
         }
 
         var member = new RoomMember(participantId);
@@ -94,6 +96,11 @@ public sealed class Room
             throw new UnauthorizedAccessException("Only the room host can start the game.");
         }
 
+        if (Status == RoomStatus.InGame)
+        {
+            throw new GameAlreadyStartedException();
+        }
+
         if (Status != RoomStatus.Lobby)
         {
             throw new InvalidOperationException("The game can only start from the lobby.");
@@ -108,3 +115,8 @@ public sealed class Room
         return new GameStarted(Id);
     }
 }
+
+
+public sealed class RoomFullException() : InvalidOperationException("The room is full.");
+
+public sealed class GameAlreadyStartedException() : InvalidOperationException("The game has already started.");

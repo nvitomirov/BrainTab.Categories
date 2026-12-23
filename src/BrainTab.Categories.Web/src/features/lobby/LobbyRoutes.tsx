@@ -23,8 +23,10 @@ type SessionProps = { expire: () => void };
 function roomError(error: Error | null) {
   if (!error) return null;
   if (!(error instanceof ApiError)) return t('errors:UNKNOWN');
+  if (error.code === 'RATE_LIMITED' && error.retryAfterSeconds !== undefined)
+    return t('errors:RATE_LIMITED_RETRY', { seconds: error.retryAfterSeconds });
   switch (error.status) {
-    case 400: return t('errors:ROOM_INVALID');
+    case 400: return t(`errors:${error.code === 'UNKNOWN' ? 'ROOM_INVALID' : error.code}`);
     case 403: return t('errors:NOT_MEMBER');
     case 404: return t('errors:ROOM_NOT_FOUND');
     default: return t(`errors:${error.code}`);
@@ -61,6 +63,12 @@ function useRoomCommand(checking: boolean) {
   const navigate = useNavigate();
   const client = useQueryClient();
   const inFlight = useRef(false);
+  const retryUntil = useRef(0);
+  const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [retryBlocked, setRetryBlocked] = useState(false);
+  useEffect(() => () => {
+    if (retryTimer.current !== null) clearTimeout(retryTimer.current);
+  }, []);
   const command = useMutation({
     mutationFn: (run: RoomCommand) => run(),
     retry: false,
@@ -69,15 +77,30 @@ function useRoomCommand(checking: boolean) {
   });
   const uncertain = useRef<{ key: string; run: RoomCommand } | null>(null);
 
+  function blockRetries(seconds: number) {
+    if (retryTimer.current !== null) clearTimeout(retryTimer.current);
+    const delay = Math.max(0, seconds * 1000);
+    retryUntil.current = Date.now() + delay;
+    setRetryBlocked(delay > 0);
+    retryTimer.current = delay > 0 ? setTimeout(() => {
+      retryUntil.current = 0;
+      retryTimer.current = null;
+      setRetryBlocked(false);
+    }, delay) : null;
+  }
+
   function submit(key: string, prepare: () => RoomCommand) {
     // Two submit events can arrive before the pending state disables the form.
-    if (checking || inFlight.current || command.isPending) return;
+    if (checking || retryUntil.current > Date.now() || inFlight.current || command.isPending) return;
     const retry = uncertain.current?.key === key ? uncertain.current : null;
     const attempt = retry ?? { key, run: prepare() };
     uncertain.current = null;
     inFlight.current = true;
     command.mutate(attempt.run, {
       onError: error => {
+        inFlight.current = false;
+        if (error instanceof ApiError && error.code === 'RATE_LIMITED' &&
+            error.retryAfterSeconds !== undefined) blockRetries(error.retryAfterSeconds);
         if (isUncertainRoomCommand(error)) uncertain.current = attempt;
       },
       onSuccess: room => {
@@ -92,6 +115,7 @@ function useRoomCommand(checking: boolean) {
 
   return {
     command,
+    retryBlocked,
     clearError: () => {
       if (!inFlight.current) command.reset();
     },
@@ -104,7 +128,7 @@ function useRoomCommand(checking: boolean) {
 function RoomForm({ expire, create, checking }: SessionProps & { create?: boolean; checking: boolean }) {
   const { code } = useParams();
   const navigate = useNavigate();
-  const { command, clearError, onCreateRoom, onJoinRoom } = useRoomCommand(checking);
+  const { command, retryBlocked, clearError, onCreateRoom, onJoinRoom } = useRoomCommand(checking);
   const catalog = useQuery({
     queryKey: ['game-languages'], queryFn: ({ signal }) => getGameLanguages(signal),
     enabled: !!create, retry: false, staleTime: Infinity, gcTime: 0,
@@ -123,7 +147,7 @@ function RoomForm({ expire, create, checking }: SessionProps & { create?: boolea
       </> : <p role="status">{t('lobby:catalogLoading')}</p>}
     </main>;
   }
-  return <fieldset disabled={checking || command.isPending} className="min-w-0 border-0 p-0 m-0">
+  return <fieldset disabled={checking || command.isPending || retryBlocked} className="min-w-0 border-0 p-0 m-0">
     {command.isPending && <p role="status" className="game-message">{t('lobby:connecting')}</p>}
     {create && catalog.data ? <CreateRoomScreen {...common} languages={catalog.data} onCreateRoom={onCreateRoom} />
       : <JoinRoomScreen {...common} initialCode={code} onGoCreate={() => navigate('/create')}

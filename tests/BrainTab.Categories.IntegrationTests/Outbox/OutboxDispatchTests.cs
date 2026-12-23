@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using BrainTab.Categories.Infrastructure.Diagnostics;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Logging;
@@ -96,6 +97,9 @@ public class OutboxDispatchTests
         }
         finally { Console.SetOut(original); }
 
+        var poll = provider.GetRequiredService<WorkerHealthTracker>()[WorkerName.OutboxWorker].Read();
+        Assert.That(poll.Status, Is.EqualTo(PollStatus.Active));
+        Assert.That(poll.LastSuccess, Is.EqualTo(ProcessedAt));
         var json = output.ToString();
         Assert.That(json, Does.Not.Contain(secret));
         var attempt = json.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)

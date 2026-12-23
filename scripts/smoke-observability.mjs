@@ -17,12 +17,14 @@ function sample() {
   const timeUnixNano = String(now);
   const resource = { attributes: [
     attribute('service.name', 'obs-smoke'), attribute('deployment.environment.name', 'local'),
+    attribute('service.instance.id', 'smoke-instance'),
   ] };
   const attributes = [attribute('workload', 'synthetic'), attribute('test.private', marker)];
   const span = { traceId, spanId, attributes, name: 'obs-smoke', kind: 2,
     startTimeUnixNano: String(now - 1_000_000n), endTimeUnixNano: timeUnixNano };
   const record = { traceId, spanId, attributes, timeUnixNano, body: { stringValue: line } };
-  const metric = { name: metricName, gauge: { dataPoints: [{ attributes, timeUnixNano, asDouble: value }] } };
+  const metricAttributes = [...attributes, attribute('worker', 'OutboxWorker')];
+  const metric = { name: metricName, gauge: { dataPoints: [{ attributes: metricAttributes, timeUnixNano, asDouble: value }] } };
   return { traceId, value, line, payloads: {
     traces: { resourceSpans: [{ resource, scopeSpans: [{ spans: [span] }] }] },
     logs: { resourceLogs: [{ resource, scopeLogs: [{ logRecords: [record] }] }] },
@@ -77,7 +79,8 @@ export async function verifySignals({ collector, grafana, password, request = fe
   const proxy = grafana + '/api/datasources/proxy/uid/';
   const logs = '{service_name="obs-smoke"} | trace_id="' + traceId + '"';
   await poll('Prometheus metric', proxy + 'prometheus/api/v1/query?query=' + metricName,
-    data => data.data?.result?.some(row => Number(row.value?.[1]) === value));
+    data => data.data?.result?.some(row => Number(row.value?.[1]) === value &&
+      row.metric?.instance === 'smoke-instance' && row.metric.worker === 'OutboxWorker'));
   await poll('Loki log', proxy + 'loki/loki/api/v1/query_range?query=' + encodeURIComponent(logs),
     data => data.data?.result?.some(row => row.values?.some(entry => entry[1] === line)));
   await poll('Tempo trace', proxy + 'tempo/api/traces/' + traceId, data =>

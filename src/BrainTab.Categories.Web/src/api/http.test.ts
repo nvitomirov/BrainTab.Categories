@@ -11,6 +11,45 @@ afterEach(() => {
 });
 
 it.each([
+  [400, { code: 'INVALID_CODE', error: 'Changed server wording.' }, 'INVALID_CODE'],
+  [400, { code: 'COLUMN_ID_TOO_LONG', error: 'Changed server wording.' }, 'COLUMN_ID_TOO_LONG'],
+  [400, { code: 'INVALID_REQUEST', error: 'Changed server wording.' }, 'INVALID_REQUEST'],
+  [409, { code: 'ROOM_FULL', error: 'Changed server wording.' }, 'ROOM_FULL'],
+  [409, { code: 'GAME_STARTED', error: 'Changed server wording.' }, 'GAME_STARTED'],
+  [409, { code: 'INACTIVE_GAME_TAB', error: 'Changed server wording.' }, 'INACTIVE_GAME_TAB'],
+  [409, { code: 'NEW_SERVER_CODE', error: 'The room is full.' }, 'CONFLICT'],
+] as const)('classifies HTTP %i by a supported stable code without trusting server text', async (status, body, code) => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(body, { status })));
+  await expect(request('joinRoom', '/rooms/ABC123/join', z.never())).rejects.toMatchObject({ status, code });
+});
+
+it('reports a bounded Retry-After delay for rate limits without exposing the server message', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(
+    { code: 'RATE_LIMITED', error: 'Private server wording.' },
+    { status: 429, headers: { 'Retry-After': '7' } },
+  )));
+  await expect(request('joinRoom', '/rooms/ABC123/join', z.never())).rejects.toMatchObject({
+    status: 429, code: 'RATE_LIMITED', retryAfterSeconds: 7,
+  });
+});
+
+it.each([
+  [null, undefined],
+  ['', undefined],
+  ['later', undefined],
+  ['-1', undefined],
+  ['999999', 86400],
+] as const)('bounds an absent or invalid Retry-After value %s', async (retryAfter, expected) => {
+  const headers = retryAfter === null ? undefined : { 'Retry-After': retryAfter };
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(
+    { code: 'RATE_LIMITED' }, { status: 429, headers },
+  )));
+  await expect(request('joinRoom', '/rooms/ABC123/join', z.never())).rejects.toMatchObject({
+    code: 'RATE_LIMITED', retryAfterSeconds: expected,
+  });
+});
+
+it.each([
   ['loadRoom', 10000], ['profile', 10000], ['vote', 10000], ['saveAnswer', 10000],
   ['submitAnswers', 15000], ['joinRoom', 15000], ['createRoom', 15000],
 ] as const)('bounds %s even when fetch ignores cancellation', async (operation, ms) => {

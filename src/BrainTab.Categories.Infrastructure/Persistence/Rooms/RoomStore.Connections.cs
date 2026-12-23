@@ -1,4 +1,5 @@
 using System.Text.Json;
+using BrainTab.Categories.Infrastructure.Diagnostics;
 using BrainTab.Categories.Application.Abstractions;
 using BrainTab.Categories.Application.Exceptions;
 using BrainTab.Categories.Domain.Rooms;
@@ -90,9 +91,11 @@ public sealed partial class RoomStore
 
     public async Task SweepAsync(CancellationToken token)
     {
+        var health = tracker?[WorkerName.RoomLifecycleWorker];
         var now = clock.GetUtcNow();
         for (var count = 0; count < 100; count++)
         {
+            health?.BeginPoll();
             database.ChangeTracker.Clear();
             await using var tx = await database.Database.BeginTransactionAsync(token);
             var ids = await database.Database.SqlQuery<Guid>($"""
@@ -101,6 +104,7 @@ public sealed partial class RoomStore
                 WHERE c.expires_at <= {now} AND m.left_at IS NULL
                 ORDER BY c.expires_at LIMIT 1 FOR UPDATE OF r, c SKIP LOCKED
                 """).ToListAsync(token);
+            health?.Succeeded(ids.Count != 0);
             if (ids.Count == 0) return;
             var (room, version) = await LoadRequiredAsync(ids[0], token);
             var members = room.Members.Select(m => m.Id).ToArray();

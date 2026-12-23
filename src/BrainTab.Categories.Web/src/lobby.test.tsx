@@ -122,6 +122,45 @@ it('retries a timed-out creation with the same custom columns and loads current 
   expect(window.location.pathname).toBe('/room/ABC123');
 });
 
+it('keeps create-room settings and blocks retry until Retry-After expires', async () => {
+  const request = visit('/create');
+  const button = await screen.findByText('Napravi sobu');
+  const duration = screen.getByRole<HTMLInputElement>('slider');
+  fireEvent.change(duration, { target: { value: '120' } });
+  fireEvent.change(screen.getByPlaceholderText(/npr. Reka/), { target: { value: 'Reka' } });
+  fireEvent.click(screen.getByText('Dodaj'));
+  request.mockResolvedValueOnce(Response.json(
+    { code: 'RATE_LIMITED', error: 'Private server wording.' },
+    { status: 429, headers: { 'Retry-After': '9' } },
+  ));
+  vi.useFakeTimers();
+  try {
+    fireEvent.click(button);
+    await act(async () => {});
+    expect(screen.getByText(/9 sekundi/i)).toBeTruthy();
+    expect(button.closest('fieldset')?.disabled).toBe(true);
+    fireEvent.click(button);
+    expect(request).toHaveBeenCalledTimes(3);
+    await act(async () => { await vi.advanceTimersByTimeAsync(8999); });
+    expect(button.closest('fieldset')?.disabled).toBe(true);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(button.closest('fieldset')?.disabled).toBe(false);
+    request.mockResolvedValueOnce(new Response(null, { status: 409 }));
+    fireEvent.click(button);
+    await act(async () => {});
+    expect(request).toHaveBeenCalledTimes(4);
+  } finally {
+    vi.useRealTimers();
+  }
+  expect(screen.getByRole<HTMLInputElement>('slider').value).toBe('120');
+  expect(screen.getByText('Reka')).toBeTruthy();
+  expect(JSON.parse(request.mock.calls[2][1].body).configuration).toMatchObject({
+    roundDurationSeconds: 120,
+    columns: expect.arrayContaining([expect.objectContaining({ name: 'Reka' })]),
+  });
+  expect(screen.queryByText(/Private server wording/i)).toBeNull();
+});
+
 it.each([502, 200])('keeps the join command after a lost response and an invalid HTTP %i reply', async status => {
   const request = visit('/join/abc123');
   const button = await screen.findByText('Uđi u sobu');
@@ -359,6 +398,20 @@ it('rejects malformed codes locally and shows a full room error', async () => {
   fireEvent.change(input, { target: { value: 'ABC123' } });
   fireEvent.click(screen.getByText('Uđi u sobu'));
   await screen.findByText(/soba je puna/i);
+});
+
+it('shows a localized retry delay without clearing the room code or exposing server text', async () => {
+  const request = visit('/join');
+  const input = await screen.findByPlaceholderText('npr. BEO742');
+  request.mockResolvedValueOnce(Response.json(
+    { code: 'RATE_LIMITED', error: 'Private server wording.' },
+    { status: 429, headers: { 'Retry-After': '12' } },
+  ));
+  fireEvent.change(input, { target: { value: 'ABC123' } });
+  fireEvent.click(screen.getByText('Uđi u sobu'));
+  await screen.findByText(/12 sekundi/i);
+  expect(screen.getByDisplayValue('ABC123')).toBe(input);
+  expect(screen.queryByText(/Private server wording/i)).toBeNull();
 });
 
 it('blocks access on expiry while keeping the intended room route', async () => {

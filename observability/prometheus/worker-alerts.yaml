@@ -1,0 +1,28 @@
+groups:
+  - name: braintab-worker-latency
+    interval: 5s
+    rules:
+      - alert: BrainTabSlowCommands
+        expr: histogram_quantile(0.95, sum by (le, command) (rate(game_command_duration_seconds_bucket[10m]))) > 0.5
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: Command p95 exceeds 500 ms
+          runbook: /docs/observability/runbooks/README.md#api-and-database
+      - alert: BrainTabRoundExpirationDelayed
+        expr: max(round_expiration_oldest_age_seconds) > 5
+        for: 10s
+        labels:
+          severity: high
+        annotations:
+          summary: An overdue round has waited longer than 5 seconds
+          runbook: /docs/observability/runbooks/README.md#workers
+      - alert: BrainTabOutboxBacklog
+        expr: max(outbox_oldest_message_age_seconds) > 30
+        for: 30s
+        labels:
+          severity: high
+        annotations:
+          summary: An unpublished event has waited longer than 30 seconds
+          runbook: /docs/observability/runbooks/README.md#workers

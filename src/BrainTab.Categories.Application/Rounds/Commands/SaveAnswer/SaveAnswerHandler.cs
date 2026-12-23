@@ -1,7 +1,9 @@
+using System.Text;
 using BrainTab.Categories.Application.Abstractions;
 using BrainTab.Categories.Application.Exceptions;
 using BrainTab.Categories.Application.Rooms;
 using BrainTab.Categories.Domain.Rounds;
+using BrainTab.Categories.Domain.Rooms;
 
 namespace BrainTab.Categories.Application.Rounds.Commands.SaveAnswer;
 
@@ -19,15 +21,29 @@ public interface ISaveAnswerStore
 
 public sealed class SaveAnswerHandler(ICurrentParticipant current, ISaveAnswerStore store, TimeProvider clock)
 {
+    public const int MaximumAnswerLength = 100;
     public Task<SavedAnswerResult> HandleAsync(string code, Guid roundId, string columnId, string? answer,
         Guid commandId, CancellationToken cancellationToken)
     {
         var participant = RoomRequest.RequireParticipant(current);
+        var columnLength = columnId?.EnumerateRunes().Count() ?? 0;
+        var answerLength = answer?.EnumerateRunes().Count() ?? 0;
         if (roundId == Guid.Empty || string.IsNullOrWhiteSpace(columnId) || columnId.Contains('\0')
-            || answer is null || answer.Contains('\0'))
+            || columnLength > RoomConfiguration.MaximumColumnKeyLength ||
+            answer is null || answer.Contains('\0') || answerLength > MaximumAnswerLength)
         {
-            throw new ApplicationRequestException(ApplicationRequestFailure.Invalid,
-                "A round ID, column ID and answer text are required.");
+            var errorCode = columnLength > RoomConfiguration.MaximumColumnKeyLength
+                ? ApplicationErrorCodes.ColumnIdTooLong
+                : answerLength > MaximumAnswerLength
+                    ? ApplicationErrorCodes.AnswerTooLong
+                    : ApplicationErrorCodes.InvalidRequest;
+            var message = errorCode switch
+            {
+                ApplicationErrorCodes.ColumnIdTooLong => "The column ID is too long.",
+                ApplicationErrorCodes.AnswerTooLong => "The answer is too long.",
+                _ => "A round ID, column ID and answer text are required."
+            };
+            throw new ApplicationRequestException(ApplicationRequestFailure.Invalid, message, errorCode);
         }
 
         var command = new SaveAnswerCommand(participant, RoomRequest.NormalizeCode(code), roundId,

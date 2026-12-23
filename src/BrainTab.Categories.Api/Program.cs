@@ -20,6 +20,7 @@ using BrainTab.Categories.Application.Rooms.Queries.GetGameLanguages;
 using BrainTab.Categories.Application.Rounds.Commands.SaveAnswer;
 using BrainTab.Categories.Application.Rounds.Commands.SubmitRoundAnswers;
 using BrainTab.Categories.Infrastructure.Persistence;
+using BrainTab.Categories.Infrastructure.Diagnostics;
 using BrainTab.Categories.Infrastructure.Persistence.Games;
 using BrainTab.Categories.Infrastructure.Persistence.Outbox;
 using BrainTab.Categories.Infrastructure.Persistence.Participants;
@@ -88,6 +89,8 @@ static WebApplication BuildApi(WebApplicationBuilder builder, string? postgres)
 {
     builder.AddHostTelemetry(!string.IsNullOrWhiteSpace(postgres));
     builder.Services.AddSingleton<ICountryResolver>(new HeaderCountryResolver(builder.Configuration));
+    builder.Services.AddGameCommandRateLimiting(builder.Configuration);
+    builder.Services.AddSingleton<WorkerHealthTracker>();
 
     if (!string.IsNullOrWhiteSpace(postgres))
     {
@@ -146,6 +149,8 @@ static WebApplication BuildApi(WebApplicationBuilder builder, string? postgres)
     builder.Services.AddHttpRequestLogging();
     builder.Services.AddScoped<OperationContext>();
     var app = builder.Build();
+    // Publish disabled gauges even when the database-free host creates no workers.
+    _ = app.Services.GetRequiredService<WorkerHealthTracker>();
     app.UseRouting();
     app.Use(HostTelemetry.DescribeRequest);
     // Let the /index.html endpoint handle direct requests before static files.
@@ -164,6 +169,7 @@ static WebApplication BuildApi(WebApplicationBuilder builder, string? postgres)
     app.UseSwaggerUI();
 
     var api = app.MapGroup("/api").WithTags("Game API");
+    api.AddEndpointFilter<CommandRateLimitFilter>();
     api.AddEndpointFilter<CommandCorrelationFilter>();
     api.MapGet("/health", () => TypedResults.Ok(new HealthResponse(DeploymentHosting.Revision(app.Configuration))))
         .AllowAnonymous()

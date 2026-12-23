@@ -11,6 +11,7 @@ Names below are proposed Prometheus series after export. Verify actual names and
 | `System.Runtime` | Built-in .NET 10 runtime instruments, including `dotnet.process.memory.working_set` | Working set in bytes (`By`). The runtime also reports GC, CPU, thread pool and exception measurements. |
 | `Microsoft.AspNetCore.Hosting` | `http.server.request.duration`, `http.server.active_requests` | Duration in seconds (`s`) and active requests. Keep only method, route template and response status where available. |
 | `Npgsql` | `db.client.operation.duration` | Seconds (`s`) per driver command. Drop the pool name and other connection details. Use histogram count for volume. |
+| `BrainTab.Categories.Workers` | `worker_enabled`, `worker_poll_status`, `worker_stalled`, `worker_last_success_timestamp_seconds` | One series per worker and instance. The timestamp uses Unix seconds (`s`). |
 
 The API shares `service.name`, `service.instance.id`, `deployment.environment.name` and `service.version` across metrics and traces. The version uses the validated build revision or `unknown`. The instance ID matches the process ID assigned by [host logging](../../src/BrainTab.Categories.Api/Observability/Logging/HostLogging.cs).
 
@@ -50,6 +51,13 @@ Use an isolated API instance with `Observability__Traffic=synthetic` for load te
 | `outbox_dispatch_duration_seconds` | Histogram | One publication attempt by outcome |
 | `outbox_retries_total` | Counter | Persisted retry schedules |
 | `worker_last_success_timestamp_seconds` | Gauge | Last successful poll, including empty polls, per enabled worker and instance |
+| `worker_enabled` | Gauge | 1 for a started worker, 0 when disabled |
+| `worker_poll_status` | Gauge | 0 disabled, 1 starting, 2 idle (empty), 3 active (row found), 4 failed |
+| `worker_stalled` | Gauge | 1 when the [poll deadline](service-level-objectives.md#worker-freshness) has passed, otherwise 0 |
+
+The API registers the four observable gauges with the shared OpenTelemetry provider. The only point attribute is `worker`, with values `OutboxWorker`, `RoundExpirationWorker` and `RoomLifecycleWorker`. The local Collector maps the resource attribute `service.instance.id` to Prometheus `instance`. Keep replicas separate. The local smoke test exercises this mapping with synthetic OTLP data.
+
+Each completed candidate query updates the Unix timestamp in seconds, even if it found no unlocked rows. Before the first success the timestamp is absent. A failed scan or an Outbox dispatcher with no handlers leaves it unchanged. Subsequent publication, transaction or transition failures do not undo a successful read. A single sweep may read several rows and finish with an empty result. Poll status describes the last check, while the stall gauge also detects a loop that never returns.
 
 Query shared backlog and room totals once per collection interval using a designated reporter or deduplicate replica readings. Never sum identical database snapshots. Report zero age for an empty queue. Report unavailable data on query failure. Track fresh polls separately from successful deliveries because a polling worker can still accumulate a backlog.
 
@@ -80,3 +88,10 @@ histogram_quantile(
 ```
 
 Show traffic volume alongside percentiles. Annotate releases. Display missing samples separately from zero and link each alert to its [runbook](runbooks/README.md).
+
+
+## Implemented worker latency dashboard
+
+The `BrainTab.Categories.Game` meter records command duration by bounded command and outcome, committed round-transition delay without identifiers, and Outbox dispatch duration by outcome. Observable gauges publish pending counts and oldest ages; empty queues report zero, while failed polls retain the last successful snapshot rather than inventing a zero.
+
+The provisioned **BrainTab worker latency** dashboard shows p50, p95 and p99 next to traffic and backlog state. Prometheus rules compare command p95 with 500 ms, overdue rounds with 5 seconds and pending Outbox age with 30 seconds. Aggregate identical database snapshots with `max`, not `sum`, when multiple API instances report them.
