@@ -7,7 +7,7 @@ Deliver the foundation in phases 0–5. Attach game and client measurements to r
 | 0 | P0 | `docs/observability-architecture` | Review architecture, measurement definitions, links and incident procedures | 0.5 |
 | 1 | P0 | [Serilog steps 1–4](serilog-implementation-plan.md) | Capture startup and HTTP events. Prove correlation, single emission and redaction on success and failure | 3 |
 | 2 | P0 | `feature/health-checks` | Add probes and Compose integration. Verify database loss, recovery, mock mode and legacy compatibility | 0.5–1 |
-| 3 | P0 | `feature/opentelemetry-instrumentation` | Register runtime, HTTP and database signals. Verify trace shape and optional export | 1–2 |
+| 3 | P0 | `feature/opentelemetry-instrumentation` | [In-process signals](metrics-catalog.md#in-process-api-measurements) registered. Check [trace shape and privacy](tracing.md#current-api-spans) in memory. Optional export belongs to BE-14. | 1–2 |
 | 4 | P0 | `feature/local-monitoring-stack` | [Run local monitoring](../../docker/README.md#optional-local-monitoring) and [verify synthetic OTLP signals](../../scripts/smoke-observability.mjs) through Grafana. Application export belongs to BE-14 and PostgreSQL monitoring to OBS-07 | 1–2 |
 | 5 | P0 | `feature/worker-observability` | Measure lag, retries and freshness. Link outbox attempts across restart and test legacy records | 1–2 |
 | 6 | P1 | `feature/game-telemetry` | Instrument real commands and SignalR. Verify rejection handling, idempotency and phase counts | 1–2 |

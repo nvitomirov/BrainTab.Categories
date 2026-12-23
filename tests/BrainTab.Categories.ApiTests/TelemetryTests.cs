@@ -1,0 +1,171 @@
+using System.Data.Common;
+using System.Diagnostics;
+using System.Diagnostics.Metrics;
+using System.Net.Http.Json;
+using BrainTab.Categories.Infrastructure.Persistence;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using NUnit.Framework;
+using OpenTelemetry;
+using OpenTelemetry.Metrics;
+using OpenTelemetry.Resources;
+using OpenTelemetry.Trace;
+
+namespace BrainTab.Categories.ApiTests;
+
+[NonParallelizable, FixtureLifeCycle(LifeCycle.InstancePerTestCase)]
+public sealed class TelemetryTests
+{
+    private const string Marker = "private-marker";
+    private const string Revision = "1234567890abcdef1234567890abcdef12345678";
+    private readonly List<Metric> metrics = [];
+    private readonly List<Activity> spans = [];
+
+    private WebApplicationFactory<Program> Host(string? connection = null, string? traffic = null)
+        => new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("BRAINTAB_POSTGRESQL", connection ?? "");
+            builder.UseSetting("BRAINTAB_BUILD_REVISION", Revision);
+            builder.UseSetting("Observability:Traffic", traffic ?? "");
+            builder.ConfigureServices(services =>
+            {
+                foreach (var worker in services.Where(d => d.ServiceType == typeof(IHostedService)
+                    && d.ImplementationType?.Namespace?.StartsWith("BrainTab.") == true).ToArray())
+                    services.Remove(worker);
+                if (connection != null)
+                    services.AddDbContext<CategoriesDbContext>(options =>
+                        options.AddInterceptors(new SkipOpen(), new SimulateCommand()));
+                services.AddOpenTelemetry()
+                    .WithTracing(t => t.AddInMemoryExporter(spans))
+                    .WithMetrics(m => m.AddInMemoryExporter(metrics));
+            });
+        });
+
+    [TestCase(null, "live", "mock")]
+    [TestCase("Host=localhost", "synthetic", "synthetic")]
+    [TestCase("Host=localhost", Marker, "live")]
+    public void SignalsShareBoundedHostIdentity(string? connection, string traffic, string expected)
+    {
+        using var host = Host(connection, traffic);
+        var traces = host.Services.GetRequiredService<TracerProvider>().GetResource();
+        var meters = host.Services.GetRequiredService<MeterProvider>().GetResource();
+        var tags = traces.Attributes.ToDictionary();
+        Assert.That(tags["service.name"], Is.EqualTo("braintab-categories-api"));
+        Assert.That(tags["service.version"], Is.EqualTo(Revision));
+        Assert.That(tags["deployment.environment.name"], Is.EqualTo("Development"));
+        Assert.That(tags["braintab.traffic"], Is.EqualTo(expected));
+        Assert.That(tags["service.instance.id"], Is.Not.Empty);
+        Assert.That(meters.Attributes, Is.EquivalentTo(traces.Attributes));
+    }
+
+    [Test]
+    public async Task HttpAndRuntimeReportSafeDimensionsAndUnits()
+    {
+        using var host = Host();
+        using var client = host.CreateClient();
+        var trace = ActivityTraceId.CreateRandom();
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/rooms/ZXQPJK?token=" + Marker);
+        request.Headers.Add("traceparent", $"00-{trace}-{ActivitySpanId.CreateRandom()}-01");
+        request.Headers.Add("Cookie", "session=" + Marker);
+        request.Headers.Add("Authorization", "Bearer " + Marker);
+        request.Headers.Add("User-Agent", Marker);
+        request.Headers.Add("baggage", "user=" + Marker);
+        request.Headers.Add("tracestate", "vendor=" + Marker);
+        using var response = await client.SendAsync(request);
+        Assert.That((int)response.StatusCode, Is.EqualTo(503));
+        // TestServer can deliver the response before the hosting activity stops.
+        Assert.That(() => spans.Count, Is.EqualTo(1).After(2000, 10));
+        using var second = await client.PostAsJsonAsync("/api/rooms", new { commandId = Guid.Empty, answer = Marker });
+        Assert.That(() => spans.Count, Is.EqualTo(2).After(2000, 10));
+        host.Services.GetRequiredService<TracerProvider>().ForceFlush();
+        host.Services.GetRequiredService<MeterProvider>().ForceFlush();
+
+        var server = spans.Single(a => a.TraceId == trace);
+        Assert.That(server.Kind, Is.EqualTo(ActivityKind.Server));
+        Assert.That(server.GetTagItem("http.route"), Is.EqualTo("/api/rooms/{code}"));
+        Assert.That(server.GetTagItem("http.response.status_code"), Is.EqualTo(503));
+        Assert.That(server.Status, Is.EqualTo(ActivityStatusCode.Error));
+        Assert.That(metrics.Single(m => m.Name == "dotnet.process.memory.working_set").Unit, Is.EqualTo("By"));
+        var http = metrics.Single(m => m.Name == "http.server.request.duration");
+        Assert.That(http.Unit, Is.EqualTo("s"));
+        long count = 0;
+        foreach (var point in http.GetMetricPoints()) count += point.GetHistogramCount();
+        Assert.That(count, Is.EqualTo(2));
+        foreach (var span in spans)
+        {
+            Check(span.DisplayName + span.OperationName + span.StatusDescription + span.TraceStateString);
+            foreach (var tag in span.TagObjects) Check(tag.ToString());
+            foreach (var item in span.Baggage) Check(item.ToString());
+            foreach (var e in span.Events)
+            {
+                Check(e.Name);
+                foreach (var tag in e.Tags) Check(tag.ToString());
+            }
+        }
+        foreach (var metric in metrics)
+            foreach (var point in metric.GetMetricPoints())
+                foreach (var tag in point.Tags) Check(tag.ToString());
+    }
+
+    [Test]
+    public void DriverMetricsStripPoolNamesAndQueryDetails()
+    {
+        using var host = Host();
+        using var driver = new Meter("Npgsql");
+        var duration = driver.CreateHistogram<double>("db.client.operation.duration", "s");
+        var provider = host.Services.GetRequiredService<MeterProvider>();
+        duration.Record(0.15, new("db.client.connection.pool.name", Marker), new("db.query.text", Marker));
+        provider.ForceFlush();
+        var metric = metrics.Single(m => m.Name == duration.Name);
+        Assert.That(metric.Unit, Is.EqualTo("s"));
+        foreach (var point in metric.GetMetricPoints())
+        {
+            Assert.That(point.GetHistogramCount(), Is.EqualTo(1));
+            foreach (var tag in point.Tags) Check(tag.ToString());
+        }
+    }
+
+    [Test]
+    public void OnlyOneSafeClientSpanPerCommandEvenOnDatabaseFailure()
+    {
+        using var host = Host("Host=localhost");
+        using var scope = host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<CategoriesDbContext>();
+        using var parent = new Activity("request") { ActivityTraceFlags = ActivityTraceFlags.Recorded }.Start();
+        db.Database.ExecuteSqlInterpolated($"SELECT {Marker} /* ZXQPJK */");
+        Assert.Throws<InvalidOperationException>(() => db.Database.ExecuteSqlRaw("SELECT private-marker"));
+        host.Services.GetRequiredService<TracerProvider>().ForceFlush();
+        Assert.That(spans, Has.Count.EqualTo(2));
+        Assert.That(spans.Select(a => a.Status), Is.EquivalentTo(new[] { ActivityStatusCode.Unset, ActivityStatusCode.Error }));
+        foreach (var span in spans)
+        {
+            Assert.That(span.Kind, Is.EqualTo(ActivityKind.Client));
+            Assert.That(span.ParentSpanId, Is.EqualTo(parent.SpanId));
+            Assert.That(span.GetTagItem("db.system.name"), Is.EqualTo("postgresql"));
+            Assert.That(span.Events, Is.Empty);
+            Check(span.DisplayName + span.OperationName + span.StatusDescription);
+            foreach (var tag in span.TagObjects) Check(tag.ToString());
+        }
+    }
+
+    private sealed class SkipOpen : DbConnectionInterceptor
+    {
+        public override InterceptionResult ConnectionOpening(DbConnection connection, ConnectionEventData eventData,
+            InterceptionResult result) => InterceptionResult.Suppress();
+    }
+
+    private sealed class SimulateCommand : DbCommandInterceptor
+    {
+        public override InterceptionResult<int> NonQueryExecuting(DbCommand command, CommandEventData eventData,
+            InterceptionResult<int> result) => command.Parameters.Count == 0
+                ? throw new InvalidOperationException(Marker)
+                : InterceptionResult<int>.SuppressWithResult(1);
+    }
+
+    private static void Check(string text)
+        => Assert.That(text, Does.Not.Contain(Marker).And.Not.Contain("ZXQPJK"));
+}
