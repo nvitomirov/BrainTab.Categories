@@ -20,6 +20,7 @@ services:
     networks: [monitoring]
     volumes:
       - ../observability/prometheus/prometheus.yaml:/etc/prometheus/prometheus.yml:ro
+      - ../observability/prometheus/worker-alerts.yaml:/etc/prometheus/worker-alerts.yaml:ro
       - prometheus-data:/prometheus
 
   loki:
@@ -55,6 +56,8 @@ services:
       - "127.0.0.1:${GRAFANA_PORT:-3000}:3000"
     volumes:
       - ../observability/grafana/provisioning/datasources/datasources.yaml:/etc/grafana/provisioning/datasources/datasources.yaml:ro
+      - ../observability/grafana/provisioning/dashboards/dashboards.yaml:/etc/grafana/provisioning/dashboards/dashboards.yaml:ro
+      - ../observability/grafana/dashboards/worker-latency.json:/var/lib/grafana/dashboards/worker-latency.json:ro
       - grafana-data:/var/lib/grafana
 
 networks:

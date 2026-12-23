@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using BrainTab.Categories.Api.Contracts;
 using BrainTab.Categories.Application.Diagnostics;
 
@@ -30,7 +31,18 @@ internal sealed class CommandCorrelationFilter(ILogger<CommandCorrelationFilter>
         var fields = new CommandFields(command.CommandId, metadata.Name);
         http.Features.Set(fields);
         using var scope = logger.BeginScope(fields.Properties());
-        return await next(context);
+        var started = Stopwatch.GetTimestamp();
+        var outcome = "failure";
+        try
+        {
+            var result = await next(context);
+            outcome = result is IStatusCodeHttpResult status && status.StatusCode >= 400 ? "rejected" : "success";
+            return result;
+        }
+        finally
+        {
+            GameTelemetry.RecordCommand(metadata.Name.ToString(), outcome, Stopwatch.GetElapsedTime(started));
+        }
     }
 }
 
