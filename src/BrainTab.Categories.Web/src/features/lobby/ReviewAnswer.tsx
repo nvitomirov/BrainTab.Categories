@@ -4,6 +4,7 @@ import { t } from '../../i18n';
 import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '../../api/http';
+import { remainingMs } from '../../shared/serverClock';
 import { castVote, isUncertainRoomCommand, type Room, type ActiveRound } from '../../api/rooms';
 
 type Props = {
@@ -49,7 +50,7 @@ export function ReviewAnswer({ room, roundId, columnId, item, closed, offline, e
     const answer = review.answers.find(candidate => candidate.answerId === item.answerId);
     const deadline = Date.parse(review.endsAt);
     if (busy.current || own || offline || closed || !answer?.canVote || answer.myVote != null ||
-        Date.now() + (snapshot.clockOffsetMs ?? 0) >= deadline) return;
+        !remainingMs(deadline, snapshot.clock?.offsetMs)) return;
     const attempt = uncertain.current?.accepted === accepted ? uncertain.current : { accepted, commandId: crypto.randomUUID() };
     uncertain.current = null;
     busy.current = true;
