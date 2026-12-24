@@ -172,3 +172,39 @@ Without this variable the integration suite is skipped.
 
 Backend session integration tests reside in
 `tests/BrainTab.Categories.IntegrationTests/Sessions` and require Docker.
+
+### Multiplayer E2E
+
+Use Node 24, Docker with Compose 2.24.4 or newer and Chromium. From this
+directory, run `npm ci` and `npx playwright install chromium`. On a Linux
+runner, add `--with-deps` to install the browser's system dependencies.
+
+| Command | Coverage |
+|---|---|
+| `npm run test:e2e` | All profile, lobby and multiplayer tests |
+| `npm run test:e2e:smoke` | Scenarios tagged `@smoke`, including the full two-round game |
+| `npm run test:e2e -- two-rounds --repeat-each=3` | Three independent runs of the game with no retries |
+| `npm run test:e2e:headed` | Run with a visible browser for local diagnosis |
+| `npm run test:e2e:report` | Open the most recent local HTML report |
+
+The [runner](scripts/e2e.mjs) creates a unique Compose project and database,
+applies migrations, builds the API and Web images and checks the anonymous
+profile through the Web proxy. Only Web publishes a port, allocated on
+loopback. The runner removes its stack and volumes on exit, including test
+failures. If it is forcibly interrupted, identify the disposable project by
+the random name printed at startup before removing any resources.
+
+[Frontend E2E](../../.github/workflows/frontend-e2e.yml) runs the full suite
+against the selected PR or deployment revision. CI sets `E2E_APP_ROOT` to
+a separate checkout of the application. The workflow revision supplies the
+tests, npm lockfile and Compose override, so the selected application can
+predate Playwright. Local runs default to the current repository. Manual
+workflow runs can select smoke or all.
+
+CI runs the two-round scenario three consecutive times with fresh player
+contexts. A single failure fails the job. The `chromium-report` artifact is
+retained for seven days. Open its extracted `index.html` to find the failed step, screenshots
+and trace. Treat traces as private because they include disposable session
+data. On failure, the job log includes a filtered service timeline.
+See the [two-round scenario](e2e/tests/two-rounds.spec.ts) and
+[scoring example](../../docs/01-interesting-geography-quiz/08-plan/25-smoke-test.md).

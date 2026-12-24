@@ -67,6 +67,11 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  frontend-e2e:
+    uses: ./.github/workflows/frontend-e2e.yml
+    with:
+      revision: ${{ inputs.revision }}
+
   image:
     name: Deployment image and smoke checks
     runs-on: ubuntu-latest

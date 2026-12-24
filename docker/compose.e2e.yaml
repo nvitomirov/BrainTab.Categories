@@ -1,0 +1,16 @@
+# No published database or API. Docker assigns an unused loopback port per run.
+services:
+  api:
+    image: braintab-categories-e2e-api:local
+    ports: !reset []
+  migrate:
+    image: braintab-categories-e2e-api:local
+  web:
+    image: braintab-categories-e2e-web:local
+    ports: !override
+      - "127.0.0.1::80"
+
+volumes:
+  postgres-data: !override
+    name: ${COMPOSE_PROJECT_NAME}_postgres-data
+    external: false

@@ -14,6 +14,12 @@
 | Accessibility and layout | Keyboard, visible focus, screen reader, text status, enlarged font, virtual keyboard, button taps. Check 320/375/390/414/768/1024/1440 px. |
 | Operational resilience | API or worker restart, Redis disconnection, rejoining a SignalR group, PostgreSQL snapshot after a missed event, restoration from a test backup. |
 
+The [Chromium suite](../../../src/BrainTab.Categories.Web/README.md#multiplayer-e2e)
+runs against a disposable PostgreSQL database. It checks joining by code
+and invitation, privacy during entry, acknowledged edits across reloads,
+late writes, voting, timeouts, scores, continuation and recovery in round two.
+The remaining browser and device matrix below extends beyond this CI job.
+
 Use separate Playwright contexts per player for browser tests. Cover Chromium, Firefox, and WebKit, with a final check on an Android phone and iPhone. One test with two server instances should place players on different instances and verify event delivery through the Redis backplane.
 
 The [PostgreSQL voting tests](../../../tests/BrainTab.Categories.IntegrationTests/Games/StartGamePersistenceTests.cs)
