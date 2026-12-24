@@ -1,4 +1,5 @@
 **
+!release-manifest.json
 !src/
 !src/BrainTab.Categories.Api/**
 !src/BrainTab.Categories.Application/**

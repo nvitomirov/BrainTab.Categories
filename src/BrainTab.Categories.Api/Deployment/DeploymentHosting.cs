@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Text;
+using System.Text.Json;
 using BrainTab.Categories.Api.Contracts;
 using BrainTab.Categories.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -7,8 +8,36 @@ using Microsoft.Extensions.FileProviders;
 
 namespace BrainTab.Categories.Api.Deployment;
 
+internal sealed record DeploymentVersions(
+    string ReleaseVersion,
+    string BackendVersion,
+    string FrontendVersion,
+    string Revision);
+
 internal static class DeploymentHosting
 {
+    private sealed record ReleaseManifest(string Release, string Backend, string Frontend);
+
+    internal static DeploymentVersions Versions(IConfiguration configuration)
+    {
+        var revision = Revision(configuration);
+        try
+        {
+            using var stream = File.OpenRead(Path.Combine(AppContext.BaseDirectory, "release-manifest.json"));
+            var manifest = JsonSerializer.Deserialize<ReleaseManifest>(stream,
+                new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            if (manifest is not null)
+                return new(manifest.Release, manifest.Backend, manifest.Frontend, revision);
+        }
+        catch (Exception exception) when (exception is IOException or JsonException)
+        {
+            // Diagnostics stay available without exposing file-system details.
+        }
+        return new("unknown", "unknown", "unknown", revision);
+    }
+
+    private static ProbeResponse Probe(string status, DeploymentVersions versions)
+        => new(status, versions.Revision, versions.ReleaseVersion, versions.BackendVersion, versions.FrontendVersion);
     internal static string Revision(IConfiguration configuration)
         => ValidateRevision(configuration["BRAINTAB_BUILD_REVISION"] ?? configuration["RENDER_GIT_COMMIT"]);
 
@@ -86,16 +115,16 @@ internal static class DeploymentHosting
 
     internal static IResult Startup(IHostApplicationLifetime lifetime, IConfiguration configuration)
     {
-        var revision = Revision(configuration);
+        var versions = Versions(configuration);
         return lifetime.ApplicationStarted.IsCancellationRequested
-            ? Results.Ok(new ProbeResponse("started", revision))
-            : Results.Json(new ProbeResponse("starting", revision), statusCode: StatusCodes.Status503ServiceUnavailable);
+            ? Results.Ok(Probe("started", versions))
+            : Results.Json(Probe("starting", versions), statusCode: StatusCodes.Status503ServiceUnavailable);
     }
 
     internal static async Task<IResult> ReadinessAsync(HttpContext context, IConfiguration configuration,
         IHostApplicationLifetime lifetime)
     {
-        var revision = Revision(configuration);
+        var versions = Versions(configuration);
         if (lifetime.ApplicationStarted.IsCancellationRequested &&
             context.RequestServices.GetService<CategoriesDbContext>() is { } database)
         {
@@ -104,13 +133,13 @@ internal static class DeploymentHosting
             try
             {
                 if (!(await database.Database.GetPendingMigrationsAsync(timeout.Token)).Any())
-                    return Results.Ok(new ProbeResponse("ready", revision));
+                    return Results.Ok(Probe("ready", versions));
             }
             catch (Exception) when (!context.RequestAborted.IsCancellationRequested)
             {
                 // Health responses must not expose provider diagnostics or credentials.
             }
         }
-        return Results.Json(new ProbeResponse("unavailable", revision), statusCode: StatusCodes.Status503ServiceUnavailable);
+        return Results.Json(Probe("unavailable", versions), statusCode: StatusCodes.Status503ServiceUnavailable);
     }
 }
