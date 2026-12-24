@@ -1754,3 +1754,17 @@ it('wraps Tab and Shift+Tab inside the lifecycle dialog', async () => {
   fireEvent.keyDown(dialog, { key: 'Tab' });
   expect(document.activeElement).toBe(cancel);
 });
+
+
+it('keeps the reconnect countdown out of the polite live announcement', async () => {
+  vi.spyOn(Date, 'now').mockReturnValue(localTime);
+  const members = [host, {
+    ...guest,
+    status: 'disconnected',
+    reconnectDeadline: new Date(localTime + 27000),
+  }];
+  visit('/room/ABC123', Response.json({ ...active, members }, serverHeaders(localTime)));
+  await screen.findByText(/Iva nema vezu/);
+  const live = document.querySelector('[aria-live="polite"]');
+  expect(live?.textContent).not.toMatch(/\d+\s*s/);
+});
