@@ -11,9 +11,20 @@ const releaseManifest = existsSync(manifestPath)
   ? JSON.parse(readFileSync(manifestPath, 'utf8'))
   : { release: process.env.VITE_RELEASE_VERSION || webPackage.version };
 const buildRevision = process.env.VITE_BUILD_REVISION || 'unknown';
+const buildInfo = {
+  revision: buildRevision,
+  releaseVersion: releaseManifest.release,
+  backendVersion: releaseManifest.backend ?? 'unknown',
+  frontendVersion: webPackage.version,
+};
 
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [{
+    name: 'build-info',
+    generateBundle() {
+      this.emitFile({ type: 'asset', fileName: 'build-info.json', source: JSON.stringify(buildInfo) });
+    },
+  }, react(), tailwindcss()],
   define: {
     'import.meta.env.VITE_APP_VERSION': JSON.stringify(webPackage.version),
     'import.meta.env.VITE_RELEASE_VERSION': JSON.stringify(releaseManifest.release),
