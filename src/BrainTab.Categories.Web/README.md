@@ -195,10 +195,15 @@ failures. If it is forcibly interrupted, identify the disposable project by
 the random name printed at startup before removing any resources.
 
 [Frontend E2E](../../.github/workflows/frontend-e2e.yml) runs the full suite
-for the revision selected by PR or deployment verification. Manual runs can
-select smoke or all. CI runs the two-round scenario three consecutive times
-with fresh player contexts. A single failure fails the job. The `chromium-report` artifact is retained for seven
-days. Open its extracted `index.html` to find the failed step, screenshots
+against the selected PR or deployment revision. CI sets `E2E_APP_ROOT` to
+a separate checkout of the application. The workflow revision supplies the
+tests, npm lockfile and Compose override, so the selected application can
+predate Playwright. Local runs default to the current repository. Manual
+workflow runs can select smoke or all.
+
+CI runs the two-round scenario three consecutive times with fresh player
+contexts. A single failure fails the job. The `chromium-report` artifact is
+retained for seven days. Open its extracted `index.html` to find the failed step, screenshots
 and trace. Treat traces as private because they include disposable session
 data. On failure, the job log includes a filtered service timeline.
 See the [two-round scenario](e2e/tests/two-rounds.spec.ts) and

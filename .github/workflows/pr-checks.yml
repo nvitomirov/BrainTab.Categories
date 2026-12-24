@@ -28,13 +28,6 @@ jobs:
       revision: ${{ github.sha }}
       run_dotnet: false
 
-  # One-time regression run for the pre-Playwright main SHA. No deployment or credentials.
-  previous-application:
-    name: Previous main compatibility
-    uses: ./.github/workflows/frontend-e2e.yml
-    with:
-      revision: ${{ github.event.pull_request.base.sha }}
-
   secret-scan:
     name: Secret scan
     runs-on: ubuntu-latest

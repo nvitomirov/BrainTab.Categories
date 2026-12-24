@@ -127,6 +127,15 @@ The [verification workflow](../../.github/workflows/verify.yml) runs the
 jobs still verify the selected application SHA. This lets the workflow verify
 an older release that predates the validator and its tests.
 
+[Frontend E2E](../../.github/workflows/frontend-e2e.yml) checks out the
+workflow revision in `harness/` and the selected application SHA in
+`application/`. The runner, Playwright dependencies, test cases and isolation
+override come from the workflow revision. The application's Compose file
+defines the Web, API and migration builds. A previous release can therefore
+run the checks even if it predates Playwright. A failed build or incompatible
+game flow still blocks deployment. This check uses a disposable database and
+does not establish compatibility with the hosted schema.
+
 The [deployment workflow](../../.github/workflows/deploy-render.yml) runs the
 [validator](../../scripts/validate-supabase-connections.mjs) from the same workflow
 commit. It checks both connections before export, including runs with

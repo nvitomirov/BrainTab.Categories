@@ -11,7 +11,6 @@ test('both PR and deployment verification run the selected revision and retain t
   const e2e = readFileSync('.github/workflows/frontend-e2e.yml', 'utf8');
   assert.match(e2e, /workflow_dispatch:[\s\S]*options: \[smoke, all\]/);
   const job = e2e.match(/^  frontend-e2e:[\s\S]*?(?=^  [\w-]+:|(?![\s\S]))/m)?.[0] ?? '';
-  assert.match(job, /ref: \$\{\{ inputs.revision \|\| github.sha \}\}/);
   assert.match(job, /npm run test:e2e/);
   assert.match(job, /if: always\(\)[\s\S]*actions\/upload-artifact@[a-f0-9]{40}[\s\S]*playwright-report/);
   assert.doesNotMatch(job, /continue-on-error/);
@@ -24,6 +23,8 @@ test('rollback gets the suite from the workflow commit and builds the requested 
   assert.match(job, /working-directory: harness\s+run: node --test tests\/frontend-e2e.test.mjs/);
   assert.match(job, /working-directory: harness\/src\/BrainTab.Categories.Web\s+run: \|\s+npm ci/);
   assert.match(job, /E2E_APP_ROOT: \$\{\{ github.workspace \}\}\/application/);
+  const runner = readFileSync('src/BrainTab.Categories.Web/scripts/e2e.mjs', 'utf8');
+  assert.match(runner, /\.\.\.composeFiles\(process\.env\.E2E_APP_ROOT\)/);
   assert.match(job, /path: harness\/src\/BrainTab.Categories.Web\/playwright-report\//);
 });
 
