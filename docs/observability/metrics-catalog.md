@@ -88,3 +88,10 @@ histogram_quantile(
 ```
 
 Show traffic volume alongside percentiles. Annotate releases. Display missing samples separately from zero and link each alert to its [runbook](runbooks/README.md).
+
+
+## Implemented worker latency dashboard
+
+The `BrainTab.Categories.Game` meter records command duration by bounded command and outcome, committed round-transition delay without identifiers, and Outbox dispatch duration by outcome. Observable gauges publish pending counts and oldest ages; empty queues report zero, while failed polls retain the last successful snapshot rather than inventing a zero.
+
+The provisioned **BrainTab worker latency** dashboard shows p50, p95 and p99 next to traffic and backlog state. Prometheus rules compare command p95 with 500 ms, overdue rounds with 5 seconds and pending Outbox age with 30 seconds. Aggregate identical database snapshots with `max`, not `sum`, when multiple API instances report them.

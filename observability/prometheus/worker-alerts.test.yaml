@@ -1,0 +1,73 @@
+rule_files:
+  - worker-alerts.yaml
+
+evaluation_interval: 5s
+
+tests:
+  - name: round delay fires after two checks and recovers
+    interval: 5s
+    input_series:
+      - series: 'round_expiration_oldest_age_seconds{instance="synthetic"}'
+        values: '6x3 0x2'
+    alert_rule_test:
+      - eval_time: 5s
+        alertname: BrainTabRoundExpirationDelayed
+        exp_alerts: []
+      - eval_time: 10s
+        alertname: BrainTabRoundExpirationDelayed
+        exp_alerts:
+          - exp_labels:
+              severity: high
+            exp_annotations:
+              summary: An overdue round has waited longer than 5 seconds
+              runbook: /docs/observability/runbooks/README.md#workers
+      - eval_time: 20s
+        alertname: BrainTabRoundExpirationDelayed
+        exp_alerts: []
+
+  - name: outbox backlog fires after sustained age and recovers
+    interval: 5s
+    input_series:
+      - series: 'outbox_oldest_message_age_seconds{instance="synthetic"}'
+        values: '31x7 0x2'
+    alert_rule_test:
+      - eval_time: 25s
+        alertname: BrainTabOutboxBacklog
+        exp_alerts: []
+      - eval_time: 30s
+        alertname: BrainTabOutboxBacklog
+        exp_alerts:
+          - exp_labels:
+              severity: high
+            exp_annotations:
+              summary: An unpublished event has waited longer than 30 seconds
+              runbook: /docs/observability/runbooks/README.md#workers
+      - eval_time: 40s
+        alertname: BrainTabOutboxBacklog
+        exp_alerts: []
+
+  - name: command p95 fires only after ten minutes and recovers
+    interval: 1m
+    input_series:
+      - series: 'game_command_duration_seconds_bucket{command="SaveAnswer",outcome="success",le="0.5"}'
+        values: '0x35'
+      - series: 'game_command_duration_seconds_bucket{command="SaveAnswer",outcome="success",le="1"}'
+        values: '0+10x20 200x15'
+      - series: 'game_command_duration_seconds_bucket{command="SaveAnswer",outcome="success",le="+Inf"}'
+        values: '0+10x20 200x15'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: BrainTabSlowCommands
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: BrainTabSlowCommands
+        exp_alerts:
+          - exp_labels:
+              command: SaveAnswer
+              severity: warning
+            exp_annotations:
+              summary: Command p95 exceeds 500 ms
+              runbook: /docs/observability/runbooks/README.md#api-and-database
+      - eval_time: 31m
+        alertname: BrainTabSlowCommands
+        exp_alerts: []

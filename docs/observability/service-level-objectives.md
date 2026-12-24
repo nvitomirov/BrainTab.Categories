@@ -40,3 +40,14 @@ Group notifications by environment, service and incident. Suppress dependent sym
 Evaluate `worker_stalled == 1` separately for each enabled worker on each expected, awake instance. The gauge already includes the timeout. A second one-minute hold would delay detection. Use fresh samples and exclude [scheduled sleep](../deployment/render-supabase.md#sleep-restart-and-operating-limits) and retired instances. Route unexpected loss of the entire stream to the telemetry rule.
 
 The first 30 seconds after worker start are a grace period. Without any successful poll, a stall begins strictly after 90 seconds from start. Once a poll succeeds, the deadline is 60 seconds from that success, including successes during startup. Exactly 60 seconds is still healthy. The next successful check clears the stall immediately, even with an empty queue. Elapsed time uses the monotonic clock. Collection and export intervals determine when a change becomes visible. Keep normal polling intervals below the timeout.
+
+## Controlled alert verification
+
+Use synthetic data in the isolated local monitoring stack. Do not pause or corrupt a shared worker.
+
+1. Send at least 100 synthetic command observations in ten minutes, then hold p95 above 500 ms for the full rule window. Confirm `BrainTabSlowCommands` fires. Return p95 below 500 ms and confirm recovery.
+2. Pause only the synthetic round worker after creating a round due within the trial. Confirm `round_expiration_oldest_age_seconds` crosses 5 seconds on two scrapes and `BrainTabRoundExpirationDelayed` fires. Resume the worker, verify the transition commits, the gauge returns to zero and the alert resolves.
+3. Pause only synthetic Outbox dispatch after committing a safe event. Confirm the pending count grows and oldest age crosses 30 seconds. Resume dispatch, verify publication, then confirm `BrainTabOutboxBacklog` resolves.
+4. Record the revision, rule state timestamps, query screenshots, sample counts and recovery duration. If a database query fails, treat the snapshot as unavailable; never turn a missing observation into zero.
+
+The worker-freshness alarm from OBS-06 is separate. These checks exercise work latency and backlog state, not the last-success heartbeat.

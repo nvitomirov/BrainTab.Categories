@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using BrainTab.Categories.Application.Diagnostics;
 using BrainTab.Categories.Infrastructure.Diagnostics;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -22,13 +23,22 @@ public sealed class OutboxDispatcher(
     {
         if (_handlers.Count == 0)
         {
+            GameTelemetry.SetOutboxBacklog(0, TimeSpan.Zero);
             health?.FailPendingPoll();
             return false;
         }
 
+        var now = clock.GetUtcNow();
+        var backlog = await database.OutboxMessages
+            .Where(message => message.ProcessedAt == null && message.InvalidAt == null)
+            .GroupBy(_ => 1)
+            .Select(group => new { Count = group.LongCount(), Oldest = group.Min(message => message.OccurredAt) })
+            .SingleOrDefaultAsync(cancellationToken);
+        GameTelemetry.SetOutboxBacklog(backlog?.Count ?? 0,
+            backlog is null ? TimeSpan.Zero : now - backlog.Oldest);
+
         var eventTypes = _handlers.Keys.ToArray();
         await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
-        var now = clock.GetUtcNow();
 
         var messages = await database.OutboxMessages
             .FromSql($"""
@@ -60,28 +70,48 @@ public sealed class OutboxDispatcher(
             ["outboxEventType"] = message.EventType,
             ["attemptNumber"] = message.AttemptCount
         });
+        var started = Stopwatch.GetTimestamp();
+        var committed = false;
+        var stage = "publish";
         try
         {
             await DispatchAsync(message, cancellationToken);
+            stage = "commit";
             await database.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
+            committed = true;
 
-            if (message.LastError is { } code)
-                logger?.LogWarning("Outbox dispatch recorded {errorCode}", code);
+            if (message.InvalidAt is not null)
+                logger?.LogWarning("{eventName} {errorCode}", "OutboxMessageInvalidated", "outbox_payload_invalid");
+            else if (message.NextAttemptAt is { } retry)
+                logger?.LogWarning("{eventName} {errorCode} {nextAttemptAt}",
+                    "OutboxRetryScheduled", "operation_timeout", retry);
+            else
+                logger?.LogInformation("{eventName} {ageMs} {durationMs}", "OutboxMessageDispatched",
+                    Math.Max(0, (clock.GetUtcNow() - message.OccurredAt).TotalMilliseconds),
+                    Stopwatch.GetElapsedTime(started).TotalMilliseconds);
 
             return true;
         }
-        catch (Exception error) when (reportFailure is not null && !cancellationToken.IsCancellationRequested)
+        catch (Exception error) when (!cancellationToken.IsCancellationRequested)
         {
-            // Report before leaving the attempt scope. Direct callers still receive the exception.
+            logger?.LogError(error, "{eventName} {dispatchStage} {errorCode}", "OutboxDispatchFailed", stage,
+                stage == "commit" ? "outbox_commit_failed" : "outbox_publish_failed");
+            if (reportFailure is null) throw;
             reportFailure(error);
             return false;
         }
         finally
         {
+            GameTelemetry.RecordOutboxDispatch(CommittedOutcome(message, committed), Stopwatch.GetElapsedTime(started));
             database.Entry(message).State = EntityState.Detached;
         }
     }
+
+    internal static string CommittedOutcome(OutboxMessage message, bool committed)
+        => !committed ? "failure" :
+            message.InvalidAt is not null ? "invalid" :
+            message.NextAttemptAt is not null ? "retry" : "success";
 
     private async Task DispatchAsync(OutboxMessage message, CancellationToken cancellationToken)
     {
@@ -91,7 +121,9 @@ public sealed class OutboxDispatcher(
         }
         catch (TimeoutException)
         {
-            message.NextAttemptAt = clock.GetUtcNow().Add(OutboxRetryPolicy.GetDelay(message.AttemptCount));
+            var retryAt = clock.GetUtcNow().Add(OutboxRetryPolicy.GetDelay(message.AttemptCount));
+            // PostgreSQL stores microseconds. Log the same timestamp that the next poll will read.
+            message.NextAttemptAt = retryAt.AddTicks(-(retryAt.Ticks % TimeSpan.TicksPerMicrosecond));
             message.LastError = "operation_timeout";
             return;
         }

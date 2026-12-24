@@ -78,3 +78,7 @@ The creation form fetches `GET /api/game-languages` once per visit and offers a 
 The server owns game language, letters, validation, examples and category rules. Switching the interface language must never change those values or restart a round. Test two players with different locales in one room, switching during an unsaved edit, refresh, fallback, keyboard navigation and long labels on narrow screens.
 
 For each phase, write failing behavior tests first, run the relevant Web suite and production build, and record any unverified integration or visual checks. Add API contract tests for ingestion in FE-09.
+
+### Translation regression checks
+
+The Web test suite runs translationParameters.test.tsx against all preview fixtures in Serbian and English. A test-only i18next postprocessor reports the screen and translation key for missing values, including accessible attributes. User text is never used as a translation template. Keep the static durationTitle separate from duration (roundDurationSec). Check the live settings value and the waiting room at 30, 90 and 300 seconds.
