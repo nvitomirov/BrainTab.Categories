@@ -86,3 +86,7 @@ The worker sends `PlayerJoined` with the event ID, room ID, member ID and room v
 Ana's frontend listens for `PlayerJoined`. When it receives a newer version, it fetches the current room state from the API and replaces the displayed member list. Rows use `memberId` as their key, so two players named Ana have separate rows. The frontend ignores a version already shown and accepts only a response at least as new as its current state. After connecting or reconnecting, it confirms the subscription before fetching the current state, so it also sees changes made before subscribing.
 
 [← Documentation index](../00-index.md)
+
+### Category identity during creation
+
+Trim and compare labels in Unicode NFC without case distinctions against the current game language and custom list. Re-select a match by ID, preserving its display label. Submit selected columns in display order even when the host toggles a category off and on. Switching languages preserves existing IDs, including previously created custom columns.
