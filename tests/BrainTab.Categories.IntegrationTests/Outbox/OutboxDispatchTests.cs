@@ -66,7 +66,7 @@ public class OutboxDispatchTests
     public async Task LifecycleFailurePreservesOnlySafeAttemptContext(string expectedCode)
     {
         var secret = Guid.NewGuid().ToString("N");
-        var payload = JsonSerializer.Serialize(new { connectionId = secret, token = secret });
+        var payload = JsonSerializer.Serialize(new { connectionId = secret, token = secret, cookie = secret, answer = secret });
         var id = Guid.NewGuid();
         await using var database = new CategoriesDbContext(_options);
         // The next dispatch (retry or later message) signals that reporting has finished.
@@ -110,7 +110,18 @@ public class OutboxDispatchTests
         Assert.That(attempt.GetProperty("outboxEventType").GetString(), Is.EqualTo("RoomLifecycle"));
         Assert.That(attempt.GetProperty("attemptNumber").GetInt32(), Is.EqualTo(1));
         Assert.That(attempt.GetProperty("errorCode").GetString(), Is.EqualTo(expectedCode));
-        foreach (var key in new[] { "connectionId", "token", "payload" })
+        Assert.That(attempt.GetProperty("eventName").GetString(), Is.EqualTo(expectedCode switch
+        {
+            "operation_timeout" => "OutboxRetryScheduled",
+            "outbox_payload_invalid" => "OutboxMessageInvalidated",
+            _ => "OutboxDispatchFailed"
+        }));
+        if (expectedCode == "operation_timeout")
+        {
+            var retry = await database.OutboxMessages.AsNoTracking().SingleAsync(m => m.Id == id);
+            Assert.That(attempt.GetProperty("nextAttemptAt").GetDateTimeOffset(), Is.EqualTo(retry.NextAttemptAt));
+        }
+        foreach (var key in new[] { "answer", "cookie", "connectionId", "token", "payload" })
             Assert.That(attempt.TryGetProperty(key, out _), Is.False, key);
     }
 
@@ -411,6 +422,9 @@ public class OutboxDispatchTests
         Assert.That(attempt.GetProperty("roomId").GetGuid(), Is.EqualTo(game.FirstRound.RoomId));
         Assert.That(attempt.GetProperty("roundId").GetGuid(), Is.EqualTo(game.FirstRound.Id));
         Assert.That(attempt.TryGetProperty("requestId", out _), Is.False);
+        var dispatched = events.Single(e => e.GetProperty("eventName").GetString() == "OutboxMessageDispatched");
+        Assert.That(dispatched.GetProperty("outboxMessageId").GetGuid(), Is.EqualTo(messageId));
+        Assert.That(dispatched.GetProperty("durationMs").GetDouble(), Is.GreaterThanOrEqualTo(0));
         var idle = events.Single(e => e.GetProperty("eventName").GetString() == "Idle");
         Assert.That(idle.TryGetProperty("outboxMessageId", out _), Is.False);
     }

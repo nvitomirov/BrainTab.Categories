@@ -47,9 +47,15 @@ public sealed partial class AnonymousSessionTests
         }
         finally { Console.SetOut(original); }
 
+        Assert.That(output.ToString(), Does.Not.Contain("Paris"));
         var all = output.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Select(line => JsonSerializer.Deserialize<JsonElement>(line))
-            .Where(e => e.GetProperty("eventName").GetString() == "HttpRequestCompleted").ToArray();
+            .ToArray();
+        JsonElement[] Named(string name) => all.Where(e => e.GetProperty("eventName").GetString() == name).ToArray();
+        Assert.That(Named("GameStarted").Single().GetProperty("roundId").GetGuid(), Is.EqualTo(roundId));
+        Assert.That(Named("CommandCommitted").Count(e => e.GetProperty("commandId").GetGuid() == id), Is.EqualTo(1));
+        Assert.That(Named("CommandReplayed").Count(e => e.GetProperty("commandId").GetGuid() == id), Is.EqualTo(1));
+        all = all.Where(e => e.GetProperty("eventName").GetString() == "HttpRequestCompleted").ToArray();
         var events = all.Where(e => e.TryGetProperty("commandId", out var command) && command.GetGuid() == id).ToArray();
         Assert.That(events, Has.Length.EqualTo(3));
         Assert.That(events.All(e => e.GetProperty("commandId").GetGuid() == id));
