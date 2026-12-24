@@ -118,7 +118,10 @@ public class OutboxDispatchTests
         }));
         if (expectedCode == "operation_timeout")
         {
-            var retry = await database.OutboxMessages.AsNoTracking().SingleAsync(m => m.Id == id);
+            var retry = await database.Database.SqlQuery<RetryState>($"""
+                SELECT attempt_count AS "AttemptCount", next_attempt_at AS "NextAttemptAt", last_error AS "LastError"
+                FROM outbox_messages WHERE id = {id}
+                """).SingleAsync();
             Assert.That(attempt.GetProperty("nextAttemptAt").GetDateTimeOffset(), Is.EqualTo(retry.NextAttemptAt));
         }
         foreach (var key in new[] { "answer", "cookie", "connectionId", "token", "payload" })
