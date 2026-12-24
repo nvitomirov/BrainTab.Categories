@@ -4,6 +4,7 @@ import { getRoom, saveAnswer, submitAnswers, type ActiveRound, type Room } from 
 import { logger } from '../../observability/logger';
 import { discardDraft, persistDraft, readDraft, type Edit } from './draftStorage';
 import { normalized, reconcile } from './draftRecovery';
+import { remainingMs, serverNow } from '../../shared/serverClock';
 
 type RoundError = 'closed' | 'saveFailed' | 'unconfirmed' | 'submitFailed' | 'TIMEOUT';
 type Props = {
@@ -36,10 +37,11 @@ export function useAnswerDraft({ room, round, offline, closed, refresh, expire }
   const [sending, setSending] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
   const [view, setView] = useState(() => snapshot());
-  const deadline = useRef(0);
+  const deadline = useRef({ endsAt: scope.expiresAt, offset: room.clock?.offsetMs });
   const submitted = confirmed || !!round.submittedAt ||
     room.members.some(m => m.playerId === playerId && m.submittedRound);
-  const locked = closed || submitted;
+  const finished = submitted || room.phase !== 'answering';
+  const locked = closed || finished;
 
   function snapshot() {
     const answers = new Map(model.server);
@@ -58,17 +60,17 @@ export function useAnswerDraft({ room, round, offline, closed, refresh, expire }
   }
 
   function ready() {
-    return model.online && Date.now() < deadline.current;
+    return model.online && remainingMs(deadline.current.endsAt, deadline.current.offset) > 0;
   }
 
   useLayoutEffect(() => {
-    deadline.current = scope.expiresAt - (room.clockOffsetMs ?? 0);
-  }, [scope.expiresAt, room.clockOffsetMs]);
+    deadline.current = { endsAt: scope.expiresAt, offset: room.clock?.offsetMs };
+  }, [scope.expiresAt, room.clock?.offsetMs]);
 
   useLayoutEffect(() => {
     setSaving(false);
     setSending(false);
-    if (locked) {
+    if (finished) {
       discardDraft();
       model.pending.clear();
       model.conflicts.clear();
@@ -80,7 +82,7 @@ export function useAnswerDraft({ room, round, offline, closed, refresh, expire }
     }
     if (!model.loaded) {
       model.loaded = true;
-      const draft = readDraft(scope, room.configuration.columns.map(c => c.id), Date.now() + (room.clockOffsetMs ?? 0));
+      const draft = readDraft(scope, room.configuration.columns.map(c => c.id), serverNow(room.clock?.offsetMs));
       if (draft) {
         for (const edit of draft.edits) model.pending.set(edit.columnId, edit);
         model.submission = draft.submission;
@@ -89,7 +91,8 @@ export function useAnswerDraft({ room, round, offline, closed, refresh, expire }
         setView(snapshot());
       }
     }
-    model.online = !offline;
+    // A local timeout pauses writes. Only a confirmed submission or phase change ends the draft.
+    model.online = !offline && !locked;
     if (model.online) {
       model.server = values(round);
       model.conflicts.clear();
@@ -113,7 +116,7 @@ export function useAnswerDraft({ room, round, offline, closed, refresh, expire }
       model.busy = false;
     };
     // Reconcile on entry and after the personalized resync, never on an unrelated room event.
-  }, [offline, locked]);
+  }, [offline, locked, finished]);
 
   function failed(reason: unknown, message: RoundError) {
     if (reason instanceof ApiError && reason.code === 'TIMEOUT') {

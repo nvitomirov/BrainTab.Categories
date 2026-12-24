@@ -96,7 +96,7 @@ function docker(args, env) {
   }).trim();
 }
 
-export async function runSmoke(run = docker) {
+export async function runSmoke(run = docker, { ci = false, verify = verifySignals } = {}) {
   const password = randomId(24);
   const env = { ...process.env, COMPOSE_DISABLE_ENV_FILE: '1', GRAFANA_ADMIN_PASSWORD: password,
     GRAFANA_PORT: '0', OTLP_HTTP_PORT: '0', OTLP_GRPC_PORT: '0' };
@@ -110,8 +110,22 @@ export async function runSmoke(run = docker) {
   };
   let failure;
   try {
+    if (ci) {
+      run(['-p', project, '-f', 'compose.yaml', '-f', 'compose.observability.yaml', 'config', '--quiet'],
+        { ...env, POSTGRES_PASSWORD: randomId(24) });
+    }
     compose('up', '-d');
-    await verifySignals({ password, grafana: endpoint('grafana', '3000'), collector: endpoint('collector', '4318') });
+    const endpoints = { password, grafana: endpoint('grafana', '3000'), collector: endpoint('collector', '4318') };
+    await verify(endpoints);
+    if (ci) {
+      compose('stop', 'tempo');
+      try {
+        await verify({ ...endpoints, attempts: 15 });
+        throw new Error('expected missing Tempo trace');
+      } catch (error) {
+        if (!/^Tempo trace: (HTTP 5\d\d|unavailable or invalid response)$/.test(error.message)) throw error;
+      }
+    }
   } catch (error) {
     failure = error;
   }
@@ -125,7 +139,7 @@ export async function runSmoke(run = docker) {
 }
 
 if (import.meta.main) {
-  runSmoke().then(() => console.log('Verified Grafana, Prometheus, Loki and Tempo.')).catch(error => {
+  runSmoke(docker, { ci: process.argv.includes('--ci') }).then(() => console.log('Verified Grafana, Prometheus, Loki and Tempo.')).catch(error => {
     console.error(error.message);
     process.exitCode = 1;
   });

@@ -4,16 +4,19 @@ import { discardDraft } from '../round/draftStorage';
 import { LifecycleControls } from './LifecycleControls';
 import { LiveResults } from '../../screens/LiveResults';
 import { t } from '../../i18n';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router';
 import { QueryClient, QueryClientProvider, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '../../api/http';
 import { ActiveGame } from './ActiveGame';
-import { startRound, prepareCreateRoom, getGameLanguages, getRoom, prepareJoinRoom, type Room } from '../../api/rooms';
+import { mergeRoomSnapshot } from './mergeRoomSnapshot';
+import { startRound, prepareCreateRoom, getGameLanguages, getRoom, prepareJoinRoom,
+  isTransientRoomError, isUncertainRoomCommand, type Room } from '../../api/rooms';
 import { CreateRoomScreen } from '../../screens/CreateRoomScreen';
 import { JoinRoomScreen } from '../../screens/JoinRoomScreen';
 import { WaitingRoomScreen } from '../../screens/WaitingRoomScreen';
 import { useLiveRoom } from '../../realtime/useLiveRoom';
+import { remainingMs } from '../../shared/serverClock';
 import { AVATAR_OPTIONS } from '../../constants/assets';
 
 type SessionProps = { expire: () => void };
@@ -57,12 +60,6 @@ export function LobbyRoutes({ expire, wake, checking }: RecoveryProps) {
 
 type RoomCommand = () => Promise<Room>;
 
-function isTransientRoomError(error: Error | null) {
-  if (!(error instanceof ApiError)) return false;
-  return error.code === 'TIMEOUT' || error.code === 'NETWORK_ERROR' ||
-    error.status === 408 || error.status >= 500;
-}
-
 function useRoomCommand(checking: boolean) {
   const navigate = useNavigate();
   const client = useQueryClient();
@@ -105,9 +102,7 @@ function useRoomCommand(checking: boolean) {
         inFlight.current = false;
         if (error instanceof ApiError && error.code === 'RATE_LIMITED' &&
             error.retryAfterSeconds !== undefined) blockRetries(error.retryAfterSeconds);
-        if (isTransientRoomError(error) || (error instanceof ApiError && error.code === 'INVALID_RESPONSE')) {
-          uncertain.current = attempt;
-        }
+        if (isUncertainRoomCommand(error)) uncertain.current = attempt;
       },
       onSuccess: room => {
         const queryKey = ['room', room.roomCode];
@@ -209,18 +204,27 @@ function RoomSession({ expire, wake, checking, onEnd }: RecoveryProps & { onEnd:
       const deadline = data?.phase === 'reviewing' ? data.round?.review?.endsAt
         : data?.phase === 'answering' ? data.round?.endsAt : null;
       if (!deadline) return false;
-      return Math.max(2000, Date.parse(deadline) - Date.now() - (data?.clockOffsetMs ?? 0) + 500);
+      return Math.max(2000, remainingMs(Date.parse(deadline), data?.clock?.offsetMs) + 500);
     },
     structuralSharing: (previous, incoming) => {
       const old = previous as Room | undefined;
       const next = incoming as Room;
-      return old && old.roomId === next.roomId && old.stateVersion > next.stateVersion ? old : next;
+      if (!old || old.roomId !== next.roomId || old.currentPlayerId !== next.currentPlayerId) return next;
+      if (old.stateVersion > next.stateVersion) return old;
+      // Prefer the personalized GET over a delayed start receipt for the same version.
+      const delayedStart = old.stateVersion === next.stateVersion &&
+        old.readStartedAt !== undefined && next.readStartedAt === undefined;
+      const snapshot = delayedStart ? old : mergeRoomSnapshot(old, next);
+      const other = delayedStart ? next : old;
+      // Compare header arrival times independently. Keep the preferred snapshot's clock on ties.
+      if (!other.clock || (snapshot.clock && snapshot.clock.measuredAt >= other.clock.measuredAt)) return snapshot;
+      return { ...snapshot, clock: other.clock };
     },
     retry: false,
   });
   useExpiry(query.error, expire);
   const { refetch } = query;
-  // Commit the lock before reading so even an immediate response reconciles the draft.
+  // Commit the lock before reading so even an immediate response reconciles pending writes.
   useEffect(() => {
     if (!verifying) return;
     let current = true;
@@ -237,14 +241,15 @@ function RoomSession({ expire, wake, checking, onEnd }: RecoveryProps & { onEnd:
     return () => { current = false; };
   }, [verifying, refetch]);
 
-  function refresh(reason?: unknown) {
-    if (reason instanceof ApiError && reason.code === 'TIMEOUT') {
-      verificationPending.current = true;
-      setVerifying(true);
-    } else {
-      void refetch();
-    }
-  }
+  const verifyRoom = useCallback(() => {
+    verificationPending.current = true;
+    setVerifying(true);
+  }, []);
+
+  const refresh = useCallback((reason?: unknown) => {
+    if (reason instanceof ApiError && reason.code === 'TIMEOUT') verifyRoom();
+    else void refetch();
+  }, [refetch, verifyRoom]);
   const [action, choose] = useState<'leave' | 'finish' | null>(null);
   const returnFocus = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
@@ -265,11 +270,18 @@ function RoomSession({ expire, wake, checking, onEnd }: RecoveryProps & { onEnd:
     if (ended) onEnd(ended);
   }, [ended, onEnd, room?.phase]);
   const recovering = status !== 'online' || query.isError;
+  const invalidResponse = query.error instanceof ApiError && query.error.code === 'INVALID_RESPONSE';
+  // A failed retry can replace INVALID_RESPONSE with a network error while the same stale data remains.
+  const [awaitingValidRoom, setAwaitingValidRoom] = useState(false);
+  useEffect(() => {
+    if (invalidResponse || query.isSuccess) setAwaitingValidRoom(invalidResponse);
+  }, [invalidResponse, query.isSuccess]);
+  const invalidSnapshot = invalidResponse || (awaitingValidRoom && query.isError);
   const home = () => navigate('/');
   if (ended) return null;
   if (query.isPending) return <p role="status" className="game-message">{t('lobby:loading')}</p>;
   if (!room) return <main role="alert" className="game-message">{roomError(query.error)}
-    {isTransientRoomError(query.error) &&
+    {(invalidSnapshot || isTransientRoomError(query.error)) &&
       <button onClick={() => void query.refetch()}>{t('common:retry')}</button>}
     <button onClick={home}>{t('common:home')}</button></main>;
   const leave = () => choose('leave');
@@ -314,7 +326,7 @@ function RoomSession({ expire, wake, checking, onEnd }: RecoveryProps & { onEnd:
   </main></GameLayout>;
   if (room?.round && (room.phase === 'answering' || room.phase === 'reviewing')) {
     return <ActiveGame key={JSON.stringify([room.roomId, room.round.roundId, room.currentPlayerId])} room={room} round={room.round}
-      refresh={refresh} expire={expire} offline={recovering}
+      refresh={room.phase === 'reviewing' ? verifyRoom : refresh} expire={expire} offline={recovering} invalidSnapshot={invalidSnapshot}
       refreshing={status === 'refreshing' && !query.isError} />;
   }
   if (!room || query.isError || room.phase !== 'lobby') {

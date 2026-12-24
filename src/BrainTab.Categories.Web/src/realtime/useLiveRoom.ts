@@ -22,7 +22,9 @@ export function useLiveRoom(room: Room | undefined, wake: EventTarget) {
         if (hasSnapshot()) return true;
       }
       try {
-        await client.invalidateQueries({ queryKey, exact: true }, { throwOnError: true, cancelRefetch: false });
+        // An unconditional resync after Resume must start a read after the subscription.
+        await client.invalidateQueries({ queryKey, exact: true },
+          { throwOnError: true, cancelRefetch: version === undefined });
         return hasSnapshot();
       } catch {
         return false;

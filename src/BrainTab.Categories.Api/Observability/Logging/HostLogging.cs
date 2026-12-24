@@ -75,8 +75,23 @@ internal static class HostLogging
                 && logEvent.Properties.GetValueOrDefault("eventName") is ScalarValue { Value: "HttpRequestCompleted" };
             var isFailure = logEvent.Properties.GetValueOrDefault("SourceContext") is ScalarValue { Value: string owner }
                 && owner == typeof(RequestExceptionMiddleware).FullName;
+            var workerSource = logEvent.Properties.GetValueOrDefault("SourceContext") as ScalarValue;
             foreach (var (key, value) in logEvent.Properties)
             {
+                if (value is ScalarValue field && (workerSource?.Value, key, field.Value) switch
+                {
+                    ("BrainTab.Categories.Infrastructure.Persistence.Outbox.OutboxDispatcher",
+                        "ageMs" or "durationMs", double ms) => double.IsFinite(ms) && ms >= 0,
+                    ("BrainTab.Categories.Infrastructure.Persistence.Outbox.OutboxDispatcher",
+                        "nextAttemptAt", DateTimeOffset) => true,
+                    ("BrainTab.Categories.Infrastructure.Persistence.Outbox.OutboxDispatcher" or
+                        "BrainTab.Categories.Infrastructure.Persistence.Outbox.OutboxWorker",
+                        "dispatchStage", "publish" or "commit" or "poll") => true,
+                    ("BrainTab.Categories.Infrastructure.Persistence.Rounds.RoundExpirationWorker",
+                        "transitionDelayMs", double delay) => double.IsFinite(delay) && delay >= 0,
+                    _ => false
+                })
+                    safe.AddPropertyIfAbsent(new LogEventProperty(key, value));
                 if (IsCorrelationProperty(key, value))
                     safe.AddPropertyIfAbsent(new LogEventProperty(key, value));
                 if (isFailure && key == "responseStarted" && value is ScalarValue { Value: bool })
@@ -139,7 +154,7 @@ internal static class HostLogging
                     or "RoundReviewStarted" or "RoundReviewCompleted" or "ResultsReady" or "PlayerReady") => true,
                 ("attemptNumber", int attempt) => attempt > 0,
                 ("errorCode", "internal_error" or "dependency_unavailable" or "operation_timeout" or
-                    "outbox_payload_invalid" or "outbox_publish_failed" or "round_scan_failed" or
+                    "outbox_commit_failed" or "outbox_poll_failed" or "outbox_payload_invalid" or "outbox_publish_failed" or "round_scan_failed" or
                     "round_transition_failed" or "room_lifecycle_sweep_failed" or "migration_failed" or "startup_failed") => true,
                 _ => false
             };

@@ -48,7 +48,9 @@ export const CreateRoomScreen: React.FC<CreateRoomScreenProps> = ({
   const handleAddCustom = () => {
     const val = customInput.trim();
     if (!val) return;
-    const existing = custom.find(c => c.name.toLowerCase() === val.toLowerCase());
+    const key = val.normalize().toLowerCase();
+    const matches = allCategories.filter(c => c.name.trim().normalize().toLowerCase() === key);
+    const existing = matches.find(c => !selected.includes(c.id)) ?? matches[0];
     const id = existing?.id ?? 'custom-' + crypto.randomUUID();
     if (!existing) setCustom(prev => [...prev, { id, name: val }]);
     if (!selected.includes(id)) setSelected(prev => [...prev, id]);
@@ -62,8 +64,8 @@ export const CreateRoomScreen: React.FC<CreateRoomScreenProps> = ({
       return;
     }
     setValidationError(false);
-    const byId = new Map(allCategories.map(c => [c.id, c]));
-    onCreateRoom(seats, durationSec, selected.map(id => byId.get(id)!), language.locale);
+    const columns = allCategories.filter(category => selected.includes(category.id));
+    onCreateRoom(seats, durationSec, columns, language.locale);
   };
 
   const errorMessage = validationError ? t('lobby:chooseCategory') : serverError;

@@ -37,7 +37,8 @@ export function readDraft(scope: Scope, columns: string[], now: number): Draft |
     const draft = record.safeParse(input).data;
     if (!draft || draft.gameTab !== gameTab || draft.roomId !== scope.roomId ||
       draft.playerId !== scope.playerId || draft.roundId !== scope.roundId ||
-      Math.min(scope.expiresAt, draft.expiresAt) <= now ||
+      // A matching round deadline may only appear expired while the clock is being corrected.
+      (scope.expiresAt !== draft.expiresAt && Math.min(scope.expiresAt, draft.expiresAt) <= now) ||
       draft.edits.some(item => !columns.includes(item.columnId)) ||
       new Set(draft.edits.map(item => item.columnId)).size !== draft.edits.length ||
       (draft.submission && draft.edits.length)) {

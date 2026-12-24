@@ -79,6 +79,24 @@ it('checks a stale session once on wake and ignores a late renewal after expiry'
   } finally { info.mockRestore(); vi.useRealTimers(); }
 });
 
+it('checks on wake when a backward adjustment hides most of the time spent asleep', async () => {
+  vi.useFakeTimers();
+  try {
+    vi.mocked(getProfile).mockResolvedValue(profile);
+    const { result } = renderHook(() => useSession());
+    await act(async () => {});
+    const resume = vi.fn();
+    result.current.wake.addEventListener('resume', resume);
+    const initial = Date.now();
+    await vi.advanceTimersByTimeAsync(30000);
+    vi.setSystemTime(initial + 5000);
+    await act(async () => { window.dispatchEvent(new Event('focus')); });
+    expect(resume).toHaveBeenCalledOnce();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('keeps the profile through a network failure and rejects a different identity on retry', async () => {
   vi.mocked(getProfile).mockResolvedValue(profile);
   vi.useFakeTimers();
