@@ -16,8 +16,8 @@ const missing: string[] = [];
 it('reports the screen and key for a missing parameter even in an accessible name', () => {
   currentScreen = 'probe';
   missing.length = 0;
-  render(<button aria-label={t('lobby:duration')}>User {{content}}</button>);
-  expect(missing).toEqual(['probe: lobby:duration']);
+  render(<button aria-label={t('lobby:duration')}>{'User {{content}}'}</button>);
+  expect(missing, currentScreen).toEqual(['probe: lobby:duration']);
 });
 
 it.each(['sr-Latn', 'en'] as const)('checks interpolations on every preview in %s', async language => {
