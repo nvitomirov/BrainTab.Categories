@@ -8,7 +8,9 @@
 
 ## Trello backlog
 
-- Before starting any task, including documentation and maintenance, search the entire `BrainTab.Categories` Trello board for the same work. Reuse a matching card even if it has moved out of `Backlog`. If none exists, create one in `Backlog` before implementation.
+- When the user requests work with a distinct goal, search the entire `BrainTab.Categories` Trello board once for matching work before starting the task. This applies to documentation and maintenance as well as new tasks in the same conversation.
+- Do not read the board for questions, clarifications, or plan approval. When continuing the same task, use the known card without searching again.
+- Reuse a matching card even if it has moved out of `Backlog`. If none exists, create one in `Backlog` before implementation.
 - Write card titles, section headings, and descriptions in Serbian using the Latin alphabet. Keep technical identifiers unchanged. Repository documentation remains in English.
 - Use `BE-XX — <action and outcome>` or `FE-XX — <action and outcome>`. Find the next unused number in the relevant sequence across the board, including archived cards. Number BE and FE independently, with at least two digits.
 - Apply `BackEnd` or `FrontEnd` according to scope. For shared work, use one card with the primary area's prefix and both labels. Add `BUG` for defects.
