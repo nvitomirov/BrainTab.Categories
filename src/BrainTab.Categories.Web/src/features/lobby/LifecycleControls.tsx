@@ -19,6 +19,9 @@ export function LifecycleControls({ room, action, choose, home, refresh, recover
   const dialog = useRef<HTMLElement>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [announcement, setAnnouncement] = useState('');
+  const previousMembers = useRef(new Map<string, { active: boolean; status: string }>());
+  const previousPhase = useRef(room.phase);
   const [ids] = useState(() => ({ leave: crypto.randomUUID(), finish: crypto.randomUUID() }));
   const active = room.members.filter(m => m.isActive);
   const waiting = active.some(m => m.reconnectDeadline);
@@ -27,6 +30,26 @@ export function LifecycleControls({ room, action, choose, home, refresh, recover
     const timer = setInterval(() => setTick(tick => tick + 1), 1000);
     return () => clearInterval(timer);
   }, [waiting]);
+  useEffect(() => {
+    const messages: string[] = [];
+    const next = new Map<string, { active: boolean; status: string }>();
+    for (const member of room.members) {
+      const current = { active: member.isActive, status: member.status };
+      const previous = previousMembers.current.get(member.playerId);
+      next.set(member.playerId, current);
+      if (member.status === 'disconnected' && previous?.status !== 'disconnected')
+        messages.push(t('lobby:lostConnectionAnnouncement', { name: member.nickname }));
+      else if (member.status === 'connected' && previous?.status === 'disconnected')
+        messages.push(t('lobby:connectionRestored', { name: member.nickname }));
+      else if (!member.isActive && previous?.active)
+        messages.push(t('lobby:departed', { name: member.nickname }));
+    }
+    if (previousPhase.current !== room.phase)
+      messages.push(t('lobby:phaseChanged'));
+    previousMembers.current = next;
+    previousPhase.current = room.phase;
+    if (messages.length > 0) setAnnouncement(messages.join(' '));
+  }, [room.members, room.phase]);
   function cancel() {
     if (busy) return;
     choose(null);
@@ -74,7 +97,8 @@ export function LifecycleControls({ room, action, choose, home, refresh, recover
     }
   }
   return <>
-    <div aria-live="polite" className="empty:hidden game-message">
+    <div aria-live="polite" aria-atomic="true" className="sr-only">{announcement}</div>
+    <div className="empty:hidden game-message">
       {room.members.map(m => m.status === 'disconnected' && m.reconnectDeadline
         ? <p key={m.playerId}>{t('lobby:lostConnection', { name: m.nickname,
           seconds: secondsUntil(Date.parse(m.reconnectDeadline), room.clock?.offsetMs) })}</p>
