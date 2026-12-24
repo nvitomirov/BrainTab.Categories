@@ -3,7 +3,7 @@
 !src/
 !src/Directory.Build.props
 !src/VERSION.backend
-BrainTab.Categories.Api/**
+!src/BrainTab.Categories.Api/**
 !src/BrainTab.Categories.Application/**
 !src/BrainTab.Categories.Domain/**
 !src/BrainTab.Categories.Infrastructure/**
