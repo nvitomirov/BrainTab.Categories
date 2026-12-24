@@ -284,6 +284,32 @@ it.each([403, 404])('does not offer a room read retry after HTTP %i', async stat
   expect(screen.queryByRole('button', { name: 'Pokušaj ponovo' })).toBeNull();
 });
 
+it('reuses category identities and sends exactly the visible selection in order', async () => {
+  const request = visit('/create');
+  await screen.findByText('Napravi sobu');
+  const input = screen.getByPlaceholderText(/npr. Reka/);
+  const add = (value: string) => {
+    fireEvent.change(input, { target: { value } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+  };
+  fireEvent.click(screen.getByText('Grad'));
+  fireEvent.click(screen.getByText('Država'));
+  add('  drŽAVA ');
+  add(' grad ');
+  add('GRAD');
+  add(' Čaj ');
+  fireEvent.click(screen.getByText('Čaj'));
+  add('c\u030Caj');
+  const visible = screen.getAllByRole('button', { pressed: true });
+  expect(visible.map(button => button.textContent?.replace('check', '').trim()))
+    .toEqual(['Grad', 'Država', 'Planina', 'Životinja', 'Biljka', 'Predmet', 'Ime', 'Čaj']);
+  request.mockRejectedValueOnce(new TypeError('connection lost'));
+  fireEvent.click(screen.getByText('Napravi sobu'));
+  await screen.findByRole('alert');
+  const { configuration } = JSON.parse(request.mock.calls[2][1].body);
+  expect(configuration.columns).toEqual([...catalog[0].columns, { id: expect.stringMatching(/^custom-/), name: 'Čaj' }]);
+});
+
 it('keeps selections, draft and custom IDs across game language changes', async () => {
   const request = visit('/create');
   await screen.findByText('Napravi sobu');
