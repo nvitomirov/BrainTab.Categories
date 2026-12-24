@@ -64,6 +64,10 @@ jobs:
           cache: npm
           cache-dependency-path: src/BrainTab.Categories.Web/package-lock.json
       - run: npm ci
+      - name: Prepare and inspect the FE-32 texture for review
+        run: |
+          npm install -D --save-exact --ignore-scripts --no-audit --no-fund @napi-rs/canvas@0.1.100
+          node scripts/prepare-atlas.mjs
       - run: npm test
       - run: npm run build
 
