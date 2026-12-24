@@ -47,3 +47,7 @@ Apply relevant items during review. Adoption into repository-wide instructions i
 - [ ] Test redaction and instrument behavior.
 - [ ] Update the metrics catalog and dashboard queries.
 - [ ] For operationally critical changes, exercise an alarm and its recovery procedure.
+
+### Pull request monitoring smoke
+
+Run `node scripts/smoke-observability.mjs --ci` on a disposable Docker runner. Validate both Compose files together without printing the configuration. Start only monitoring services on random loopback ports in a unique project. Verify all three signals through Grafana, then stop that project's Tempo and require a trace-specific failure on a new sample. A failure in another signal fails the job. The script removes its project volumes on success or error. The hosted runner is disposable on hard timeout. The workflow retains only a bounded status label in the job summary, never raw responses or Compose logs.
