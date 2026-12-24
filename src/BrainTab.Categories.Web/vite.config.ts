@@ -10,7 +10,7 @@ const manifestPath = resolve(process.cwd(), '../../release-manifest.json');
 const releaseManifest = existsSync(manifestPath)
   ? JSON.parse(readFileSync(manifestPath, 'utf8'))
   : { release: process.env.VITE_RELEASE_VERSION || webPackage.version };
-const buildRevision = process.env.VITE_BUILD_REVISION || 'unknown';
+const buildRevision = process.env.VITE_BUILD_REVISION || process.env.RENDER_GIT_COMMIT || 'unknown';
 const buildInfo = {
   revision: buildRevision,
   releaseVersion: releaseManifest.release,
