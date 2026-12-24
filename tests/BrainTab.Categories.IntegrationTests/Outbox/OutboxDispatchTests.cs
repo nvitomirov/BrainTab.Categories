@@ -267,6 +267,36 @@ public class OutboxDispatchTests
         (await ReadProcessedAtAsync(messageId)).Should().NotBeNull();
     }
 
+    [Test, NonParallelizable]
+    public async Task OnlyTheStoreOwningTheCommitReportsGameStarted()
+    {
+        var room = TestGame.CreateRoom(Guid.NewGuid(), Guid.NewGuid().ToString("N"));
+        room.Join(Guid.NewGuid());
+        await using var database = new CategoriesDbContext(_options);
+        await RoomStoreFactory.Create(database).AddRoomAsync(room);
+        using var host = new WebApplicationFactory<Program>();
+        var store = ActivatorUtilities.CreateInstance<GameStore>(host.Services, database);
+        using var output = new StringWriter();
+        var original = Console.Out;
+        try
+        {
+            Console.SetOut(TextWriter.Synchronized(output));
+            await using (var transaction = await database.Database.BeginTransactionAsync())
+            {
+                await new StartGameHandler().HandleAsync(store, room.Id, room.HostMemberId, StartedAt);
+                await transaction.RollbackAsync();
+            }
+            Assert.That(output.ToString(), Does.Not.Contain("GameStarted"));
+            await new StartGameHandler().HandleAsync(store, room.Id, room.HostMemberId, StartedAt);
+        }
+        finally { Console.SetOut(original); }
+
+        var started = output.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(line => JsonSerializer.Deserialize<JsonElement>(line))
+            .Single(e => e.GetProperty("eventName").GetString() == "GameStarted");
+        Assert.That(started.GetProperty("roomId").GetGuid(), Is.EqualTo(room.Id));
+    }
+
     [Test]
     public async Task RollbackRemovesTheEventAndItsTraceParentTogether()
     {
