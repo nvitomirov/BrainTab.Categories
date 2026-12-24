@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { triggerDeploy, waitForRevision, validateRevision } from '../scripts/deploy-render.mjs';
-import { verifyStaticSite } from '../scripts/smoke-render.mjs';
+import { verifyBuildTuple, verifyStaticSite } from '../scripts/smoke-render.mjs';
 
 const revision = 'a'.repeat(40);
 
@@ -94,4 +94,17 @@ test('never accepts the right revision without a ready database', async () => {
   await assert.rejects(waitForRevision({ origin: 'https://categories.onrender.com', revision, timeoutMs: 5,
     sleep: async () => new Promise(resolve => setTimeout(resolve, 10)),
     fetchImpl: async () => Response.json({ status: 'unavailable', revision }) }), /not ready/i);
+});
+
+
+test('rejects a frontend and API build tuple mismatch', async t => {
+  const tuple = {
+    revision,
+    releaseVersion: '0.1.0',
+    backendVersion: '0.1.0',
+    frontendVersion: '0.1.0',
+  };
+  t.mock.method(globalThis, 'fetch', async ({ pathname }) => Response.json(
+    pathname === '/build-info.json' ? tuple : { ...tuple, frontendVersion: '0.1.1' }));
+  await assert.rejects(verifyBuildTuple('https://smoke.invalid'), /frontendVersion/);
 });
