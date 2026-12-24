@@ -8,10 +8,11 @@ using BrainTab.Categories.Infrastructure.Persistence.Configurations;
 using BrainTab.Categories.Infrastructure.Persistence.Outbox;
 using BrainTab.Categories.Infrastructure.Persistence.Rooms;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace BrainTab.Categories.Infrastructure.Persistence.Games;
 
-public sealed class GameStore(CategoriesDbContext database) : IGameStore
+public sealed class GameStore(CategoriesDbContext database, ILogger<GameStore>? logger = null) : IGameStore
 {
     public Task<(Room Room, int Version)?> LoadRoomAsync(
         Guid roomId,
@@ -70,6 +71,8 @@ public sealed class GameStore(CategoriesDbContext database) : IGameStore
             if (transaction is not null)
             {
                 await transaction.CommitAsync(cancellationToken);
+                // An outer command transaction owns its own completion event.
+                logger?.LogInformation("{eventName} {roomId} {roundId}", "GameStarted", room.Id, firstRound.Id);
             }
         }
         finally

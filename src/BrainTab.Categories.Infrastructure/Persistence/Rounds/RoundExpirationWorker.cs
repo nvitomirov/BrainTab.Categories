@@ -129,7 +129,10 @@ internal sealed class RoundExpirationWorker(
                         ? round.Expire(clock.GetUtcNow())
                         : round.AdvanceReview(clock.GetUtcNow()), cancellationToken, clock.GetUtcNow());
                 await transaction.CommitAsync(cancellationToken);
-                GameTelemetry.RecordRoundTransition(TransitionDelay(clock, candidate.EndsAt, null, null));
+                var delay = TransitionDelay(clock, candidate.EndsAt, null, null);
+                GameTelemetry.RecordRoundTransition(delay);
+                logger.LogInformation("{eventName} {transitionDelayMs}", "RoundTransitionCommitted",
+                    Math.Max(0, delay.TotalMilliseconds));
             }
             catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
             {
