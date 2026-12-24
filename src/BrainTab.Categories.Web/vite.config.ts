@@ -1,11 +1,12 @@
 import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { configDefaults, defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 
 const apiTarget = process.env.BRAINTAB_API_URL || 'http://localhost:5188';
-const releaseManifest = JSON.parse(readFileSync(new URL('../../../release-manifest.json', import.meta.url), 'utf8'));
-const webPackage = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
+const releaseManifest = JSON.parse(readFileSync(resolve(process.cwd(), '../../release-manifest.json'), 'utf8'));
+const webPackage = JSON.parse(readFileSync(resolve(process.cwd(), 'package.json'), 'utf8'));
 const buildRevision = process.env.VITE_BUILD_REVISION || 'unknown';
 
 export default defineConfig({

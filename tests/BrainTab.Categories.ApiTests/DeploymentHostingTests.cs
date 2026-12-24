@@ -171,6 +171,9 @@ public sealed class DeploymentHostingTests
         Assert.That(body.GetProperty("status").GetString(), Is.EqualTo("ok"));
         Assert.That(body.GetProperty("mock").GetBoolean(), Is.False);
         Assert.That(body.GetProperty("revision").GetString(), Is.EqualTo(revision));
+        Assert.That(body.GetProperty("releaseVersion").GetString(), Is.EqualTo("0.1.0"));
+        Assert.That(body.GetProperty("backendVersion").GetString(), Is.EqualTo("0.1.0"));
+        Assert.That(body.GetProperty("frontendVersion").GetString(), Is.EqualTo("0.1.0"));
         Assert.That(response.Headers.CacheControl?.NoStore, Is.True);
     }
 

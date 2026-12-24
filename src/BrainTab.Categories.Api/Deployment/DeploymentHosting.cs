@@ -27,7 +27,10 @@ internal static class DeploymentHosting
             var manifest = JsonSerializer.Deserialize<ReleaseManifest>(stream,
                 new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
             if (manifest is not null)
-                return new(manifest.Release, manifest.Backend, manifest.Frontend, revision);
+            {
+                var backend = typeof(Program).Assembly.GetName().Version?.ToString(3) ?? "unknown";
+                return new(manifest.Release, backend, manifest.Frontend, revision);
+            }
         }
         catch (Exception exception) when (exception is IOException or JsonException)
         {

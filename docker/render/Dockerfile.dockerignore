@@ -1,6 +1,8 @@
 **
 !release-manifest.json
 !src/
+!src/Directory.Build.props
+!src/VERSION.backend
 !src/BrainTab.Categories.Api/**
 !src/BrainTab.Categories.Application/**
 !src/BrainTab.Categories.Domain/**

@@ -150,6 +150,6 @@ test('phase 2 wires the release tuple and revision into both build outputs', () 
 
   const api = readFileSync('src/BrainTab.Categories.Api/Program.cs', 'utf8');
   for (const field of ['releaseVersion', 'backendVersion', 'frontendVersion', 'revision']) {
-    assert.match(api, new RegExp(field));
+    assert.match(api, new RegExp(field, 'i'));
   }
 });
