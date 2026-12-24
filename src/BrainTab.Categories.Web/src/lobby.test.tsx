@@ -1737,3 +1737,20 @@ it('shows an empty question for three seconds without voting controls', async ()
   expect(screen.getByText('Glasanje (3s)')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Prihvati' })).toBeNull();
 });
+
+
+it('wraps Tab and Shift+Tab inside the lifecycle dialog', async () => {
+  visit('/room/ABC123', Response.json(active));
+  fireEvent.click(await screen.findByRole('button', { name: 'Kraj igre' }));
+  const dialog = screen.getByRole('alertdialog');
+  const cancel = screen.getByRole('button', { name: 'Odustani' });
+  const confirm = screen.getByRole('button', { name: 'Potvrdi' });
+
+  cancel.focus();
+  fireEvent.keyDown(dialog, { key: 'Tab', shiftKey: true });
+  expect(document.activeElement).toBe(confirm);
+
+  confirm.focus();
+  fireEvent.keyDown(dialog, { key: 'Tab' });
+  expect(document.activeElement).toBe(cancel);
+});
