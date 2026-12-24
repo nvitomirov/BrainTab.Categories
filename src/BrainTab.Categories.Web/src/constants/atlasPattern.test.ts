@@ -11,6 +11,7 @@ it('keeps the Christmas pattern free of pale bands across every repeat', async (
   ctx.fillRect(0, 0, size, size);
   ctx.drawImage(tile, 0, 0, size, size);
   const { data } = ctx.getImageData(0, 0, size, size);
+  // Count visibly colored pixels, ignoring near-white WebP compression noise.
   const rows = new Uint32Array(size);
   const columns = new Uint32Array(size);
   for (let y = 0; y < size; y++) {
@@ -23,7 +24,8 @@ it('keeps the Christmas pattern free of pale bands across every repeat', async (
     }
   }
 
-  // Scan four-pixel strips, including those wrapping over the tile boundary.
+  // The original gutter left four blank CSS pixels. Require at least half
+  // the usual coverage in every such strip, including wraparound strips.
   // An offset alone must not hide a seam by moving it inside the tile.
   for (const [axis, counts] of Object.entries({ rows, columns })) {
     const mean = counts.reduce((sum, count) => sum + count, 0) / size;
