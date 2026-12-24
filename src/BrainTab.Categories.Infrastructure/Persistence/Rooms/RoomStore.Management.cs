@@ -34,7 +34,7 @@ public sealed partial class RoomStore
             }
 
             return await ReadViewAsync(room, version + 1, participantId, cancellationToken);
-        }, cancellationToken);
+        }, cancellationToken, startsGame: true);
 
     public Task<RoomView> CreateAsync(Guid participantId, RoomSelection selection, Guid commandId,
         CancellationToken cancellationToken)

@@ -20,18 +20,13 @@ internal sealed class OutboxWorker(
         while (!stoppingToken.IsCancellationRequested)
         {
             var failed = false;
-            void ReportFailure(Exception error)
-            {
-                failed = true;
-                logger.LogError(error, "Outbox dispatch failed with {errorCode}", "outbox_publish_failed");
-            }
 
             health.BeginPoll();
             try
             {
                 await using var scope = scopeFactory.CreateAsyncScope();
                 var dispatcher = scope.ServiceProvider.GetRequiredService<OutboxDispatcher>();
-                if (await dispatcher.DispatchNextAsync(stoppingToken, ReportFailure, health))
+                if (await dispatcher.DispatchNextAsync(stoppingToken, _ => failed = true, health))
                 {
                     backoff.Reset();
                     continue;
@@ -44,7 +39,9 @@ internal sealed class OutboxWorker(
             catch (Exception exception)
             {
                 health.FailPendingPoll();
-                ReportFailure(exception);
+                failed = true;
+                logger.LogError(exception, "{eventName} {dispatchStage} {errorCode}",
+                    "OutboxDispatchFailed", "poll", "outbox_poll_failed");
             }
 
             var delay = failed ? backoff.Reset() : backoff.OnEmpty();

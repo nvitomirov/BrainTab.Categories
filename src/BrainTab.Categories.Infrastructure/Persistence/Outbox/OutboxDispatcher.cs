@@ -72,20 +72,32 @@ public sealed class OutboxDispatcher(
         });
         var started = Stopwatch.GetTimestamp();
         var committed = false;
+        var stage = "publish";
         try
         {
             await DispatchAsync(message, cancellationToken);
+            stage = "commit";
             await database.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             committed = true;
 
-            if (message.LastError is { } code)
-                logger?.LogWarning("Outbox dispatch recorded {errorCode}", code);
+            if (message.InvalidAt is not null)
+                logger?.LogWarning("{eventName} {errorCode}", "OutboxMessageInvalidated", "outbox_payload_invalid");
+            else if (message.NextAttemptAt is { } retry)
+                logger?.LogWarning("{eventName} {errorCode} {nextAttemptAt}",
+                    "OutboxRetryScheduled", "operation_timeout", retry);
+            else
+                logger?.LogInformation("{eventName} {ageMs} {durationMs}", "OutboxMessageDispatched",
+                    Math.Max(0, (clock.GetUtcNow() - message.OccurredAt).TotalMilliseconds),
+                    Stopwatch.GetElapsedTime(started).TotalMilliseconds);
 
             return true;
         }
-        catch (Exception error) when (reportFailure is not null && !cancellationToken.IsCancellationRequested)
+        catch (Exception error) when (!cancellationToken.IsCancellationRequested)
         {
+            logger?.LogError(error, "{eventName} {dispatchStage} {errorCode}", "OutboxDispatchFailed", stage,
+                stage == "commit" ? "outbox_commit_failed" : "outbox_publish_failed");
+            if (reportFailure is null) throw;
             reportFailure(error);
             return false;
         }

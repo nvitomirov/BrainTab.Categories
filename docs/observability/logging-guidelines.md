@@ -115,6 +115,14 @@ Use UTC timestamps and stable units. Map service, environment and version to the
 
 Add each event with its real implementation. Mark simulated interactions explicitly and exclude them from production totals. Never count an attempted transaction as a successful transition.
 
+## Committed operations and background work
+
+Count a command only after its receipt transaction commits. `CommandCommitted` reports a new receipt, not necessarily a state change. `GameStarted` replaces that generic event for a committed start. Only the transaction owner emits the start event. A matching receipt produces `CommandReplayed` instead. A conflict or rollback produces no new success. A diagnostic stream is not an audit ledger.
+
+The dispatcher reports `OutboxMessageDispatched` (ageMs and durationMs), `OutboxRetryScheduled` (nextAttemptAt) or `OutboxMessageInvalidated` after persistence. `OutboxDispatchFailed` identifies poll, publish or commit failures. Count delivery attempts by message ID and attempt number, never by payload. A successful dispatch does not prove that a client received the event.
+
+`RoundTransitionCommitted` carries transitionDelayMs from the applicable round, review or early completion deadline to the completed transaction. Idle polls produce no business events.
+
 ## Privacy checks
 
 Exclude cookies, session identifiers and tokens, authorization headers, invitation codes, nicknames, answers, passwords, connection strings, SQL parameters, raw paths, query strings, payloads and screen recordings. Apply the same rules to exception messages, span tags, baggage, frontend reports and automatic instrumentation. Prefer safe exception types and error codes over unrestricted exception text.
