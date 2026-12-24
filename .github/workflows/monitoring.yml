@@ -1,0 +1,37 @@
+name: Monitoring smoke
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/monitoring.yml'
+      - 'docker/compose*.yaml'
+      - 'observability/**'
+      - 'scripts/smoke-observability.mjs'
+      - 'tests/*observability*.mjs'
+
+permissions:
+  contents: read
+
+jobs:
+  signals:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+      - run: node --test tests/observability-smoke.test.mjs tests/docker-observability.test.mjs
+      - name: Validate Compose, verify signals and interrupt Tempo
+        shell: bash
+        run: |
+          if result=$(timeout --kill-after=30s 9m node scripts/smoke-observability.mjs --ci 2>&1); then
+            echo 'Compose, Grafana, Prometheus, Loki, Tempo, negative probe and cleanup passed.' >> "$GITHUB_STEP_SUMMARY"
+          else
+            signal=$(printf '%s\n' "$result" | grep -Eo '^(Grafana data sources|Collector (logs|metrics|traces)|Prometheus metric|Loki log|Tempo trace|expected missing Tempo trace|Cleanup failed)' | tail -1 || true)
+            echo "Monitoring smoke failed — ${signal:-configuration, runtime or timeout}" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
