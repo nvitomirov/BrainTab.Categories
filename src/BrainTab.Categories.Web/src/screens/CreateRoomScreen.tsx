@@ -49,7 +49,8 @@ export const CreateRoomScreen: React.FC<CreateRoomScreenProps> = ({
     const val = customInput.trim();
     if (!val) return;
     const key = val.normalize().toLowerCase();
-    const existing = allCategories.find(c => c.name.trim().normalize().toLowerCase() === key);
+    const matches = allCategories.filter(c => c.name.trim().normalize().toLowerCase() === key);
+    const existing = matches.find(c => !selected.includes(c.id)) ?? matches[0];
     const id = existing?.id ?? 'custom-' + crypto.randomUUID();
     if (!existing) setCustom(prev => [...prev, { id, name: val }]);
     if (!selected.includes(id)) setSelected(prev => [...prev, id]);
