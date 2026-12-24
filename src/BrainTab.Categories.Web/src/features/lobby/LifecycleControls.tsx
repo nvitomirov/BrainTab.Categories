@@ -1,5 +1,5 @@
 import { ApiError } from '../../api/http';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { changeMembership, type Room } from '../../api/rooms';
 import { t } from '../../i18n';
 import { secondsUntil } from '../../shared/serverClock';
@@ -16,6 +16,7 @@ type Props = {
 
 export function LifecycleControls({ room, action, choose, home, refresh, recovering, expire }: Props) {
   const [, setTick] = useState(0);
+  const dialog = useRef<HTMLElement>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const [ids] = useState(() => ({ leave: crypto.randomUUID(), finish: crypto.randomUUID() }));
@@ -30,6 +31,29 @@ export function LifecycleControls({ room, action, choose, home, refresh, recover
     if (busy) return;
     choose(null);
     setFailed(false);
+  }
+  function onDialogKeyDown(event: React.KeyboardEvent<HTMLElement>) {
+    if (event.key === 'Escape') {
+      if (!busy) cancel();
+      return;
+    }
+    if (event.key !== 'Tab') return;
+    const controls = Array.from(dialog.current?.querySelectorAll<HTMLElement>(
+      'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+    ) ?? []);
+    if (controls.length === 0) {
+      event.preventDefault();
+      return;
+    }
+    const first = controls[0];
+    const last = controls[controls.length - 1];
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
   }
   async function confirm() {
     if (!action || busy || recovering) return;
@@ -58,8 +82,8 @@ export function LifecycleControls({ room, action, choose, home, refresh, recover
       {active.length === 1 && room.phase === 'results' && <p>{t('lobby:waitPlayer', { code: room.roomCode })}</p>}
     </div>
     {action && <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4">
-      <section role="alertdialog" aria-modal="true" aria-labelledby="lifecycle-title"
-        onKeyDown={event => { if (event.key === 'Escape') cancel(); }}
+      <section ref={dialog} role="alertdialog" aria-modal="true" aria-labelledby="lifecycle-title"
+        onKeyDown={onDialogKeyDown}
         className="rounded-lg bg-surface p-6 shadow-lg max-w-md">
         <h2 id="lifecycle-title" className="font-title text-title-md">
           {action === 'finish' ? t('lobby:endQuestion') : t('lobby:leaveQuestion')}
