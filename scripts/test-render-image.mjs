@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { isReady } from './deploy-render.mjs';
-import { cleanupGame, eventually, smokeGame, verifyPersistedGame, verifyStaticSite } from './smoke-render.mjs';
+import { cleanupGame, eventually, smokeGame, verifyBuildTuple, verifyPersistedGame, verifyStaticSite } from './smoke-render.mjs';
 
 const image = process.env.BRAINTAB_TEST_IMAGE || 'categories-render:test';
 const revision = process.env.DEPLOY_REVISION || 'a'.repeat(40);
@@ -56,6 +56,7 @@ try {
   assert.ok(user && user !== 'root' && user !== '0', 'Deployment image must run as a non-root user');
   origin = await startApi(api);
   await verifyStaticSite(origin, revision);
+  await verifyBuildTuple(origin);
   const headers = { 'CF-IPCountry': 'RS', 'CloudFront-Viewer-Country': 'DE' };
   await verifyLanguage(origin, headers, 'sr-Latn');
   console.log('Checking two independent sessions, round transitions and live notifications.');
@@ -64,6 +65,7 @@ try {
   docker('restart', api);
   origin = 'http://' + docker('port', api, '8080/tcp').trim();
   await eventually(() => isReady(origin, revision));
+  await verifyBuildTuple(origin);
   await verifyPersistedGame(origin, state);
   console.log('Checking a different country header with the same image.');
   const customOrigin = await startApi(customApi, '-e', 'Deployment__CountryHeader=CloudFront-Viewer-Country');
