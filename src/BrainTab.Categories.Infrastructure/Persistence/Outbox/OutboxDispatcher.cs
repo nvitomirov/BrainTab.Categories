@@ -121,7 +121,9 @@ public sealed class OutboxDispatcher(
         }
         catch (TimeoutException)
         {
-            message.NextAttemptAt = clock.GetUtcNow().Add(OutboxRetryPolicy.GetDelay(message.AttemptCount));
+            var retryAt = clock.GetUtcNow().Add(OutboxRetryPolicy.GetDelay(message.AttemptCount));
+            // PostgreSQL stores microseconds. Log the same timestamp that the next poll will read.
+            message.NextAttemptAt = retryAt.AddTicks(-(retryAt.Ticks % TimeSpan.TicksPerMicrosecond));
             message.LastError = "operation_timeout";
             return;
         }
