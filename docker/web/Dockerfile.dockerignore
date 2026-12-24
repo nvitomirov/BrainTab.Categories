@@ -6,3 +6,10 @@ coverage
 bin
 obj
 *.log
+
+e2e
+playwright.config.ts
+tsconfig.e2e.json
+playwright-report
+test-results
+blob-report

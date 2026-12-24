@@ -3,7 +3,7 @@ import babel from '@babel/eslint-parser';
 import hooks from 'eslint-plugin-react-hooks';
 
 export default [
-  { ignores: ['dist/**', 'coverage/**', 'bin/**', 'obj/**'] },
+  { ignores: ['dist/**', 'coverage/**', 'playwright-report/**', 'test-results/**', 'bin/**', 'obj/**'] },
   js.configs.recommended,
   {
     files: ['**/*.mjs'],
