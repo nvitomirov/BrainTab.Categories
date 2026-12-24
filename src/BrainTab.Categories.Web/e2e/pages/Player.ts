@@ -2,7 +2,15 @@ import { expect, type Page } from '@playwright/test';
 import type { Room } from '../../src/api/rooms';
 
 export class Player {
-  constructor(readonly page: Page) {}
+  readonly frames: string[] = [];
+
+  constructor(readonly page: Page) {
+    page.on('websocket', socket => {
+      if (new URL(socket.url()).pathname === '/hubs/game') {
+        socket.on('framereceived', frame => this.frames.push(frame.payload.toString()));
+      }
+    });
+  }
 
   get nickname() { return this.page.getByRole('textbox', { name: /Nadimak/ }); }
   get code() { return this.page.getByPlaceholder('npr. BEO742'); }
@@ -34,11 +42,17 @@ export class Player {
     return await response.json() as { playerId: string; nickname: string; mock: boolean };
   }
 
-  async createRoom(capacity: 2 | 4 = 4) {
+  async createRoom(capacity: 2 | 4 = 4, shortGame = false) {
     await this.identify('Ana', 'create');
     if (capacity === 2) {
       await this.button('Smanji broj mesta').click();
       await this.button('Smanji broj mesta').click();
+    }
+    if (shortGame) {
+      await this.page.getByRole('slider').press('Home');
+      const checked = this.page.locator('button[aria-pressed="true"]');
+      for (let i = await checked.count() - 1; i >= 3; i--) await checked.nth(i).click();
+      await expect(checked).toHaveCount(3);
     }
     const created = this.response('POST', '/api/rooms');
     await this.button('Napravi sobu').click();
