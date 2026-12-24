@@ -14,7 +14,9 @@ i18n.use({
   process(value: string, keys: string[], options: Record<string, unknown>) {
     if (/\{\{[^}]+\}\}/.test(value)) {
       const key = keys[0];
-      const template = i18n.t(key, { ...options, postProcess: false, skipInterpolation: true });
+      const [namespace, resource] = key.includes(':') ? key.split(':') : ['common', key];
+      const template = i18n.getResource(i18n.language, namespace, resource);
+      if (typeof template !== 'string') throw new Error(currentScreen + ': ' + key);
       for (const [, parameter] of template.matchAll(/\{\{\s*([\w.]+)[^}]*\}\}/g)) {
         if (options[parameter] == null) missing.push(currentScreen + ': ' + key);
       }
