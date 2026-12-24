@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 
 test('both PR and deployment verification run the selected revision and retain the failure report', () => {
@@ -13,6 +15,34 @@ test('both PR and deployment verification run the selected revision and retain t
   assert.match(job, /npm run test:e2e/);
   assert.match(job, /if: always\(\)[\s\S]*actions\/upload-artifact@[a-f0-9]{40}[\s\S]*playwright-report/);
   assert.doesNotMatch(job, /continue-on-error/);
+});
+
+test('rollback gets the suite from the workflow commit and builds the requested application separately', () => {
+  const job = readFileSync('.github/workflows/frontend-e2e.yml', 'utf8');
+  assert.match(job, /ref: \$\{\{ github.workflow_sha \}\}\s+path: harness/);
+  assert.match(job, /ref: \$\{\{ inputs.revision \|\| github.sha \}\}\s+path: application/);
+  assert.match(job, /working-directory: harness\s+run: node --test tests\/frontend-e2e.test.mjs/);
+  assert.match(job, /working-directory: harness\/src\/BrainTab.Categories.Web\s+run: \|\s+npm ci/);
+  assert.match(job, /E2E_APP_ROOT: \$\{\{ github.workspace \}\}\/application/);
+  assert.match(job, /path: harness\/src\/BrainTab.Categories.Web\/playwright-report\//);
+});
+
+test('a pre-Playwright application supplies both build contexts without supplying test files', async t => {
+  const { composeFiles } = await import('../src/BrainTab.Categories.Web/scripts/e2e-compose.mjs');
+  const app = mkdtempSync(join(tmpdir(), 'previous release '));
+  t.after(() => rmSync(app, { recursive: true, force: true }));
+  mkdirSync(join(app, 'docker', 'web'), { recursive: true });
+  mkdirSync(join(app, 'src', 'BrainTab.Categories.Web'), { recursive: true });
+  copyFileSync('docker/compose.yaml', join(app, 'docker', 'compose.yaml'));
+  const config = JSON.parse(execFileSync('docker', ['compose', '-p', 'rollback-test',
+    ...composeFiles(app), 'config', '--format', 'json'], {
+    env: { ...process.env, COMPOSE_DISABLE_ENV_FILE: '1', POSTGRES_PASSWORD: 'unused' },
+  }));
+  for (const service of ['api', 'migrate']) assert.equal(resolve(config.services[service].build.context), app);
+  assert.equal(resolve(config.services.web.build.context), join(app, 'src', 'BrainTab.Categories.Web'));
+  assert.equal(config.volumes['postgres-data'].name, 'rollback-test_postgres-data');
+  assert.equal(config.services.api.ports?.length ?? 0, 0);
+  assert.deepEqual(composeFiles(), ['-f', resolve('docker/compose.yaml'), '-f', resolve('docker/compose.e2e.yaml')]);
 });
 
 test('Compose isolates E2E ports and ignores development volume settings', () => {

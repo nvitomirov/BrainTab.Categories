@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
+import { composeFiles } from './e2e-compose.mjs';
 import { serviceTimeline } from './e2e-logs.mjs';
 import process from 'node:process';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -18,8 +19,8 @@ const env = {
 
 function compose(command, ...args) {
   const capture = command === 'port' || command === 'logs';
-  const result = spawnSync('docker', ['compose', '-p', project, '-f', '../../docker/compose.yaml',
-    '-f', '../../docker/compose.e2e.yaml', command, ...args], { env, encoding: 'utf8', stdio: capture ? 'pipe' : 'inherit' });
+  const result = spawnSync('docker', ['compose', '-p', project, ...composeFiles(process.env.E2E_APP_ROOT),
+    command, ...args], { env, encoding: 'utf8', stdio: capture ? 'pipe' : 'inherit' });
   if (result.error) throw result.error;
   if (result.status !== 0) throw new Error('Docker Compose ' + command + ' failed for ' + project);
   return result.stdout?.trim();
