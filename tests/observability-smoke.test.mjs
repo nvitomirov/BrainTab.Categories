@@ -108,3 +108,29 @@ test('a partial startup cleans up only the disposable monitoring project', async
   assert.deepEqual(stop.args.slice(0, stop.args.indexOf('down')), start.args.slice(0, start.args.indexOf('up')));
   assert.ok(stop.args.includes('--volumes'));
 });
+
+test('CI validates the merged config, interrupts Tempo and always removes its project', async () => {
+  const calls = [];
+  let probes = 0;
+  const run = args => {
+    if (args.includes('up')) assert.ok(calls.at(-1)?.includes('config'), 'validate before startup');
+    calls.push(args);
+    if (args.includes('port')) return '127.0.0.1:41000';
+  };
+  const verify = async () => {
+    if (++probes === 2) throw new Error('Tempo trace: HTTP 502');
+  };
+  await runSmoke(run, { ci: true, verify });
+  assert.deepEqual(calls[0].slice(-4), ['-f', 'compose.observability.yaml', 'config', '--quiet']);
+  assert.ok(calls[0].includes('compose.yaml'));
+  assert.deepEqual(calls.at(-2).slice(-2), ['stop', 'tempo']);
+  assert.deepEqual(calls.at(-1).slice(-2), ['down', '--volumes']);
+  assert.equal(probes, 2);
+  for (const failure of [null, 'Loki log: HTTP 502', 'Tempo trace returned a forbidden attribute']) {
+    probes = 0;
+    await assert.rejects(runSmoke(run, { ci: true, verify: async () => {
+      if (++probes === 2 && failure) throw new Error(failure);
+    } }), /expected missing Tempo trace|Loki log|forbidden attribute/);
+    assert.deepEqual(calls.at(-1).slice(-2), ['down', '--volumes']);
+  }
+});
