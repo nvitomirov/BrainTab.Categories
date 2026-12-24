@@ -15,6 +15,13 @@ Open two separate browser sessions at the staging address. The example uses two 
 | 7 | Disconnect one phone, restore its network, and refresh the page. | The same player returns to the same round with the correct deadline and state. |
 | 8 | In a separate three-player room, have the host leave. Repeat by closing the tab and letting the return period expire. | The other two players can continue, and the designated member takes over host permissions. |
 
+The [automated two-player check](../../../src/BrainTab.Categories.Web/e2e/tests/two-rounds.spec.ts)
+uses 30-second entry windows and follows the first round with an early submission
+in round two. Both players accept distinct answers in column one. Ana accepts
+Boris's only answer in column two. Column three stays empty for three seconds.
+The second round awards Ana 10 and Boris 20, independently of round one.
+Keep the physical-device and three-player host checks in the staging run.
+
 Record each step's result, unexpected browser and API errors, and phase transition times. Repeat a short joining check with the manual code. A blocked room, wrong score, early answer disclosure, or failed invitation URL blocks the release.
 
 [← Documentation index](../00-index.md)

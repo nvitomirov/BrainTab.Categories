@@ -9,10 +9,18 @@ export default defineConfig({
   expect: { timeout: 12_000 },
   reporter: [['list'], ['html', { open: 'never' }]],
   use: {
+    ...devices['Desktop Chrome'],
     baseURL: process.env.E2E_URL,
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
     actionTimeout: 12_000,
   },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  projects: [
+    { name: 'chromium', testIgnore: '**/two-rounds.spec.ts' },
+    {
+      name: 'chromium-game',
+      testMatch: '**/two-rounds.spec.ts',
+      repeatEach: process.env.CI ? 3 : 1,
+    },
+  ],
 });

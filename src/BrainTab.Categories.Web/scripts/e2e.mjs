@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
+import { serviceTimeline } from './e2e-logs.mjs';
 import process from 'node:process';
 import { setTimeout as delay } from 'node:timers/promises';
 
@@ -53,14 +54,11 @@ try {
 } finally {
   try {
     if (process.exitCode) {
-      // Allow only service names, timestamps and severity. Never publish raw log lines.
       const logs = compose('logs', '--timestamps', '--no-color', '--tail', '150', 'api', 'web', 'migrate');
-      const safe = logs.split('\n').flatMap(line => {
-        const match = /^(api|web|migrate)-\d+\s+\| (\d{4}-[\dT:.Z-]+) (warn|fail|crit|info|error|fatal)\b/i.exec(line);
-        return match ? [match.slice(1).join(' ')] : [];
-      });
-      console.error('Service log timeline (UTC):', safe.join('\n'));
+      console.error('Service log timeline (UTC):', serviceTimeline(logs).join('\n'));
     }
+  } catch {
+    console.error('Service logs unavailable for ' + project);
   } finally {
     compose('down', '--volumes');
   }

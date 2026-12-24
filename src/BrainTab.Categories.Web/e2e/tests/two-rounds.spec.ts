@@ -2,6 +2,7 @@ import { test, expect } from '../fixtures/players';
 import { RoundPage } from '../pages/RoundPage';
 import { ReviewPage } from '../pages/ReviewPage';
 import { ResultsPage } from '../pages/ResultsPage';
+import { startedRounds } from '../helpers/events';
 import { answers } from '../helpers/answers';
 
 test('FE-11 @smoke two players complete two rounds in one room', async ({ host, guest }) => {
@@ -66,12 +67,15 @@ test('FE-11 @smoke two players complete two rounds in one room', async ({ host, 
     await results.checkEmptyCell();
   });
 
+  const offsets = players.map(({ player }) => player.frames.length);
+  const starts = (index: number) => startedRounds(players[index].player.frames.slice(offsets[index]));
   const second = await test.step('Wait for both confirmations and create exactly round 2', async () => {
     await results.confirm(ana, first.roundId);
     await expect(guest.page.getByText('Ana ✓', { exact: true })).toBeVisible();
     for (const player of players) {
       expect(await player.snapshot()).toMatchObject({ phase: 'results', round: { roundId: first.roundId } });
     }
+    expect(players.map((_, index) => starts(index))).toEqual([[], []]);
     await results.confirm(boris, first.roundId);
     await ana.waitForRound(2);
     const next = (await ana.snapshot()).round!;
@@ -80,6 +84,7 @@ test('FE-11 @smoke two players complete two rounds in one room', async ({ host, 
       await player.expectRound(2, next);
       await player.expectPrivate(['', '', ''], []);
     }
+    for (const index of players.keys()) await expect.poll(() => starts(index)).toEqual([next.roundId]);
     return next;
   });
 
@@ -104,7 +109,8 @@ test('FE-11 @smoke two players complete two rounds in one room', async ({ host, 
     await review.category(3);
     await review.checkAnswers('', '');
     await review.expire(3, () => results.scores(2, [10, 0, 0], [10, 10, 0]));
-    for (const player of players) {
+    for (const [index, player] of players.entries()) {
+      expect(starts(index)).toEqual([second.roundId]);
       expect(await player.snapshot()).toMatchObject({ phase: 'results', round: { number: 2, roundId: second.roundId } });
     }
   });
