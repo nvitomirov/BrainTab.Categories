@@ -100,7 +100,7 @@ internal static class RoomEndpoints
         var players = round.Results.Players.Select(p => new PlayerResult(p.MemberId.ToString(),
             room.Members.Single(m => m.MemberId == p.MemberId).Nickname, p.Total, p.Rank,
             p.Cells.Select(c => new ScoreCell(c.ColumnId, c.Answer, c.Points, c.Reason.ToString().ToLowerInvariant(),
-                c.RejectionVotes, c.EligibleVoters)).ToArray())).ToArray();
+                c.RejectionVotes, c.EligibleVoters, c.Example)).ToArray())).ToArray();
         return new RoundResults(room.Code, round.Id.ToString(), room.Version, GamePhase.Results, round.Letter, players);
     }
 

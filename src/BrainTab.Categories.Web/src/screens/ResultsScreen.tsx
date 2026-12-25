@@ -92,8 +92,10 @@ export function ResultsScreen({ code, roundNumber, letter, playerId, players, me
                 : <>{t(cell.reason === 'unique' ? 'results:unique' : 'results:duplicate')} · {t('results:votes',
                   { rejected: cell.rejectionVotes, total: cell.eligibleVoters })}</>}
             </small>
-            {cell.example?.trim() && <p className="text-primary break-words">
-              {t('results:example', { letter, example: cell.example })}
+            {cell.reason === 'empty' && <p className="text-primary break-words">
+              {cell.example?.trim()
+                ? t('results:example', { letter, example: cell.example })
+                : t('results:exampleUnavailable', { letter })}
             </p>}
           </article>)}
         </section>

@@ -255,7 +255,7 @@ public sealed partial class RoomStore
             round.ReviewCompletedAt is null && review is null ? submission?.Answers.ToArray() ?? [] : null, review, submission?.SubmittedAt,
             round.Submissions.Where(s => s.SubmittedAt.HasValue).Select(s => s.MemberId).ToArray(),
             round.ReviewCompletedAt.HasValue,
-            round.ScoredAt.HasValue ? await ScoreStore.ReadAsync(database, round, cancellationToken) : null,
+            round.ScoredAt.HasValue ? await ScoreStore.ReadAsync(database, round, room.Configuration.GameLanguage, cancellationToken) : null,
             WaitingForNext: submission is null);
     }
 }

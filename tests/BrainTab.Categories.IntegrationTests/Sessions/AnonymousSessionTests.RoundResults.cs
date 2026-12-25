@@ -56,6 +56,18 @@ public sealed partial class AnonymousSessionTests
         winner.GetProperty("playerId").GetGuid().Should().Be(game.GuestId);
         winner.GetProperty("total").GetInt32().Should().Be(10);
         winner.GetProperty("cells")[0].GetProperty("reason").GetString().Should().Be("unique");
+        var empty = results.GetProperty("players").EnumerateArray()
+            .Single(player => player.GetProperty("total").GetInt32() == 0)
+            .GetProperty("cells")[0];
+        empty.GetProperty("answer").GetString().Should().BeEmpty();
+        empty.GetProperty("points").GetInt32().Should().Be(0);
+        empty.GetProperty("reason").GetString().Should().Be("empty");
+        empty.GetProperty("example").GetString().Should().NotBeNullOrWhiteSpace("the result payload was {0}", results.GetRawText());
+        var refreshed = await guest.GetFromJsonAsync<JsonElement>(path);
+        refreshed.GetProperty("players").GetRawText().Should().Be(results.GetProperty("players").GetRawText());
+        var refreshedRoom = await guest.GetFromJsonAsync<JsonElement>(game.Room);
+        refreshedRoom.GetProperty("round").GetProperty("results").GetProperty("players").GetRawText()
+            .Should().Be(results.GetProperty("players").GetRawText());
         (await db.Database.SqlQuery<int>($"""
             SELECT count(*)::int AS "Value" FROM outbox_messages
             WHERE event_type = 'ResultsReady' AND payload->>'roundId' = {game.RoundId.ToString()}
