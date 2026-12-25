@@ -1,0 +1,11 @@
+<Project>
+  <PropertyGroup>
+    <BackendVersion>$([System.Text.RegularExpressions.Regex]::Replace($([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)VERSION.backend')), '\s+', ''))</BackendVersion>
+    <Version>$(BackendVersion)</Version>
+    <AssemblyVersion>$(BackendVersion).0</AssemblyVersion>
+    <FileVersion>$(BackendVersion).0</FileVersion>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <SourceRevisionId Condition="'$(SourceRevisionId)' == ''">unknown</SourceRevisionId>
+    <InformationalVersion>$(BackendVersion)+sha.$(SourceRevisionId)</InformationalVersion>
+  </PropertyGroup>
+</Project>

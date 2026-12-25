@@ -292,3 +292,21 @@ it('resumes once after session validation and waits for the personalized snapsho
     await vi.waitFor(() => expect(status).toHaveBeenLastCalledWith('online'));
   } finally { dispose(); }
 });
+
+
+it('keeps one takeover in flight while the browser emits repeated wake events', async () => {
+  let finish!: (result: { subscribed: boolean }) => void;
+  const { wake, invoke, status, dispose } = setup();
+  try {
+    invoke.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    wake.dispatchEvent(new Event('resume'));
+    wake.dispatchEvent(new Event('resume'));
+    await Promise.resolve();
+    expect(invoke.mock.calls.filter(([method]) => method === 'TakeOver')).toHaveLength(1);
+    finish({ subscribed: true });
+    await vi.waitFor(() => expect(status).toHaveBeenLastCalledWith('online'));
+    expect(invoke.mock.calls.filter(([method]) => method === 'TakeOver')).toHaveLength(1);
+  } finally {
+    dispose();
+  }
+});
