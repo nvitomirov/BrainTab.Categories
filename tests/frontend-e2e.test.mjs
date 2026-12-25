@@ -95,3 +95,15 @@ test('mixed-version gate keeps the previous Chromium page open across the API sw
   assert.match(runner, /verifyOpenPreviousClient/);
   assert.doesNotMatch(runner, /page\.reload/);
 });
+
+test('pilot layout also runs in Firefox and WebKit on pull requests', () => {
+  const workflow = readFileSync('.github/workflows/frontend-e2e.yml', 'utf8');
+  const config = readFileSync('src/BrainTab.Categories.Web/playwright.config.ts', 'utf8');
+  assert.match(workflow, /playwright install --with-deps chromium firefox webkit/);
+  assert.match(workflow, /PILOT_BROWSERS: .*github.event_name == 'pull_request'/);
+  for (const name of ['firefox', 'webkit']) {
+    assert.ok(config.includes("name: '" + name + "-pilot'"));
+    assert.ok(config.includes("browserName: '" + name + "'"));
+  }
+  assert.match(config, /testMatch: '\*\*\/pilot-layout\.spec\.ts'/);
+});

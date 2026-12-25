@@ -16,6 +16,18 @@ export default defineConfig({
     actionTimeout: 12_000,
   },
   projects: [
+    ...(process.env.PILOT_BROWSERS === 'true' ? [
+      {
+        name: 'firefox-pilot',
+        testMatch: '**/pilot-layout.spec.ts',
+        use: { ...devices['Desktop Firefox'], browserName: 'firefox' as const },
+      },
+      {
+        name: 'webkit-pilot',
+        testMatch: '**/pilot-layout.spec.ts',
+        use: { ...devices['Desktop Safari'], browserName: 'webkit' as const },
+      },
+    ] : []),
     { name: 'chromium', testIgnore: '**/two-rounds.spec.ts' },
     {
       name: 'chromium-game',
