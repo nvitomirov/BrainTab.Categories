@@ -29,3 +29,28 @@ export function compatibilityMatrix({ sourceRevision, targetRevision }) {
     },
   ];
 }
+
+
+export function compatibilityRunPlan({ sourceRevision, targetRevision }) {
+  const [sourcePhase, targetPhase] = compatibilityMatrix({ sourceRevision, targetRevision });
+  const sourceImage = 'categories-compat-source:' + sourcePhase.apiRevision.slice(0, 12);
+  const targetImage = 'categories-compat-target:' + targetPhase.apiRevision.slice(0, 12);
+  return {
+    sourceImage,
+    targetImage,
+    phases: [
+      {
+        name: sourcePhase.name,
+        migrationImage: targetImage,
+        apiImage: sourceImage,
+        clientImage: sourceImage,
+      },
+      {
+        name: targetPhase.name,
+        migrationImage: targetImage,
+        apiImage: targetImage,
+        clientImage: sourceImage,
+      },
+    ],
+  };
+}
