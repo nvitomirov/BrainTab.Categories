@@ -32,5 +32,6 @@
   "pending": "Potvrđujem spremnost…",
   "you": "{{nickname}} (Ti)",
   "playerBreakdown": "Odgovori i bodovi · {{nickname}}",
-  "reconnecting": "Obnavljamo vezu…"
+  "reconnecting": "Obnavljamo vezu…",
+  "exampleUnavailable": "Nema proverenog primera za slovo {{letter}}."
 }
