@@ -61,17 +61,19 @@ async function startApi(name, image, revision, webRoot, publishedPort) {
 async function openPreviousClient(url, game) {
   const browser = await chromium.launch();
   const context = await browser.newContext();
+  const browserOrigin = new URL(url);
+  browserOrigin.hostname = 'localhost';
   const separator = game.host.cookie.indexOf('=');
   await context.addCookies([{
     name: game.host.cookie.slice(0, separator),
     value: game.host.cookie.slice(separator + 1),
-    url,
+    url: browserOrigin.origin,
     httpOnly: true,
     secure: true,
     sameSite: 'Lax',
   }]);
   const page = await context.newPage();
-  await page.goto(new URL(`/room/${game.code}`, url).href, { waitUntil: 'domcontentloaded' });
+  await page.goto(new URL(`/room/${game.code}`, browserOrigin).href, { waitUntil: 'domcontentloaded' });
   const snapshot = await page.evaluate(async code => {
     const response = await fetch('/api/rooms/' + code);
     return response.ok ? response.json() : null;
