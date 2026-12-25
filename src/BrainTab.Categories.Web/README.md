@@ -208,3 +208,11 @@ and trace. Treat traces as private because they include disposable session
 data. On failure, the job log includes a filtered service timeline.
 See the [two-round scenario](e2e/tests/two-rounds.spec.ts) and
 [scoring example](../../docs/01-interesting-geography-quiz/08-plan/25-smoke-test.md).
+
+## Optional diagnostics transport
+
+The default client does not send telemetry. To exercise the transport on an isolated instance, enable `VITE_CLIENT_DIAGNOSTICS=true` at build time and `Diagnostics__Enabled=true` on the test API. Use the same full build revision in both. The client sends same-origin JSON without credentials or redirects to `/api/diagnostics/v1`. Each envelope contains the revision and up to eight events. The in-memory queue holds 32 entries including an outstanding request. A transient failure, HTTP 429 or server error permits one delayed retry. A disabled endpoint stops delivery for the page.
+
+The API accepts at most 4096 bytes and 120 batches per minute per process. It checks the entire payload before recording a measurement. Unknown fields and event names are rejected. Never include answers, nicknames, room codes, addresses, tokens or arbitrary error details. The API records aggregate client event counts, durations in milliseconds and unitless CLS under the current host revision. Report these as untrusted client observations. In-memory instruments do not by themselves confirm dashboard delivery.
+
+Run `node --test tests/client-diagnostics.test.mjs` from the repository root on Node 24 to verify the queue, field selection, backoff and disabled receiver behavior.

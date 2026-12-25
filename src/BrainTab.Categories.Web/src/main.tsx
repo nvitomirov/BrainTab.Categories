@@ -7,7 +7,7 @@ import './index.css';
 
 const dispose = installGlobalErrors();
 if (import.meta.hot) import.meta.hot.dispose(dispose);
-if (import.meta.env.DEV) {
+if (import.meta.env.DEV || import.meta.env.VITE_CLIENT_DIAGNOSTICS === 'true') {
   const measure = () => void startPerformance();
   if (document.readyState === 'complete') measure();
   else window.addEventListener('load', measure, { once: true });
