@@ -54,3 +54,38 @@ export function compatibilityRunPlan({ sourceRevision, targetRevision }) {
     ],
   };
 }
+
+
+export function observeBrowserRecovery(page) {
+  let count = 0;
+  const waiters = new Set();
+  page.on('websocket', socket => {
+    const pathname = new URL(socket.url()).pathname;
+    if (pathname !== '/hubs/game') return;
+    count++;
+    for (const waiter of waiters) {
+      if (count < waiter.target) continue;
+      clearTimeout(waiter.timer);
+      waiters.delete(waiter);
+      waiter.resolve();
+    }
+  });
+
+  return {
+    get count() { return count; },
+    waitForCount(target, timeoutMs = 30_000) {
+      if (!Number.isInteger(target) || target < 1) {
+        return Promise.reject(new TypeError('target must be a positive integer.'));
+      }
+      if (count >= target) return Promise.resolve();
+      return new Promise((resolve, reject) => {
+        const waiter = { target, resolve, timer: undefined };
+        waiter.timer = setTimeout(() => {
+          waiters.delete(waiter);
+          reject(new Error(`Browser opened ${count} game WebSocket(s); expected at least ${target}.`));
+        }, timeoutMs);
+        waiters.add(waiter);
+      });
+    },
+  };
+}
