@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { triggerDeploy, waitForRevision, validateRevision } from '../scripts/deploy-render.mjs';
 import { verifyStaticSite } from '../scripts/smoke-render.mjs';
+import { compatibilityMatrix } from '../scripts/mixed-version-compatibility.mjs';
 
 const revision = 'a'.repeat(40);
 
@@ -94,4 +95,33 @@ test('never accepts the right revision without a ready database', async () => {
   await assert.rejects(waitForRevision({ origin: 'https://categories.onrender.com', revision, timeoutMs: 5,
     sleep: async () => new Promise(resolve => setTimeout(resolve, 10)),
     fetchImpl: async () => Response.json({ status: 'unavailable', revision }) }), /not ready/i);
+});
+
+
+test('plans the two mixed-version deployment compatibility gates from immutable revisions', () => {
+  const sourceRevision = '1'.repeat(40);
+  const targetRevision = '2'.repeat(40);
+
+  assert.deepEqual(compatibilityMatrix({ sourceRevision, targetRevision }), [
+    {
+      name: 'previous API after candidate migration',
+      apiRevision: sourceRevision,
+      schemaRevision: targetRevision,
+      clientRevision: sourceRevision,
+    },
+    {
+      name: 'previous client after candidate API',
+      apiRevision: targetRevision,
+      schemaRevision: targetRevision,
+      clientRevision: sourceRevision,
+    },
+  ]);
+});
+
+test('rejects ambiguous or identical mixed-version revisions before building images', () => {
+  const revision = 'a'.repeat(40);
+  for (const sourceRevision of ['main', 'abc1234', '../main', '$(anything)']) {
+    assert.throws(() => compatibilityMatrix({ sourceRevision, targetRevision: revision }));
+  }
+  assert.throws(() => compatibilityMatrix({ sourceRevision: revision, targetRevision: revision }));
 });
