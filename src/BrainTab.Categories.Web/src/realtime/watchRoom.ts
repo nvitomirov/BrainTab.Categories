@@ -36,6 +36,7 @@ export function watchRoom(code: string, id: string, refresh: (version?: number) 
   }
   let attempt = 0;
   let offlineSince: number | undefined;
+  let recoverySince: number | undefined;
   let generation = 0;
   let resuming = false;
   let syncing = false;
@@ -62,6 +63,7 @@ export function watchRoom(code: string, id: string, refresh: (version?: number) 
     clearTimeout(syncRetry);
     if (offlineSince === undefined) {
       offlineSince = performance.now();
+      if (registered) recoverySince ??= offlineSince;
       logger.warn('signalr.disconnected');
     }
     status('offline');
@@ -96,6 +98,12 @@ export function watchRoom(code: string, id: string, refresh: (version?: number) 
     if (ok) {
       syncing = false;
       logger.info('signalr.resync_completed', { durationMs });
+      // Transport can reconnect repeatedly before the first current snapshot.
+      if (registered && recoverySince !== undefined) {
+        const elapsed = performance.now() - recoverySince;
+        recoverySince = undefined;
+        logger.info('signalr.recovery_succeeded', { durationMs: elapsed });
+      }
       resuming = false;
       status('online');
     } else {
