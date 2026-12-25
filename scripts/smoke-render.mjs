@@ -196,8 +196,12 @@ export async function verifyCompatibilityGame(origin, state, { castVote = false 
     const guestView = await call(origin, roomPath, state.guest);
     const answer = guestView.round.review.answers.find(candidate => candidate.canVote);
     assert.ok(answer, 'The previous session must retain the right to vote after the API switch.');
-    await call(origin, `${roomPath}/rounds/${state.roundId}/reviews/${answer.answerId}/votes`,
-      state.guest, 'POST', { commandId: crypto.randomUUID(), columnId: 'city', accepted: true });
+    const vote = { commandId: crypto.randomUUID(), columnId: 'city', accepted: true };
+    const votePath = `${roomPath}/rounds/${state.roundId}/reviews/${answer.answerId}/votes`;
+    await call(origin, votePath, state.guest, 'POST', vote);
+    const repeated = await call(origin, votePath, state.guest, 'POST', vote);
+    assert.ok(repeated, 'Repeating the vote after a lost response must return the persisted result.');
+    return { lostResponse: { participantId: state.guest.profileId, commandId: vote.commandId } };
   } finally {
     await Promise.allSettled(hubs.map(hub => hub.stop()));
   }
