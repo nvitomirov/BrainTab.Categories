@@ -5,7 +5,11 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { isReady } from './deploy-render.mjs';
-import { compatibilityRunPlan, observeBrowserRecovery } from './mixed-version-compatibility.mjs';
+import {
+  compatibilityRecoveryScenarios,
+  compatibilityRunPlan,
+  observeBrowserRecovery,
+} from './mixed-version-compatibility.mjs';
 import {
   cleanupGame,
   eventually,
@@ -26,8 +30,9 @@ const password = crypto.randomUUID();
 const scratch = mkdtempSync(join(tmpdir(), prefix + '-'));
 const oldWeb = join(scratch, 'wwwroot');
 const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8', timeout: 180_000 });
-const { chromium } = createRequire(
-  new URL('../src/BrainTab.Categories.Web/package.json', import.meta.url))('@playwright/test');
+const packageRequire = createRequire(new URL('../src/BrainTab.Categories.Web/package.json', import.meta.url));
+const { chromium } = packageRequire('@playwright/test');
+const { HubConnectionBuilder, LogLevel } = packageRequire('@microsoft/signalr');
 let state;
 let origin;
 let previousClient;
@@ -138,6 +143,50 @@ async function verifyOpenPreviousClient(client, game) {
 }
 
 
+async function rawCommand(url, path, actor, body) {
+  return fetch(new URL(path, url), {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Cookie: actor.cookie,
+      'X-Game-Tab': actor.tab,
+    },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(10_000),
+  });
+}
+
+async function verifyRecoveryMatrix(url, game, evidence) {
+  const scenarios = compatibilityRecoveryScenarios();
+  const receiptCount = docker('exec', postgres, 'psql', '-U', 'postgres', '-At', '-c',
+    `SELECT count(*) FROM room_command_receipts WHERE participant_id = '${evidence.lostResponse.participantId}' AND command_id = '${evidence.lostResponse.commandId}';`).trim();
+  assert.equal(receiptCount, '1',
+    'A repeated command after a lost response must persist exactly one receipt.');
+
+  const previousTab = { ...game.guest };
+  const replacement = { ...game.guest, tab: crypto.randomUUID() };
+  const hub = new HubConnectionBuilder().withUrl(new URL('/hubs/game', url).href,
+    { headers: { Cookie: replacement.cookie } }).configureLogging(LogLevel.None).build();
+  try {
+    await hub.start();
+    assert.equal((await hub.invoke('TakeOver', game.code, replacement.tab)).subscribed, true);
+    const displaced = await rawCommand(url, evidence.replacedTab.path, previousTab, evidence.replacedTab.body);
+    assert.equal(displaced.status, 409, 'The displaced tab must not mutate the game.');
+    const accepted = await rawCommand(url, evidence.replacedTab.path, replacement, evidence.replacedTab.body);
+    assert.equal(accepted.status, 200, 'The replacement tab must retain command access.');
+
+    docker('exec', postgres, 'psql', '-U', 'postgres', '-v', 'ON_ERROR_STOP=1', '-c',
+      `UPDATE participant_sessions SET expires_at = now() - interval '1 second' WHERE participant_id = '${replacement.profileId}';`);
+    const expired = await rawCommand(url, evidence.replacedTab.path, replacement,
+      { ...evidence.replacedTab.body, commandId: crypto.randomUUID() });
+    assert.equal(expired.status, 401, 'An expired session must not mutate the game.');
+  } finally {
+    await hub.stop().catch(() => {});
+  }
+  return scenarios.map(({ name, expected }) => ({ name, expected, actual: 'passed' }));
+}
+
+
 try {
   assert.ok(sourceRoot && sourceRoot !== resolve(''), 'COMPAT_SOURCE_ROOT must identify the extracted previous release.');
   console.log(`Building previous release ${sourceRevision} and reusing candidate ${targetRevision}.`);
@@ -187,16 +236,18 @@ try {
   assert.equal(await (await fetch(new URL('/', origin))).text(), expectedHome,
     'The candidate API must serve the exact previous browser entry point.');
   await verifyOpenPreviousClient(previousClient, state);
-  await verifyCompatibilityGame(origin, state, { castVote: true });
+  const compatibilityEvidence = await verifyCompatibilityGame(origin, state, { castVote: true });
   await eventually(async () => await previousClient.page.getByRole('textbox').count() === 0);
   assert.equal(await previousClient.page.evaluate(() => performance.getEntriesByType('navigation').length),
     previousClient.navigationCount, 'The previous client must render the review without a reload.');
+  const recoveryScenarios = await verifyRecoveryMatrix(origin, state, compatibilityEvidence);
 
   console.log(JSON.stringify({
     sourceRevision,
     targetRevision,
     latestMigration: migrationId,
     checks: ['previous API after candidate migration', 'previous client assets and session after candidate API'],
+    recoveryScenarios,
   }));
 } catch (error) {
   for (const name of [targetApi, sourceApi]) {
