@@ -30,8 +30,6 @@ test('FE-12 recovers a lost save response and rejects the displaced tab', async 
   await ana.expectPrivate([command.answer, '', ''], []);
 
   const replacement = await host.page.context().newPage();
-  const replacementTab = crypto.randomUUID();
-  await replacement.addInitScript(tab => sessionStorage.setItem('gameTab', tab), replacementTab);
   let roomReads = 0;
   replacement.on('response', response => {
     if (response.ok() && response.request().method() === 'GET'
@@ -41,9 +39,11 @@ test('FE-12 recovers a lost save response and rejects the displaced tab', async 
   await replacement.goto('/room/' + room.roomCode);
   await expect.poll(() => roomReads).toBeGreaterThanOrEqual(2);
   await expect(replacement.getByText('Runda 1', { exact: true })).toBeVisible();
+  const replacementTab = await replacement.evaluate(() => sessionStorage.getItem('gameTab'));
+  expect(replacementTab).toBeTruthy();
 
   const accepted = await replacement.request.put(path, {
-    headers: { 'X-Game-Tab': replacementTab },
+    headers: { 'X-Game-Tab': replacementTab! },
     data: { commandId: crypto.randomUUID(), answer: snapshot.round.letter + 'active' },
   });
   expect(accepted.ok()).toBe(true);
