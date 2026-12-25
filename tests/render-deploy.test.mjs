@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { triggerDeploy, waitForRevision, validateRevision } from '../scripts/deploy-render.mjs';
 import { verifyStaticSite } from '../scripts/smoke-render.mjs';
-import { compatibilityMatrix, compatibilityRunPlan } from '../scripts/mixed-version-compatibility.mjs';
+import { compatibilityMatrix, compatibilityRunPlan, observeBrowserRecovery } from '../scripts/mixed-version-compatibility.mjs';
 
 const revision = 'a'.repeat(40);
 
@@ -149,4 +149,21 @@ test('plans isolated source and target images, candidate migration and both comp
       },
     ],
   });
+});
+
+
+test('requires a second browser WebSocket before accepting mixed-version recovery', async () => {
+  const listeners = new Map();
+  const page = { on: (name, listener) => listeners.set(name, listener) };
+  const recovery = observeBrowserRecovery(page);
+  const opened = listeners.get('websocket');
+  assert.equal(typeof opened, 'function');
+
+  opened({ url: () => 'ws://localhost/hubs/game?id=old' });
+  assert.equal(recovery.count, 1);
+
+  const reconnected = recovery.waitForCount(2, 100);
+  opened({ url: () => 'ws://localhost/hubs/game?id=new' });
+  await reconnected;
+  assert.equal(recovery.count, 2);
 });
