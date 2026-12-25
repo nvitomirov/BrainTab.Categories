@@ -39,6 +39,12 @@ test('FE-12 recovers a lost save response and rejects the displaced tab', async 
   expect((await synchronized).ok()).toBe(true);
   await expect(replacement.getByText('Runda 1', { exact: true })).toBeVisible();
 
+  const accepted = await replacement.request.put(path, {
+    headers: { 'X-Game-Tab': replacementTab },
+    data: { commandId: crypto.randomUUID(), answer: snapshot.round.letter + 'active' },
+  });
+  expect(accepted.ok()).toBe(true);
+
   const displaced = await host.page.request.put(path, {
     headers: { 'X-Game-Tab': originalTab! },
     data: { commandId: crypto.randomUUID(), answer: snapshot.round.letter + 'stale' },
@@ -46,11 +52,6 @@ test('FE-12 recovers a lost save response and rejects the displaced tab', async 
   expect(displaced.status()).toBe(409);
   expect((await displaced.json()).code).toBe('INACTIVE_GAME_TAB');
 
-  const accepted = await replacement.request.put(path, {
-    headers: { 'X-Game-Tab': replacementTab },
-    data: { commandId: crypto.randomUUID(), answer: snapshot.round.letter + 'active' },
-  });
-  expect(accepted.ok()).toBe(true);
   const current = await replacement.request.get(ana.path);
   expect(current.ok()).toBe(true);
   expect((await current.json()).round.myAnswers).toEqual([
