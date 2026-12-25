@@ -69,8 +69,9 @@ async function openPreviousClient(url, game) {
   await context.addCookies([{
     name: cookie.slice(0, separator),
     value: cookie.slice(separator + 1),
-    url: browserOrigin.origin,
+    url: browserOrigin.origin.replace(/^http:/, 'https:'),
     httpOnly: true,
+    secure: true,
     sameSite: 'Lax',
   }]);
   await context.addInitScript(tab => sessionStorage.setItem('gameTab', tab), game.host.tab);
