@@ -188,10 +188,12 @@ export async function verifyCompatibilityGame(origin, state, { castVote = false 
       assert.equal((await hub.invoke('TakeOver', state.code, actor.tab)).subscribed, true);
       hubs.push(hub);
     }
-    await call(origin, `${roomPath}/rounds/${state.roundId}/submit`, state.guest, 'POST',
-      { commandId: crypto.randomUUID() });
-    await call(origin, `${roomPath}/rounds/${state.roundId}/submit`, state.host, 'POST',
-      { commandId: crypto.randomUUID() });
+    const submitPath = `${roomPath}/rounds/${state.roundId}/submit`;
+    const submit = { commandId: crypto.randomUUID() };
+    await call(origin, submitPath, state.guest, 'POST', submit);
+    const repeatedSubmit = await call(origin, submitPath, state.guest, 'POST', submit);
+    assert.ok(repeatedSubmit, 'Repeating submission after a lost response must return the persisted result.');
+    await call(origin, submitPath, state.host, 'POST', { commandId: crypto.randomUUID() });
     await eventually(async () => (await call(origin, roomPath, state.host)).phase === 'reviewing');
     const guestView = await call(origin, roomPath, state.guest);
     const answer = guestView.round.review.answers.find(candidate => candidate.canVote);
@@ -201,7 +203,10 @@ export async function verifyCompatibilityGame(origin, state, { castVote = false 
     await call(origin, votePath, state.guest, 'POST', vote);
     const repeated = await call(origin, votePath, state.guest, 'POST', vote);
     assert.ok(repeated, 'Repeating the vote after a lost response must return the persisted result.');
-    return { lostResponse: { participantId: state.guest.profileId, commandId: vote.commandId } };
+    return {
+      lostResponse: { participantId: state.guest.profileId, commandId: submit.commandId },
+      replacedTab: { path: votePath, body: { ...vote, commandId: crypto.randomUUID() } },
+    };
   } finally {
     await Promise.allSettled(hubs.map(hub => hub.stop()));
   }
