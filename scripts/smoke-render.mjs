@@ -54,7 +54,7 @@ export async function verifyStaticSite(origin, revision) {
   assert.equal((await fetch(new URL('/hubs/game/negotiate?negotiateVersion=1', origin), { method: 'POST' })).status, 401);
 }
 
-export async function smokeGame(origin) {
+export async function smokeGame(origin, { compatibility = false } = {}) {
   const { HubConnectionBuilder, HubConnectionState, LogLevel } = createRequire(
     new URL('../src/BrainTab.Categories.Web/package.json', import.meta.url))('@microsoft/signalr');
   const host = { tab: crypto.randomUUID() };
@@ -145,7 +145,20 @@ export async function smokeGame(origin) {
       roomId, roundId: second.round.roundId });
     assert.equal(second.round.number, 2);
     assert.equal(second.phase, 'answering');
-    return { host, guest, code, roundId: second.round.roundId };
+    const state = { host, guest, code, roundId: second.round.roundId };
+    if (!compatibility) return state;
+    const answer = second.round.letter + 'compatibility';
+    await call(origin, `${roomPath}/rounds/${state.roundId}/answers/city`, host, 'PUT',
+      { commandId: crypto.randomUUID(), answer });
+    const saved = await call(origin, roomPath, host);
+    assert.equal(saved.round.myAnswers[0].answer, answer);
+    const deadline = saved.round.endsAt;
+    await call(origin, `${roomPath}/rounds/${state.roundId}/submit`, guest, 'POST',
+      { commandId: crypto.randomUUID() });
+    await call(origin, `${roomPath}/rounds/${state.roundId}/submit`, host, 'POST',
+      { commandId: crypto.randomUUID() });
+    await eventually(async () => (await call(origin, roomPath, host)).phase === 'review');
+    return { ...state, answer, deadline };
   } catch (error) {
     if (code) await cleanupGame(origin, { host, guest, code });
     throw error;
@@ -157,21 +170,7 @@ export async function smokeGame(origin) {
 
 
 export async function prepareCompatibilityGame(origin) {
-  const state = await smokeGame(origin);
-  const roomPath = `/api/rooms/${state.code}`;
-  const current = await call(origin, roomPath, state.host);
-  const answer = current.round.letter + 'compatibility';
-  await call(origin, `${roomPath}/rounds/${state.roundId}/answers/city`, state.host, 'PUT',
-    { commandId: crypto.randomUUID(), answer });
-  const saved = await call(origin, roomPath, state.host);
-  assert.equal(saved.round.myAnswers[0].answer, answer);
-  const deadline = saved.round.endsAt;
-  await call(origin, `${roomPath}/rounds/${state.roundId}/submit`, state.guest, 'POST',
-    { commandId: crypto.randomUUID() });
-  await call(origin, `${roomPath}/rounds/${state.roundId}/submit`, state.host, 'POST',
-    { commandId: crypto.randomUUID() });
-  await eventually(async () => (await call(origin, roomPath, state.host)).phase === 'review');
-  return { ...state, answer, deadline };
+  return smokeGame(origin, { compatibility: true });
 }
 
 export async function verifyCompatibilityGame(origin, state, { castVote = false } = {}) {
