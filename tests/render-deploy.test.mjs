@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { triggerDeploy, waitForRevision, validateRevision } from '../scripts/deploy-render.mjs';
 import { verifyStaticSite } from '../scripts/smoke-render.mjs';
-import { compatibilityMatrix, compatibilityRunPlan, observeBrowserRecovery } from '../scripts/mixed-version-compatibility.mjs';
+import { compatibilityMatrix, compatibilityRecoveryScenarios, compatibilityRunPlan, observeBrowserRecovery } from '../scripts/mixed-version-compatibility.mjs';
 
 const revision = 'a'.repeat(40);
 
@@ -166,4 +166,22 @@ test('requires a second browser WebSocket before accepting mixed-version recover
   opened({ url: () => 'ws://localhost/hubs/game?id=new' });
   await reconnected;
   assert.equal(recovery.count, 2);
+});
+
+
+test('requires the complete FE-12 recovery matrix in the mixed-version gate', () => {
+  assert.deepEqual(compatibilityRecoveryScenarios(), [
+    {
+      name: 'lost response',
+      expected: 'repeating the same command observes one persisted action',
+    },
+    {
+      name: 'replaced tab',
+      expected: 'the new tab takes over and the previous tab cannot mutate the game',
+    },
+    {
+      name: 'expired session',
+      expected: 'the open client cannot mutate the game after its session expires',
+    },
+  ]);
 });
