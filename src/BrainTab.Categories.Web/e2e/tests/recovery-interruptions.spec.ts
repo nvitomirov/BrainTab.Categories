@@ -25,6 +25,8 @@ test('FE-12 recovers a lost save response and rejects the displaced tab', async 
   const recovered = await host.page.request.put(path, options);
   expect(recovered.ok()).toBe(true);
   expect(await recovered.json()).toEqual(await first.json());
+
+  await host.page.reload();
   await ana.expectPrivate([command.answer, '', ''], []);
 
   const replacement = await host.page.context().newPage();
