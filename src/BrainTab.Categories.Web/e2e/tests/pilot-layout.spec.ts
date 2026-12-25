@@ -1,0 +1,94 @@
+import type { BrowserContext, Page } from '@playwright/test';
+import { expect, test } from '../fixtures/players';
+import { Player } from '../pages/Player';
+import { RoundPage } from '../pages/RoundPage';
+import type { Room } from '../../src/api/rooms';
+
+const widths = [320, 375, 390, 414, 768, 1024, 1440];
+
+async function inspect(page: Page, screen: string) {
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  for (const width of widths) {
+    await test.step(screen + ' at ' + width + 'px', async () => {
+      await page.setViewportSize({ width, height: width < 768 ? 640 : 900 });
+      const report = await page.evaluate(async () => {
+        await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+        const root = document.documentElement;
+        const outside = Array.from(document.querySelectorAll<HTMLElement>(
+          'button, input, select, textarea, [role="dialog"]',
+        )).filter(control => {
+          const box = control.getBoundingClientRect();
+          return box.width > 1 && box.height > 1 && (box.left < -1 || box.right > root.clientWidth + 1);
+        }).map(control => control.getAttribute('aria-label') || control.tagName);
+        return { overflow: root.scrollWidth - root.clientWidth, outside };
+      });
+      expect.soft(report.overflow, screen + ' document at ' + width).toBeLessThanOrEqual(1);
+      expect.soft(report.outside, screen + ' controls at ' + width).toEqual([]);
+    });
+  }
+  await page.setViewportSize({ width: 320, height: 640 });
+}
+
+test('FE-14 seven screens at enlarged text with a full room', async ({ host, guest, browser, baseURL }, info) => {
+  test.setTimeout(180_000);
+  info.annotations.push({ type: 'emulation', description: browser.browserType().name() + ' ' + browser.version() });
+  const contexts: BrowserContext[] = [];
+  const { page } = host;
+  try {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.goto('/');
+    await expect(host.nickname).toBeEditable();
+    await page.addStyleTag({ content: 'html { font-size: 125% !important; }' });
+    await inspect(page, 'Profile');
+    await host.saveProfile('Ana');
+    await inspect(page, 'Home');
+    await host.button('Napravi sobu').click();
+    await expect(page.getByRole('slider')).toBeVisible();
+    await inspect(page, 'Create');
+    for (let i = 0; i < 4; i++) await host.button('Povećaj broj mesta').click();
+    await page.getByRole('slider').press('Home');
+    const checked = page.locator('button[aria-pressed="true"]');
+    for (let i = await checked.count() - 1; i >= 3; i--) await checked.nth(i).click();
+    await expect(checked).toHaveCount(3);
+    const created = host.response('POST', '/api/rooms');
+    await host.button('Napravi sobu').click();
+    const { snapshot: room }: { snapshot: Room } = await (await created).json();
+    expect(room.configuration.playerCapacity).toBe(8);
+    await host.expectLobby(room.roomCode);
+
+    await guest.identify('Boris', 'join');
+    await expect(guest.code).toBeEditable();
+    await guest.page.addStyleTag({ content: 'html { font-size: 125% !important; }' });
+    await inspect(guest.page, 'Join');
+    await guest.enterCode(room.roomCode);
+    await guest.expectLobby(room.roomCode);
+    for (const name of ['Dunja', 'Iva', 'Sofija', 'Vuk', 'Aleksandar', 'Mila']) {
+      const context = await browser.newContext({ baseURL });
+      contexts.push(context);
+      const peer = await context.newPage();
+      await peer.addInitScript(() => localStorage.setItem('braintab.categories.language', 'sr-Latn'));
+      await new Player(peer).followInvitation(room, name);
+    }
+    await expect(page.getByText('8 / 8 mesta popunjeno')).toBeVisible();
+    await inspect(page, 'Lobby');
+    const started = host.response('POST', '/api/rooms/' + room.roomCode + '/start');
+    await host.button('Pokreni rundu').click();
+    const { snapshot } = await (await started).json();
+    const round = new RoundPage(host, room);
+    await round.waitForRound(1);
+    const long = snapshot.round.letter + 'DugacakOdgovorZaProveru';
+    await round.save(0, long);
+    await round.fields.last().focus();
+    await expect(round.fields.last()).toBeFocused();
+    await inspect(page, 'Answers');
+    await round.submit(snapshot.round.roundId);
+    await expect(page.getByRole('article').filter({ hasText: long })).toBeVisible({ timeout: 45_000 });
+    await inspect(page, 'Voting');
+    await expect(page.getByRole('heading', { name: 'Poredak u rundi' })).toBeVisible({ timeout: 35_000 });
+    await page.getByRole('button', { name: /Ana/ }).click();
+    await expect(page.getByRole('article').filter({ hasText: long })).toBeVisible();
+    await inspect(page, 'Results');
+  } finally {
+    await Promise.all(contexts.map(context => context.close()));
+  }
+});
