@@ -85,3 +85,13 @@ test('failure timeline preserves only time, service and known severities or stat
     time + ' api Warning', time + ' api Information', time + ' web 409',
   ]);
 });
+
+
+test('mixed-version gate keeps the previous Chromium page open across the API switch', () => {
+  const workflow = readFileSync('.github/workflows/verify.yml', 'utf8');
+  assert.match(workflow, /npx playwright install --with-deps chromium[\s\S]*node scripts\/test-mixed-version-compatibility\.mjs/);
+  const runner = readFileSync('scripts/test-mixed-version-compatibility.mjs', 'utf8');
+  assert.match(runner, /chromium\.launch/);
+  assert.match(runner, /verifyOpenPreviousClient/);
+  assert.doesNotMatch(runner, /page\.reload/);
+});
