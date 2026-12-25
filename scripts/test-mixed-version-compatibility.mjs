@@ -163,8 +163,8 @@ async function verifyRecoveryMatrix(url, game, evidence) {
   assert.equal(receiptCount, '1',
     'A repeated command after a lost response must persist exactly one receipt.');
 
-  const previousTab = { ...game.guest };
-  const replacement = { ...game.guest, tab: crypto.randomUUID() };
+  const previousTab = { ...game.host };
+  const replacement = { ...game.host, tab: crypto.randomUUID() };
   const hub = new HubConnectionBuilder().withUrl(new URL('/hubs/game', url).href,
     { headers: { Cookie: replacement.cookie } }).configureLogging(LogLevel.None).build();
   try {
