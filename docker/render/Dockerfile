@@ -1,6 +1,7 @@
 FROM node:24-alpine AS web-build
 WORKDIR /web
 COPY src/BrainTab.Categories.Web/package.json src/BrainTab.Categories.Web/package-lock.json ./
+COPY release-manifest.json /release-manifest.json
 RUN npm ci
 COPY src/BrainTab.Categories.Web/ ./
 ARG RENDER_GIT_COMMIT=unknown
@@ -10,6 +11,8 @@ RUN npm run build
 
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS api-build
 WORKDIR /src
+COPY release-manifest.json /release-manifest.json
+COPY src/Directory.Build.props src/VERSION.backend ./
 COPY src/BrainTab.Categories.Api/*.csproj ./BrainTab.Categories.Api/
 COPY src/BrainTab.Categories.Application/*.csproj ./BrainTab.Categories.Application/
 COPY src/BrainTab.Categories.Domain/*.csproj ./BrainTab.Categories.Domain/
@@ -19,7 +22,9 @@ COPY src/BrainTab.Categories.Api/ ./BrainTab.Categories.Api/
 COPY src/BrainTab.Categories.Application/ ./BrainTab.Categories.Application/
 COPY src/BrainTab.Categories.Domain/ ./BrainTab.Categories.Domain/
 COPY src/BrainTab.Categories.Infrastructure/ ./BrainTab.Categories.Infrastructure/
-RUN dotnet publish BrainTab.Categories.Api/BrainTab.Categories.Api.csproj -c Release --no-restore -o /app/publish
+ARG RENDER_GIT_COMMIT=unknown
+ARG BUILD_REVISION=${RENDER_GIT_COMMIT}
+RUN dotnet publish BrainTab.Categories.Api/BrainTab.Categories.Api.csproj -c Release --no-restore -o /app/publish -p:SourceRevisionId=${BUILD_REVISION}
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0
 WORKDIR /app

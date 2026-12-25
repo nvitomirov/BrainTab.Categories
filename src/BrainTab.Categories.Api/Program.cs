@@ -171,7 +171,15 @@ static WebApplication BuildApi(WebApplicationBuilder builder, string? postgres)
     var api = app.MapGroup("/api").WithTags("Game API");
     api.AddEndpointFilter<CommandRateLimitFilter>();
     api.AddEndpointFilter<CommandCorrelationFilter>();
-    api.MapGet("/health", () => TypedResults.Ok(new HealthResponse(DeploymentHosting.Revision(app.Configuration))))
+    api.MapGet("/health", () =>
+    {
+        var versions = DeploymentHosting.Versions(app.Configuration);
+        return TypedResults.Ok(new HealthResponse(
+            versions.Revision,
+            versions.ReleaseVersion,
+            versions.BackendVersion,
+            versions.FrontendVersion));
+    })
         .AllowAnonymous()
         .WithSummary("Check API liveness")
         .WithDescription("Returns process status and the deployed revision without checking the database.");

@@ -30,6 +30,22 @@ async function call(origin, path, actor, method = 'GET', body) {
   return result;
 }
 
+export async function verifyBuildTuple(origin) {
+  const [frontendResponse, apiResponse] = await Promise.all([
+    fetch(new URL('/build-info.json', origin)),
+    fetch(new URL('/api/health', origin)),
+  ]);
+  assert.equal(frontendResponse.status, 200);
+  assert.equal(apiResponse.status, 200);
+  const frontend = await frontendResponse.json();
+  const api = await apiResponse.json();
+  for (const field of ['revision', 'releaseVersion', 'backendVersion', 'frontendVersion']) {
+    assert.equal(frontend[field], api[field],
+      `Frontend/API ${field} mismatch: ${frontend[field]} !== ${api[field]}`);
+  }
+  return api;
+}
+
 export async function verifyStaticSite(origin, revision) {
   const home = await fetch(new URL('/', origin));
   assert.equal(home.status, 200);

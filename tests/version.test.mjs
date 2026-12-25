@@ -136,3 +136,20 @@ test('a backend-only preparation leaves both npm files byte-identical', t => {
   assert.deepEqual(check(root), tuple('0.2.0', '0.2.0', '0.1.0'));
   assert.deepEqual(snapshot().slice(2), before.slice(2));
 });
+
+
+test('phase 2 wires the release tuple and revision into both build outputs', () => {
+  const props = readFileSync('src/Directory.Build.props', 'utf8');
+  assert.match(props, /VERSION\.backend/);
+  assert.match(props, /InformationalVersion/);
+
+  const vite = readFileSync('src/BrainTab.Categories.Web/vite.config.ts', 'utf8');
+  assert.match(vite, /VITE_APP_VERSION/);
+  assert.match(vite, /VITE_RELEASE_VERSION/);
+  assert.match(vite, /VITE_BUILD_REVISION/);
+
+  const api = readFileSync('src/BrainTab.Categories.Api/Program.cs', 'utf8');
+  for (const field of ['releaseVersion', 'backendVersion', 'frontendVersion', 'revision']) {
+    assert.match(api, new RegExp(field, 'i'));
+  }
+});
