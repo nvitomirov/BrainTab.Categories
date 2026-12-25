@@ -73,8 +73,11 @@ public sealed class CommandExecutor(CategoriesDbContext database, OperationConte
             await transaction.CommitAsync(cancellationToken);
             operation?.RecordReceipt(replayed: false);
             if (startsGame && resultWithReceipt is RoomView { Round: { } round } game)
+            {
+                GameTelemetry.RecordGameStarted();
                 logger?.LogInformation("{eventName} {commandId} {roomId} {roundId}",
                     "GameStarted", commandId, game.Id, round.Id);
+            }
             else
                 logger?.LogInformation("{eventName} {commandId}", "CommandCommitted", commandId);
             return resultWithReceipt;
