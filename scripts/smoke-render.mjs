@@ -155,6 +155,40 @@ export async function smokeGame(origin) {
   }
 }
 
+
+export async function prepareCompatibilityGame(origin) {
+  const state = await smokeGame(origin);
+  const roomPath = `/api/rooms/${state.code}`;
+  const current = await call(origin, roomPath, state.host);
+  const answer = current.round.letter + 'compatibility';
+  await call(origin, `${roomPath}/rounds/${state.roundId}/answers/city`, state.host, 'PUT',
+    { commandId: crypto.randomUUID(), answer });
+  const saved = await call(origin, roomPath, state.host);
+  assert.equal(saved.round.myAnswers[0].answer, answer);
+  const deadline = saved.round.endsAt;
+  await call(origin, `${roomPath}/rounds/${state.roundId}/submit`, state.guest, 'POST',
+    { commandId: crypto.randomUUID() });
+  await call(origin, `${roomPath}/rounds/${state.roundId}/submit`, state.host, 'POST',
+    { commandId: crypto.randomUUID() });
+  await eventually(async () => (await call(origin, roomPath, state.host)).phase === 'review');
+  return { ...state, answer, deadline };
+}
+
+export async function verifyCompatibilityGame(origin, state, { castVote = false } = {}) {
+  await verifyPersistedGame(origin, state);
+  const roomPath = `/api/rooms/${state.code}`;
+  const hostView = await call(origin, roomPath, state.host);
+  assert.equal(hostView.phase, 'review');
+  assert.equal(hostView.round.endsAt, state.deadline);
+  assert.equal(hostView.round.myAnswers[0].answer, state.answer);
+  if (!castVote) return;
+  const guestView = await call(origin, roomPath, state.guest);
+  const answer = guestView.round.review.answers.find(candidate => candidate.canVote);
+  assert.ok(answer, 'The previous session must retain the right to vote after the API switch.');
+  await call(origin, `${roomPath}/rounds/${state.roundId}/reviews/${answer.answerId}/votes`,
+    state.guest, 'POST', { commandId: crypto.randomUUID(), columnId: 'city', accepted: true });
+}
+
 export async function verifyPersistedGame(origin, state) {
   for (const actor of [state.host, state.guest]) {
     const profile = await call(origin, '/api/profile', actor);
