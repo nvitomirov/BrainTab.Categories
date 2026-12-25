@@ -12,6 +12,12 @@ public sealed class ResultExampleCatalogTests
     public void Find_ReturnsVerifiedSerbianDigraphCities(string letter, string expected)
         => ResultExampleCatalog.Find("sr-Latn", "city", letter).Should().Be(expected);
 
+    [TestCase("sr", "Aranđelovac")]
+    [TestCase("sr-Latn-RS", "Aranđelovac")]
+    [TestCase("en-US", "Amsterdam")]
+    public void Find_NormalizesSupportedLanguageTags(string locale, string expected)
+        => ResultExampleCatalog.Find(locale, "city", "A").Should().Be(expected);
+
     [Test]
     public void Find_DoesNotInventExamplesForCustomCategoriesOrUnknownLocales()
     {

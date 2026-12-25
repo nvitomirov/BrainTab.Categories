@@ -64,5 +64,10 @@ internal static class ResultExampleCatalog
         };
 
     internal static string? Find(string locale, string category, string letter)
-        => Examples.TryGetValue((locale, category, letter), out var example) ? example : null;
+    {
+        var catalogLocale = locale.StartsWith("sr", StringComparison.OrdinalIgnoreCase)
+            ? "sr-Latn"
+            : locale.StartsWith("en", StringComparison.OrdinalIgnoreCase) ? "en" : locale;
+        return Examples.TryGetValue((catalogLocale, category, letter), out var example) ? example : null;
+    }
 }
