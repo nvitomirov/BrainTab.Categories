@@ -68,6 +68,8 @@ internal static class ResultExampleCatalog
         var catalogLocale = locale.StartsWith("sr", StringComparison.OrdinalIgnoreCase)
             ? "sr-Latn"
             : locale.StartsWith("en", StringComparison.OrdinalIgnoreCase) ? "en" : locale;
-        return Examples.TryGetValue((catalogLocale, category, letter), out var example) ? example : null;
+        if (Examples.TryGetValue((catalogLocale, category, letter), out var example)) return example;
+        Console.Error.WriteLine($"BE-10 example lookup miss: locale={locale}; normalized={catalogLocale}; category={category}; letter={letter}");
+        return null;
     }
 }
