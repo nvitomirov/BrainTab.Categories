@@ -81,3 +81,35 @@ test('missing deliveries have no percentile and reversed timestamps are rejected
   tracker.record('host', 'PlayerJoined', { roomId, roomVersion: 1 }, 90);
   assert.throws(() => tracker.delivery(expected), /clock/i);
 });
+
+test('a trial counts events separately but the same room version renders once per viewer', () => {
+  const tracker = createRecipientEventTracker();
+  const expected = { roomId, roomVersion: 3, createdAtMs: 50, recipients: ['host', 'guest'] };
+  const first = { ...expected, event: 'GameStarted', eventId: 'start' };
+  const second = { ...expected, event: 'RoundStarted', eventId: 'round' };
+  tracker.record('host', first.event, first, 100);
+  tracker.record('host', second.event, second, 120);
+  tracker.record('guest', second.event, second, 140);
+  tracker.visible('host', roomId, 3, 130);
+  tracker.visible('guest', roomId, 3, 165);
+  tracker.acknowledge('host', roomId, 3, 201);
+  tracker.acknowledge('host', roomId, 3, 250);
+  assert.deepEqual(tracker.trial([first, second]), {
+    expected: 4, received: 3, missing: 1, displayed: 2, acknowledged: 1,
+    receiptP95Ms: 90, displayP95Ms: 115, acknowledgementP95Ms: 71, receiptBelowTarget: true,
+  });
+});
+
+test('p95 is computed over individual receipts with a strict two second target', () => {
+  const tracker = createRecipientEventTracker();
+  const trial = Array.from({ length: 100 }, (_, i) => {
+    const item = { event: 'RoundStarted', roomId, roomVersion: i, createdAtMs: 0, recipients: ['guest'] };
+    tracker.record('guest', item.event, item, i < 94 ? 100 : i === 94 ? 2000 : 3000);
+    return item;
+  });
+  const report = tracker.trial(trial);
+  assert.equal(report.receiptP95Ms, 2000);
+  assert.equal(report.receiptBelowTarget, false);
+  assert.equal(report.displayP95Ms, null);
+  assert.equal(report.acknowledgementP95Ms, null);
+});
