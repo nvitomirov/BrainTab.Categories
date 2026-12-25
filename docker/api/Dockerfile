@@ -1,5 +1,7 @@
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
+COPY release-manifest.json /release-manifest.json
+COPY src/Directory.Build.props src/VERSION.backend ./
 COPY src/BrainTab.Categories.Api/*.csproj ./BrainTab.Categories.Api/
 COPY src/BrainTab.Categories.Application/*.csproj ./BrainTab.Categories.Application/
 COPY src/BrainTab.Categories.Domain/*.csproj ./BrainTab.Categories.Domain/
