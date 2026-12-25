@@ -62,7 +62,7 @@ public sealed partial class AnonymousSessionTests
         empty.GetProperty("answer").GetString().Should().BeEmpty();
         empty.GetProperty("points").GetInt32().Should().Be(0);
         empty.GetProperty("reason").GetString().Should().Be("empty");
-        empty.GetProperty("example").GetString().Should().NotBeNullOrWhiteSpace();
+        empty.GetProperty("example").GetString().Should().NotBeNullOrWhiteSpace("the result payload was {0}", results.GetRawText());
         var refreshed = await guest.GetFromJsonAsync<JsonElement>(path);
         refreshed.GetProperty("players").GetRawText().Should().Be(results.GetProperty("players").GetRawText());
         (await db.Database.SqlQuery<int>($"""
