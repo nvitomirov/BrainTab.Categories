@@ -32,11 +32,14 @@ test('FE-12 recovers a lost save response and rejects the displaced tab', async 
   const replacement = await host.page.context().newPage();
   const replacementTab = crypto.randomUUID();
   await replacement.addInitScript(tab => sessionStorage.setItem('gameTab', tab), replacementTab);
-  const synchronized = replacement.waitForResponse(response =>
-    response.request().method() === 'GET'
-      && new URL(response.url()).pathname === '/api/rooms/' + room.roomCode);
+  let roomReads = 0;
+  replacement.on('response', response => {
+    if (response.ok() && response.request().method() === 'GET'
+      && new URL(response.url()).pathname === '/api/rooms/' + room.roomCode)
+      roomReads++;
+  });
   await replacement.goto('/room/' + room.roomCode);
-  expect((await synchronized).ok()).toBe(true);
+  await expect.poll(() => roomReads).toBeGreaterThanOrEqual(2);
   await expect(replacement.getByText('Runda 1', { exact: true })).toBeVisible();
 
   const accepted = await replacement.request.put(path, {
