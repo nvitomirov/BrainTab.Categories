@@ -1274,7 +1274,7 @@ it('does not suggest joining by code when the initial room read is forbidden', a
   expect(screen.getByRole('button', { name: 'Nazad na početnu stranicu' })).toBeTruthy();
 });
 
-it('shows the selected player, examples only when supplied and actual rejection counts', async () => {
+it('shows the selected player, examples or an unavailable message and actual rejection counts', async () => {
   visit('/room/ABC123', Response.json(resultsRoom(true)));
   await screen.findByText('Primer za slovo A: Austrija');
   expect(screen.getByAltText('Ana avatar')).toBeTruthy();
@@ -1289,6 +1289,7 @@ it('shows the selected player, examples only when supplied and actual rejection 
   expect(screen.getAllByText('0 bodova').length).toBe(3);
   expect(screen.getByText(/1\/1 odbilo/)).toBeTruthy();
   expect(screen.queryByText(/Primer za slovo/)).toBeNull();
+  expect(screen.getByText('Nema proverenog primera za slovo A.')).toBeTruthy();
 });
 
 it('blocks readiness until the room is synchronized', async () => {
