@@ -118,6 +118,9 @@ jobs:
         run: |
           mkdir "$RUNNER_TEMP/categories-compat-source"
           git archive "$COMPAT_SOURCE_REVISION" | tar -x -C "$RUNNER_TEMP/categories-compat-source"
+      - name: Install Chromium for the open previous-client check
+        working-directory: src/BrainTab.Categories.Web
+        run: npx playwright install --with-deps chromium
       - name: Test previous API and client against the candidate schema and API
         env:
           COMPAT_SOURCE_REVISION: 64c26e443daeba9c80210e795734a6f90be224dd
