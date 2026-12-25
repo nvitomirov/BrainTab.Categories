@@ -205,7 +205,10 @@ export async function verifyCompatibilityGame(origin, state, { castVote = false 
     assert.ok(repeated, 'Repeating the vote after a lost response must return the persisted result.');
     return {
       lostResponse: { participantId: state.guest.profileId, commandId: submit.commandId },
-      replacedTab: { path: votePath, body: { ...vote, commandId: crypto.randomUUID() } },
+      replacedTab: {
+        path: `/api/rooms/${state.code}/finish`,
+        body: { commandId: crypto.randomUUID() },
+      },
     };
   } finally {
     await Promise.allSettled(hubs.map(hub => hub.stop()));
