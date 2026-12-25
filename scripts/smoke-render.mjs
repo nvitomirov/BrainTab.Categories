@@ -153,11 +153,6 @@ export async function smokeGame(origin, { compatibility = false } = {}) {
     const saved = await call(origin, roomPath, host);
     assert.equal(saved.round.myAnswers[0].answer, answer);
     const deadline = saved.round.endsAt;
-    await call(origin, `${roomPath}/rounds/${state.roundId}/submit`, guest, 'POST',
-      { commandId: crypto.randomUUID() });
-    await call(origin, `${roomPath}/rounds/${state.roundId}/submit`, host, 'POST',
-      { commandId: crypto.randomUUID() });
-    await eventually(async () => (await call(origin, roomPath, host)).phase === 'reviewing');
     return { ...state, answer, deadline };
   } catch (error) {
     if (code) await cleanupGame(origin, { host, guest, code });
@@ -177,15 +172,35 @@ export async function verifyCompatibilityGame(origin, state, { castVote = false 
   await verifyPersistedGame(origin, state);
   const roomPath = `/api/rooms/${state.code}`;
   const hostView = await call(origin, roomPath, state.host);
-  assert.equal(hostView.phase, 'reviewing');
+  assert.equal(hostView.phase, 'answering');
   assert.equal(hostView.round.endsAt, state.deadline);
   assert.equal(hostView.round.myAnswers[0].answer, state.answer);
   if (!castVote) return;
-  const guestView = await call(origin, roomPath, state.guest);
-  const answer = guestView.round.review.answers.find(candidate => candidate.canVote);
-  assert.ok(answer, 'The previous session must retain the right to vote after the API switch.');
-  await call(origin, `${roomPath}/rounds/${state.roundId}/reviews/${answer.answerId}/votes`,
-    state.guest, 'POST', { commandId: crypto.randomUUID(), columnId: 'city', accepted: true });
+
+  const { HubConnectionBuilder, LogLevel } = createRequire(
+    new URL('../src/BrainTab.Categories.Web/package.json', import.meta.url))('@microsoft/signalr');
+  const hubs = [];
+  try {
+    for (const actor of [state.host, state.guest]) {
+      const hub = new HubConnectionBuilder().withUrl(new URL('/hubs/game', origin).href,
+        { headers: { Cookie: actor.cookie } }).configureLogging(LogLevel.None).build();
+      await hub.start();
+      assert.equal((await hub.invoke('TakeOver', state.code, actor.tab)).subscribed, true);
+      hubs.push(hub);
+    }
+    await call(origin, `${roomPath}/rounds/${state.roundId}/submit`, state.guest, 'POST',
+      { commandId: crypto.randomUUID() });
+    await call(origin, `${roomPath}/rounds/${state.roundId}/submit`, state.host, 'POST',
+      { commandId: crypto.randomUUID() });
+    await eventually(async () => (await call(origin, roomPath, state.host)).phase === 'reviewing');
+    const guestView = await call(origin, roomPath, state.guest);
+    const answer = guestView.round.review.answers.find(candidate => candidate.canVote);
+    assert.ok(answer, 'The previous session must retain the right to vote after the API switch.');
+    await call(origin, `${roomPath}/rounds/${state.roundId}/reviews/${answer.answerId}/votes`,
+      state.guest, 'POST', { commandId: crypto.randomUUID(), columnId: 'city', accepted: true });
+  } finally {
+    await Promise.allSettled(hubs.map(hub => hub.stop()));
+  }
 }
 
 export async function verifyPersistedGame(origin, state) {
