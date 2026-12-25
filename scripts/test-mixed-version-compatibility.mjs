@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { isReady } from './deploy-render.mjs';
-import { compatibilityRunPlan } from './mixed-version-compatibility.mjs';
+import { compatibilityRunPlan, observeBrowserRecovery } from './mixed-version-compatibility.mjs';
 import {
   cleanupGame,
   eventually,
@@ -63,6 +63,17 @@ async function openPreviousClient(url, game) {
   const context = await browser.newContext();
   const browserOrigin = new URL(url);
   browserOrigin.hostname = 'localhost';
+  const cookie = game.host.cookie.split(';', 1)[0];
+  const separator = cookie.indexOf('=');
+  assert.ok(separator > 0, 'The synthetic player session must contain a browser cookie.');
+  await context.addCookies([{
+    name: cookie.slice(0, separator),
+    value: cookie.slice(separator + 1),
+    url: browserOrigin.origin,
+    httpOnly: true,
+    sameSite: 'Lax',
+  }]);
+  await context.addInitScript(tab => sessionStorage.setItem('gameTab', tab), game.host.tab);
   await context.route('**/api/**', async route => {
     const request = route.request();
     const target = new URL(request.url());
@@ -87,17 +98,29 @@ async function openPreviousClient(url, game) {
     }
   });
   const page = await context.newPage();
+  const recovery = observeBrowserRecovery(page);
   await page.goto(new URL(`/room/${game.code}`, browserOrigin).href, { waitUntil: 'domcontentloaded' });
+  await recovery.waitForCount(1);
   const snapshot = await page.evaluate(async code => {
     const response = await fetch('/api/rooms/' + code);
     return response.ok ? response.json() : null;
   }, game.code);
   assert.equal(snapshot?.round?.myAnswers?.[0]?.answer, game.answer);
   assert.equal(snapshot?.round?.endsAt, game.deadline);
-  return { browser, page, navigationCount: await page.evaluate(() => performance.getEntriesByType('navigation').length) };
+  const firstAnswer = page.getByRole('textbox').first();
+  await firstAnswer.waitFor();
+  assert.equal(await firstAnswer.inputValue(), game.answer,
+    'The previous client must render the saved private answer before the switch.');
+  return {
+    browser,
+    page,
+    recovery,
+    navigationCount: await page.evaluate(() => performance.getEntriesByType('navigation').length),
+  };
 }
 
 async function verifyOpenPreviousClient(client, game) {
+  await client.recovery.waitForCount(2);
   let snapshot;
   await eventually(async () => {
     snapshot = await client.page.evaluate(async code => {
@@ -107,6 +130,8 @@ async function verifyOpenPreviousClient(client, game) {
     return snapshot?.round?.myAnswers?.[0]?.answer === game.answer;
   });
   assert.equal(snapshot.round.endsAt, game.deadline);
+  assert.equal(await client.page.getByRole('textbox').first().inputValue(), game.answer,
+    'The recovered previous client must keep the private answer visible.');
   assert.equal(await client.page.evaluate(() => performance.getEntriesByType('navigation').length),
     client.navigationCount, 'The previous browser page must not reload during the API switch.');
 }
@@ -162,6 +187,9 @@ try {
     'The candidate API must serve the exact previous browser entry point.');
   await verifyOpenPreviousClient(previousClient, state);
   await verifyCompatibilityGame(origin, state, { castVote: true });
+  await eventually(async () => await previousClient.page.getByRole('textbox').count() === 0);
+  assert.equal(await previousClient.page.evaluate(() => performance.getEntriesByType('navigation').length),
+    previousClient.navigationCount, 'The previous client must render the review without a reload.');
 
   console.log(JSON.stringify({
     sourceRevision,
