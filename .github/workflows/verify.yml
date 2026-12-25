@@ -82,6 +82,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ inputs.revision }}
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
@@ -111,3 +112,17 @@ jobs:
         run: docker build --build-arg "BUILD_REVISION=$DEPLOY_REVISION" -f docker/render/Dockerfile -t categories-render:test .
       - name: Test a migrated database, live game and restart at 512 MB
         run: node scripts/test-render-image.mjs
+      - name: Extract the exact previous published release
+        env:
+          COMPAT_SOURCE_REVISION: 64c26e443daeba9c80210e795734a6f90be224dd
+        run: |
+          mkdir "$RUNNER_TEMP/categories-compat-source"
+          git archive "$COMPAT_SOURCE_REVISION" | tar -x -C "$RUNNER_TEMP/categories-compat-source"
+      - name: Install Chromium for the open previous-client check
+        working-directory: src/BrainTab.Categories.Web
+        run: npx playwright install --with-deps chromium
+      - name: Test previous API and client against the candidate schema and API
+        env:
+          COMPAT_SOURCE_REVISION: 64c26e443daeba9c80210e795734a6f90be224dd
+          COMPAT_SOURCE_ROOT: ${{ runner.temp }}/categories-compat-source
+        run: node scripts/test-mixed-version-compatibility.mjs

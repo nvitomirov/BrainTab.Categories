@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { triggerDeploy, waitForRevision, validateRevision } from '../scripts/deploy-render.mjs';
 import { verifyBuildTuple, verifyStaticSite } from '../scripts/smoke-render.mjs';
+import { compatibilityMatrix, compatibilityRecoveryScenarios, compatibilityRunPlan, observeBrowserRecovery } from '../scripts/mixed-version-compatibility.mjs';
 
 const revision = 'a'.repeat(40);
 
@@ -107,4 +108,93 @@ test('rejects a frontend and API build tuple mismatch', async t => {
   t.mock.method(globalThis, 'fetch', async ({ pathname }) => Response.json(
     pathname === '/build-info.json' ? tuple : { ...tuple, frontendVersion: '0.1.1' }));
   await assert.rejects(verifyBuildTuple('https://smoke.invalid'), /frontendVersion/);
+});
+
+
+test('plans the two mixed-version deployment compatibility gates from immutable revisions', () => {
+  const sourceRevision = '1'.repeat(40);
+  const targetRevision = '2'.repeat(40);
+
+  assert.deepEqual(compatibilityMatrix({ sourceRevision, targetRevision }), [
+    {
+      name: 'previous API after candidate migration',
+      apiRevision: sourceRevision,
+      schemaRevision: targetRevision,
+      clientRevision: sourceRevision,
+    },
+    {
+      name: 'previous client after candidate API',
+      apiRevision: targetRevision,
+      schemaRevision: targetRevision,
+      clientRevision: sourceRevision,
+    },
+  ]);
+});
+
+test('rejects ambiguous or identical mixed-version revisions before building images', () => {
+  const revision = 'a'.repeat(40);
+  for (const sourceRevision of ['main', 'abc1234', '../main', '$(anything)']) {
+    assert.throws(() => compatibilityMatrix({ sourceRevision, targetRevision: revision }));
+  }
+  assert.throws(() => compatibilityMatrix({ sourceRevision: revision, targetRevision: revision }));
+});
+
+
+test('plans isolated source and target images, candidate migration and both compatibility gates', () => {
+  const sourceRevision = '1'.repeat(40);
+  const targetRevision = '2'.repeat(40);
+
+  assert.deepEqual(compatibilityRunPlan({ sourceRevision, targetRevision }), {
+    sourceImage: 'categories-compat-source:' + sourceRevision.slice(0, 12),
+    targetImage: 'categories-compat-target:' + targetRevision.slice(0, 12),
+    phases: [
+      {
+        name: 'previous API after candidate migration',
+        migrationImage: 'categories-compat-target:' + targetRevision.slice(0, 12),
+        apiImage: 'categories-compat-source:' + sourceRevision.slice(0, 12),
+        clientImage: 'categories-compat-source:' + sourceRevision.slice(0, 12),
+      },
+      {
+        name: 'previous client after candidate API',
+        migrationImage: 'categories-compat-target:' + targetRevision.slice(0, 12),
+        apiImage: 'categories-compat-target:' + targetRevision.slice(0, 12),
+        clientImage: 'categories-compat-source:' + sourceRevision.slice(0, 12),
+      },
+    ],
+  });
+});
+
+
+test('requires a second browser WebSocket before accepting mixed-version recovery', async () => {
+  const listeners = new Map();
+  const page = { on: (name, listener) => listeners.set(name, listener) };
+  const recovery = observeBrowserRecovery(page);
+  const opened = listeners.get('websocket');
+  assert.equal(typeof opened, 'function');
+
+  opened({ url: () => 'ws://localhost/hubs/game?id=old' });
+  assert.equal(recovery.count, 1);
+
+  const reconnected = recovery.waitForCount(2, 100);
+  opened({ url: () => 'ws://localhost/hubs/game?id=new' });
+  await reconnected;
+  assert.equal(recovery.count, 2);
+});
+
+
+test('requires the complete FE-12 recovery matrix in the mixed-version gate', () => {
+  assert.deepEqual(compatibilityRecoveryScenarios(), [
+    {
+      name: 'lost response',
+      expected: 'repeating the same command observes one persisted action',
+    },
+    {
+      name: 'replaced tab',
+      expected: 'the new tab takes over and the previous tab cannot mutate the game',
+    },
+    {
+      name: 'expired session',
+      expected: 'the open client cannot mutate the game after its session expires',
+    },
+  ]);
 });
