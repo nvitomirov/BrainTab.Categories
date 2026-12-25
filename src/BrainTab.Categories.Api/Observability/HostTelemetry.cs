@@ -39,6 +39,12 @@ internal static class HostTelemetry
                     },
                     "Npgsql" when instrument.Name == "db.client.operation.duration" =>
                         new MetricStreamConfiguration { TagKeys = ["db.system.name"] },
+                    "Npgsql" when instrument.Name == "db.client.connection.wait_time" =>
+                        new ExplicitBucketHistogramConfiguration
+                        {
+                            Boundaries = [0.001, 0.005, 0.01, 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10],
+                            TagKeys = []
+                        },
                     "Npgsql" => MetricStreamConfiguration.Drop,
                     GameTelemetry.MeterName when instrument.Name is "game_command_duration_seconds"
                         or "outbox_dispatch_duration_seconds" => new ExplicitBucketHistogramConfiguration
