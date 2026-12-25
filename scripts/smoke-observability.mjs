@@ -19,7 +19,7 @@ function sample() {
     attribute('service.name', 'obs-smoke'), attribute('deployment.environment.name', 'local'),
     attribute('service.instance.id', 'smoke-instance'),
   ] };
-  const attributes = [attribute('workload', 'synthetic'), attribute('test.private', marker)];
+  const attributes = [attribute('workload', marker + '-' + traceId), attribute('test.private', marker)];
   const span = { traceId, spanId, attributes, name: 'obs-smoke', kind: 2,
     startTimeUnixNano: String(now - 1_000_000n), endTimeUnixNano: timeUnixNano };
   const record = { traceId, spanId, attributes, timeUnixNano, body: { stringValue: line } };
