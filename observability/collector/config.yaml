@@ -16,12 +16,15 @@ processors:
     log_statements:
       - keep_keys(resource.attributes, ["service.name", "service.version", "deployment.environment.name", "service.instance.id"])
       - keep_keys(log.attributes, ["workload"])
+      - 'delete_key(log.attributes, "workload") where log.attributes["workload"] != "synthetic" and log.attributes["workload"] != "mock" and log.attributes["workload"] != "live"'
     metric_statements:
       - keep_keys(resource.attributes, ["service.name", "service.version", "deployment.environment.name", "service.instance.id"])
       - keep_keys(datapoint.attributes, ["workload", "worker"])
+      - 'delete_key(datapoint.attributes, "workload") where datapoint.attributes["workload"] != "synthetic" and datapoint.attributes["workload"] != "mock" and datapoint.attributes["workload"] != "live"'
     trace_statements:
       - keep_keys(resource.attributes, ["service.name", "service.version", "deployment.environment.name", "service.instance.id"])
       - keep_keys(span.attributes, ["workload"])
+      - 'delete_key(span.attributes, "workload") where span.attributes["workload"] != "synthetic" and span.attributes["workload"] != "mock" and span.attributes["workload"] != "live"'
   batch:
     timeout: 1s
     send_batch_size: 256
