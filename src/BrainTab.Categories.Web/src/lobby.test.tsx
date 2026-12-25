@@ -1290,6 +1290,9 @@ it('shows the selected player, examples or an unavailable message and actual rej
   expect(screen.getByText(/1\/1 odbilo/)).toBeTruthy();
   expect(screen.queryByText(/Primer za slovo/)).toBeNull();
   expect(screen.getByText('Nema proverenog primera za slovo A.')).toBeTruthy();
+  await act(() => setLanguage('en'));
+  expect(screen.getByText('No verified example is available for A.')).toBeTruthy();
+  await act(() => setLanguage('sr-Latn'));
 });
 
 it('blocks readiness until the room is synchronized', async () => {

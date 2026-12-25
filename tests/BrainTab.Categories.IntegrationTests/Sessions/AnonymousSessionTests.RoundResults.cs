@@ -65,6 +65,9 @@ public sealed partial class AnonymousSessionTests
         empty.GetProperty("example").GetString().Should().NotBeNullOrWhiteSpace("the result payload was {0}", results.GetRawText());
         var refreshed = await guest.GetFromJsonAsync<JsonElement>(path);
         refreshed.GetProperty("players").GetRawText().Should().Be(results.GetProperty("players").GetRawText());
+        var refreshedRoom = await guest.GetFromJsonAsync<JsonElement>(game.Room);
+        refreshedRoom.GetProperty("round").GetProperty("results").GetProperty("players").GetRawText()
+            .Should().Be(results.GetProperty("players").GetRawText());
         (await db.Database.SqlQuery<int>($"""
             SELECT count(*)::int AS "Value" FROM outbox_messages
             WHERE event_type = 'ResultsReady' AND payload->>'roundId' = {game.RoundId.ToString()}
