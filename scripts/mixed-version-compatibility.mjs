@@ -89,3 +89,21 @@ export function observeBrowserRecovery(page) {
     },
   };
 }
+
+
+export function compatibilityRecoveryScenarios() {
+  return [
+    {
+      name: 'lost response',
+      expected: 'repeating the same command observes one persisted action',
+    },
+    {
+      name: 'replaced tab',
+      expected: 'the new tab takes over and the previous tab cannot mutate the game',
+    },
+    {
+      name: 'expired session',
+      expected: 'the open client cannot mutate the game after its session expires',
+    },
+  ];
+}
