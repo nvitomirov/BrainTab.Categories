@@ -148,6 +148,21 @@ public sealed class TelemetryTests
                 foreach (var tag in point.Tags) Check(tag.ToString());
     }
 
+    [TestCase(false, 404)]
+    [TestCase(true, 202)]
+    public async Task DiagnosticsRequireExplicitOptIn(bool enabled, int status)
+    {
+        using var host = Host().WithWebHostBuilder(builder =>
+            builder.UseSetting("Diagnostics:Enabled", enabled.ToString()));
+        using var client = host.CreateClient();
+        using var response = await client.PostAsJsonAsync("/api/diagnostics/v1", new
+        {
+            revision = Revision,
+            events = new[] { new { name = "performance.cls", value = 0.125 } }
+        });
+        Assert.That((int)response.StatusCode, Is.EqualTo(status));
+    }
+
     [Test]
     public async Task DiagnosticsRejectUnknownFieldsWithoutEchoingPrivateContent()
     {
