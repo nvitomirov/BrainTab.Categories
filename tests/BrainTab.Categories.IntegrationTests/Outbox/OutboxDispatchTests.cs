@@ -267,6 +267,29 @@ public class OutboxDispatchTests
         (await ReadProcessedAtAsync(messageId)).Should().NotBeNull();
     }
 
+    [Test]
+    public async Task PreviewCountsOnlyCompletedMessagesStrictlyBeforeTheCutoffWithoutChangingRows()
+    {
+        await using var db = new CategoriesDbContext(_options);
+        var cutoff = ProcessedAt.AddDays(1);
+        foreach (var offset in new[] { -1, 0, 1, 2, 3 })
+        {
+            var id = Guid.NewGuid();
+            DateTimeOffset? processed = offset < 2 ? cutoff.AddSeconds(offset) : null;
+            DateTimeOffset? retry = offset == 3 ? cutoff.AddMinutes(5) : null;
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO outbox_messages (id, event_type, payload, occurred_at, processed_at, attempt_count, next_attempt_at)
+                VALUES ({id}, 'GameStarted', jsonb_build_object(), {StartedAt}, {processed}, 1, {retry})
+                """);
+        }
+        const string sql = "SELECT to_jsonb(m)::text AS \"Value\" FROM outbox_messages m ORDER BY id";
+        var before = await db.Database.SqlQueryRaw<string>(sql).ToListAsync();
+        Assert.That(before.Count, Is.EqualTo(5));
+        var count = await OutboxRetention.PreviewAsync(db, cutoff, CancellationToken.None);
+        Assert.That(count, Is.EqualTo(1));
+        Assert.That(await db.Database.SqlQueryRaw<string>(sql).ToListAsync(), Is.EqualTo(before));
+    }
+
     [Test, NonParallelizable]
     public async Task OnlyTheStoreOwningTheCommitReportsGameStarted()
     {
