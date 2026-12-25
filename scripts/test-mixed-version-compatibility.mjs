@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -25,8 +26,11 @@ const password = crypto.randomUUID();
 const scratch = mkdtempSync(join(tmpdir(), prefix + '-'));
 const oldWeb = join(scratch, 'wwwroot');
 const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8', timeout: 180_000 });
+const { chromium } = createRequire(
+  new URL('../src/BrainTab.Categories.Web/package.json', import.meta.url))('@playwright/test');
 let state;
 let origin;
+let previousClient;
 
 function runMigration(image) {
   docker('run', '--rm', '--network', prefix,
@@ -42,16 +46,55 @@ function applyBootstrap() {
     { input: sql, stdio: ['pipe', 'pipe', 'pipe'], timeout: 30_000 });
 }
 
-async function startApi(name, image, revision, webRoot) {
+async function startApi(name, image, revision, webRoot, publishedPort) {
   const mount = webRoot ? ['--mount', `type=bind,src=${webRoot},dst=/app/wwwroot,readonly`] : [];
   docker('run', '-d', '--name', name, '--network', prefix, '--memory', '512m', '--cpus', '0.5',
-    '-p', '127.0.0.1::8080',
+    '-p', publishedPort ? `127.0.0.1:${publishedPort}:8080` : '127.0.0.1::8080',
     '-e', 'BRAINTAB_POSTGRESQL=Host=postgres;Database=postgres;Username=categories_app;Maximum Pool Size=10',
     '-e', `BRAINTAB_POSTGRES_PASSWORD=${password}`, ...mount, image);
   const url = 'http://' + docker('port', name, '8080/tcp').trim();
   await eventually(() => isReady(url, revision));
   return url;
 }
+
+
+async function openPreviousClient(url, game) {
+  const browser = await chromium.launch();
+  const context = await browser.newContext();
+  const separator = game.host.cookie.indexOf('=');
+  await context.addCookies([{
+    name: game.host.cookie.slice(0, separator),
+    value: game.host.cookie.slice(separator + 1),
+    url,
+    httpOnly: true,
+    secure: true,
+    sameSite: 'Lax',
+  }]);
+  const page = await context.newPage();
+  await page.goto(new URL(`/room/${game.code}`, url).href, { waitUntil: 'domcontentloaded' });
+  const snapshot = await page.evaluate(async code => {
+    const response = await fetch('/api/rooms/' + code);
+    return response.ok ? response.json() : null;
+  }, game.code);
+  assert.equal(snapshot?.round?.myAnswers?.[0]?.answer, game.answer);
+  assert.equal(snapshot?.round?.endsAt, game.deadline);
+  return { browser, page, navigationCount: await page.evaluate(() => performance.getEntriesByType('navigation').length) };
+}
+
+async function verifyOpenPreviousClient(client, game) {
+  let snapshot;
+  await eventually(async () => {
+    snapshot = await client.page.evaluate(async code => {
+      const response = await fetch('/api/rooms/' + code).catch(() => null);
+      return response?.ok ? response.json() : null;
+    }, game.code);
+    return snapshot?.round?.myAnswers?.[0]?.answer === game.answer;
+  });
+  assert.equal(snapshot.round.endsAt, game.deadline);
+  assert.equal(await client.page.evaluate(() => performance.getEntriesByType('navigation').length),
+    client.navigationCount, 'The previous browser page must not reload during the API switch.');
+}
+
 
 try {
   assert.ok(sourceRoot && sourceRoot !== resolve(''), 'COMPAT_SOURCE_ROOT must identify the extracted previous release.');
@@ -89,6 +132,8 @@ try {
   docker('rm', sourceApi);
   origin = await startApi(sourceApi, plan.sourceImage, sourceRevision);
   await verifyCompatibilityGame(origin, state);
+  previousClient = await openPreviousClient(origin, state);
+  const switchPort = new URL(origin).port;
   docker('stop', sourceApi);
 
   console.log('Mounting the previous immutable browser bundle over the candidate API image.');
@@ -96,9 +141,10 @@ try {
   docker('cp', `${assets}:/app/wwwroot/.`, oldWeb);
   docker('rm', assets);
   const expectedHome = readFileSync(join(oldWeb, 'index.html'), 'utf8');
-  origin = await startApi(targetApi, plan.targetImage, targetRevision, oldWeb);
+  origin = await startApi(targetApi, plan.targetImage, targetRevision, oldWeb, switchPort);
   assert.equal(await (await fetch(new URL('/', origin))).text(), expectedHome,
     'The candidate API must serve the exact previous browser entry point.');
+  await verifyOpenPreviousClient(previousClient, state);
   await verifyCompatibilityGame(origin, state, { castVote: true });
 
   console.log(JSON.stringify({
@@ -113,6 +159,7 @@ try {
   }
   throw error;
 } finally {
+  await previousClient?.browser.close();
   if (state && origin) await cleanupGame(origin, state);
   for (const container of [targetApi, sourceApi, assets, postgres]) {
     try { docker('rm', '-f', container); } catch { /* Remove only this run's containers. */ }
