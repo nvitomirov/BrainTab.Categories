@@ -149,6 +149,24 @@ public sealed class TelemetryTests
     }
 
     [Test]
+    public async Task DiagnosticsRejectUnknownFieldsWithoutEchoingPrivateContent()
+    {
+        using var host = Host().WithWebHostBuilder(builder =>
+            builder.UseSetting("Diagnostics:Enabled", "true"));
+        using var client = host.CreateClient();
+        using var response = await client.PostAsJsonAsync("/api/diagnostics/v1", new
+        {
+            revision = Revision,
+            events = new[] { new { name = "round.answer_save_failed", answer = Marker } }
+        });
+        Assert.That((int)response.StatusCode, Is.EqualTo(400));
+        Assert.That(await response.Content.ReadAsStringAsync(), Does.Not.Contain(Marker));
+        host.Services.GetRequiredService<TracerProvider>().ForceFlush();
+        foreach (var span in spans)
+            foreach (var tag in span.TagObjects) Check(tag.ToString());
+    }
+
+    [Test]
     public void DriverMetricsStripPoolNamesAndQueryDetails()
     {
         using var host = Host();
