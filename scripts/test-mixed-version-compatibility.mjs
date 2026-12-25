@@ -1,0 +1,122 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { isReady } from './deploy-render.mjs';
+import { compatibilityRunPlan } from './mixed-version-compatibility.mjs';
+import {
+  cleanupGame,
+  eventually,
+  prepareCompatibilityGame,
+  verifyCompatibilityGame,
+} from './smoke-render.mjs';
+
+const sourceRevision = process.env.COMPAT_SOURCE_REVISION;
+const targetRevision = process.env.DEPLOY_REVISION;
+const sourceRoot = resolve(process.env.COMPAT_SOURCE_ROOT ?? '');
+const plan = compatibilityRunPlan({ sourceRevision, targetRevision });
+const prefix = 'categories-compat-' + crypto.randomUUID().slice(0, 8);
+const postgres = prefix + '-db';
+const sourceApi = prefix + '-source-api';
+const targetApi = prefix + '-target-api';
+const assets = prefix + '-assets';
+const password = crypto.randomUUID();
+const scratch = mkdtempSync(join(tmpdir(), prefix + '-'));
+const oldWeb = join(scratch, 'wwwroot');
+const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8', timeout: 180_000 });
+let state;
+let origin;
+
+function runMigration(image) {
+  docker('run', '--rm', '--network', prefix,
+    '-e', 'BRAINTAB_POSTGRESQL=Host=postgres;Database=postgres;Username=postgres',
+    '-e', `BRAINTAB_POSTGRES_PASSWORD=${password}`, image, 'migrate');
+}
+
+function applyBootstrap() {
+  const sql = 'CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;\n' +
+    readFileSync(new URL('../deploy/supabase/bootstrap.sql', import.meta.url), 'utf8') +
+    `\nALTER ROLE categories_app PASSWORD '${password}';`;
+  execFileSync('docker', ['exec', '-i', postgres, 'psql', '-U', 'postgres', '-v', 'ON_ERROR_STOP=1'],
+    { input: sql, stdio: ['pipe', 'pipe', 'pipe'], timeout: 30_000 });
+}
+
+async function startApi(name, image, revision, webRoot) {
+  const mount = webRoot ? ['--mount', `type=bind,src=${webRoot},dst=/app/wwwroot,readonly`] : [];
+  docker('run', '-d', '--name', name, '--network', prefix, '--memory', '512m', '--cpus', '0.5',
+    '-p', '127.0.0.1::8080',
+    '-e', 'BRAINTAB_POSTGRESQL=Host=postgres;Database=postgres;Username=categories_app;Maximum Pool Size=10',
+    '-e', `BRAINTAB_POSTGRES_PASSWORD=${password}`, ...mount, image);
+  const url = 'http://' + docker('port', name, '8080/tcp').trim();
+  await eventually(() => isReady(url, revision));
+  return url;
+}
+
+try {
+  assert.ok(sourceRoot && sourceRoot !== resolve(''), 'COMPAT_SOURCE_ROOT must identify the extracted previous release.');
+  console.log(`Building previous release ${sourceRevision} and reusing candidate ${targetRevision}.`);
+  docker('build', '--build-arg', `BUILD_REVISION=${sourceRevision}`,
+    '-f', join(sourceRoot, 'docker/render/Dockerfile'), '-t', plan.sourceImage, sourceRoot);
+  docker('tag', process.env.BRAINTAB_TEST_IMAGE || 'categories-render:test', plan.targetImage);
+
+  docker('network', 'create', prefix);
+  docker('run', '-d', '--name', postgres, '--network', prefix, '--network-alias', 'postgres',
+    '-e', `POSTGRES_PASSWORD=${password}`, 'postgres:17-alpine');
+  await eventually(() => {
+    try {
+      docker('exec', postgres, 'pg_isready', '-h', '127.0.0.1', '-U', 'postgres');
+      return true;
+    } catch {
+      return false;
+    }
+  });
+
+  console.log('Creating representative state with the previous API and browser bundle.');
+  runMigration(plan.sourceImage);
+  applyBootstrap();
+  origin = await startApi(sourceApi, plan.sourceImage, sourceRevision);
+  state = await prepareCompatibilityGame(origin);
+
+  console.log('Applying only the candidate migrations to the populated disposable database.');
+  docker('stop', sourceApi);
+  runMigration(plan.targetImage);
+  const migrationId = docker('exec', postgres, 'psql', '-U', 'postgres', '-At', '-c',
+    'SELECT "MigrationId" FROM "__EFMigrationsHistory" ORDER BY "MigrationId" DESC LIMIT 1;').trim();
+  assert.ok(migrationId, 'The candidate database must record its latest EF migration.');
+
+  console.log('Checking the previous API on the candidate schema.');
+  docker('rm', sourceApi);
+  origin = await startApi(sourceApi, plan.sourceImage, sourceRevision);
+  await verifyCompatibilityGame(origin, state);
+  docker('stop', sourceApi);
+
+  console.log('Mounting the previous immutable browser bundle over the candidate API image.');
+  docker('create', '--name', assets, plan.sourceImage);
+  docker('cp', `${assets}:/app/wwwroot/.`, oldWeb);
+  docker('rm', assets);
+  const expectedHome = readFileSync(join(oldWeb, 'index.html'), 'utf8');
+  origin = await startApi(targetApi, plan.targetImage, targetRevision, oldWeb);
+  assert.equal(await (await fetch(new URL('/', origin))).text(), expectedHome,
+    'The candidate API must serve the exact previous browser entry point.');
+  await verifyCompatibilityGame(origin, state, { castVote: true });
+
+  console.log(JSON.stringify({
+    sourceRevision,
+    targetRevision,
+    latestMigration: migrationId,
+    checks: ['previous API after candidate migration', 'previous client assets and session after candidate API'],
+  }));
+} catch (error) {
+  for (const name of [targetApi, sourceApi]) {
+    try { console.error(docker('logs', '--tail', '50', name)); } catch { /* Container may not exist. */ }
+  }
+  throw error;
+} finally {
+  if (state && origin) await cleanupGame(origin, state);
+  for (const container of [targetApi, sourceApi, assets, postgres]) {
+    try { docker('rm', '-f', container); } catch { /* Remove only this run's containers. */ }
+  }
+  try { docker('network', 'rm', prefix); } catch { /* Already removed or never created. */ }
+  rmSync(scratch, { recursive: true, force: true });
+}
