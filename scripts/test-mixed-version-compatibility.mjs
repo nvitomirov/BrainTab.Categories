@@ -70,17 +70,21 @@ async function openPreviousClient(url, game) {
     const headers = { ...request.headers(), cookie: game.host.cookie };
     delete headers.host;
     delete headers['content-length'];
-    const response = await fetch(target, {
-      method: request.method(),
-      headers,
-      body: request.postData() ?? undefined,
-      redirect: 'manual',
-    });
-    await route.fulfill({
-      status: response.status,
-      headers: Object.fromEntries(response.headers),
-      body: Buffer.from(await response.arrayBuffer()),
-    });
+    try {
+      const response = await fetch(target, {
+        method: request.method(),
+        headers,
+        body: request.postData() ?? undefined,
+        redirect: 'manual',
+      });
+      await route.fulfill({
+        status: response.status,
+        headers: Object.fromEntries(response.headers),
+        body: Buffer.from(await response.arrayBuffer()),
+      });
+    } catch {
+      await route.fulfill({ status: 503, body: 'API switching' });
+    }
   });
   const page = await context.newPage();
   await page.goto(new URL(`/room/${game.code}`, browserOrigin).href, { waitUntil: 'domcontentloaded' });
