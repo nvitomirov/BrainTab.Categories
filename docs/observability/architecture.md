@@ -84,3 +84,19 @@ Each readiness request checks the database again after host initialization. A la
 A production deployment requiring persistence must fail closed if configuration is missing. Keep the one-shot migration job separate and verify its exit status before starting the API. Add Redis checks only when Redis becomes a required dependency. Monitor worker progress separately.
 
 Return minimal public responses without exceptions, hostnames or credentials. Exclude probes from command metrics and suppress repetitive success logs.
+
+## Synthetic storage and signal limits
+
+The [optional Compose overlay](../../docker/compose.observability.yaml) is for isolated development and disposable CI runs. Restrict access to the local operator or the running CI job. Each CI run must remove only its own volumes after the probe. Keep the stores private on the monitoring network. The loopback receivers accept only trusted synthetic traffic.
+
+| Signal | Local age limit | Additional local control |
+| --- | --- | --- |
+| Metrics | 24 h | Prometheus block retention target of 512 MB. Reserve separate space for head data and the write-ahead log. |
+| Logs | 24 h | Loki compaction and retention. No hard volume quota is asserted. |
+| Traces | 24 h | Tempo block retention. Sample all synthetic traces for reproducible smoke tests. |
+
+The [Collector](../../observability/collector/config.yaml) samples only the trace pipeline. Leave the deterministic 100% setting in the smoke environment. To measure a lower trace percentage, replay the same synthetic workload in a separate, disposable stack and compare metric totals before and after changing the trace percentage. Record the received trace count separately. The worker dimension has three permitted values (OutboxWorker, RoundExpirationWorker and RoomLifecycleWorker). Workload has three (mock, synthetic and live). Unknown values lose the attribute. Never place room, connection or player identifiers into those dimensions.
+
+Record volume usage before and after a fixed interval. Report elapsed seconds and byte deltas per store, extrapolating daily growth as delta bytes × 86400 / elapsed seconds only before compaction. Measure again after compaction. Check both sides of the age boundary with synthetic timestamps. Retention is asynchronous. A retention target does not guarantee available disk space.
+
+Staging and production have no approved quotas, access assignments or trace percentage in this overlay. Keep hosted export disabled until the operator has sized each signal, assigned access and validated the loss and recovery probes. These telemetry controls never determine business record or Outbox retention.

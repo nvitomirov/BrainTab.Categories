@@ -62,3 +62,23 @@ test('Grafana requires a supplied password only for the optional stack', () => {
   assert.equal(services.grafana.environment.GF_SECURITY_ADMIN_PASSWORD, 'injected-test-value');
   assert.equal(services.grafana.environment.GF_AUTH_ANONYMOUS_ENABLED, 'false');
 });
+
+test('only catalog workers survive the Collector metric transform', () => {
+  const config = readFileSync(new URL('../observability/collector/config.yaml', import.meta.url), 'utf8');
+  const rule = config.split('\n').find(line => line.includes('delete_key(datapoint.attributes, "worker")'));
+  assert.ok(rule, 'unbounded worker values must be removed');
+  const conditions = ['OutboxWorker', 'RoundExpirationWorker', 'RoomLifecycleWorker']
+    .map(worker => 'datapoint.attributes["worker"] != "' + worker + '"');
+  assert.ok(rule.includes('where ' + conditions.join(' and ')));
+});
+
+test('local trace sampling never thins counters and the metric store has a size guard', () => {
+  const config = readFileSync(new URL('../observability/collector/config.yaml', import.meta.url), 'utf8');
+  const overlayConfig = readFileSync(new URL('../docker/compose.observability.yaml', import.meta.url), 'utf8');
+  const pipelines = config.split('pipelines:')[1];
+  const metrics = pipelines.split('metrics:')[1].split('traces:')[0];
+  assert.doesNotMatch(metrics, /sampler/);
+  assert.match(pipelines.split('traces:')[1], /processors: .*probabilistic_sampler/);
+  assert.match(overlayConfig, /--storage.tsdb.retention.size=[1-9][0-9]*(MB|GB)/);
+  assert.match(overlayConfig, /--storage.tsdb.retention.time=24h/);
+});

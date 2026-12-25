@@ -21,10 +21,13 @@ processors:
       - keep_keys(resource.attributes, ["service.name", "service.version", "deployment.environment.name", "service.instance.id"])
       - keep_keys(datapoint.attributes, ["workload", "worker"])
       - 'delete_key(datapoint.attributes, "workload") where datapoint.attributes["workload"] != "synthetic" and datapoint.attributes["workload"] != "mock" and datapoint.attributes["workload"] != "live"'
+      - 'delete_key(datapoint.attributes, "worker") where datapoint.attributes["worker"] != "OutboxWorker" and datapoint.attributes["worker"] != "RoundExpirationWorker" and datapoint.attributes["worker"] != "RoomLifecycleWorker"'
     trace_statements:
       - keep_keys(resource.attributes, ["service.name", "service.version", "deployment.environment.name", "service.instance.id"])
       - keep_keys(span.attributes, ["workload"])
       - 'delete_key(span.attributes, "workload") where span.attributes["workload"] != "synthetic" and span.attributes["workload"] != "mock" and span.attributes["workload"] != "live"'
+  probabilistic_sampler:
+    sampling_percentage: 100
   batch:
     timeout: 1s
     send_batch_size: 256
@@ -64,5 +67,5 @@ service:
       exporters: [prometheus]
     traces:
       receivers: [otlp]
-      processors: [memory_limiter, transform, batch]
+      processors: [memory_limiter, transform, probabilistic_sampler, batch]
       exporters: [otlp/tempo]
