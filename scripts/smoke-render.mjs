@@ -157,7 +157,7 @@ export async function smokeGame(origin, { compatibility = false } = {}) {
       { commandId: crypto.randomUUID() });
     await call(origin, `${roomPath}/rounds/${state.roundId}/submit`, host, 'POST',
       { commandId: crypto.randomUUID() });
-    await eventually(async () => (await call(origin, roomPath, host)).phase === 'review');
+    await eventually(async () => (await call(origin, roomPath, host)).phase === 'reviewing');
     return { ...state, answer, deadline };
   } catch (error) {
     if (code) await cleanupGame(origin, { host, guest, code });
@@ -177,7 +177,7 @@ export async function verifyCompatibilityGame(origin, state, { castVote = false 
   await verifyPersistedGame(origin, state);
   const roomPath = `/api/rooms/${state.code}`;
   const hostView = await call(origin, roomPath, state.host);
-  assert.equal(hostView.phase, 'review');
+  assert.equal(hostView.phase, 'reviewing');
   assert.equal(hostView.round.endsAt, state.deadline);
   assert.equal(hostView.round.myAnswers[0].answer, state.answer);
   if (!castVote) return;
