@@ -310,3 +310,28 @@ it('keeps one takeover in flight while the browser emits repeated wake events', 
     dispose();
   }
 });
+
+it('reports one recovered episode only after a current snapshot survives repeated attempts', async () => {
+  vi.useFakeTimers();
+  const info = vi.spyOn(logger, 'info');
+  const { reconnecting, reconnected, invoke, refresh, status, dispose } = setup();
+  const successes = () => info.mock.calls.filter(([event]) => String(event) === 'signalr.recovery_succeeded');
+  try {
+    await vi.advanceTimersByTimeAsync(0);
+    reconnecting.mock.calls[0][0]();
+    invoke.mockRejectedValueOnce(new Error('first')).mockRejectedValueOnce(new Error('second'));
+    refresh.mockReturnValueOnce(false).mockReturnValue(true);
+    await reconnected.mock.calls[0][0]();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(invoke.mock.calls.filter(([method]) => method === 'Resume')).toHaveLength(3);
+    expect(status).toHaveBeenLastCalledWith('synchronizing');
+    expect(successes()).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(status).toHaveBeenLastCalledWith('online');
+    expect(successes()).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(successes()).toHaveLength(1);
+  } finally {
+    dispose();
+  }
+});
