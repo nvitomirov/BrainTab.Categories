@@ -63,15 +63,9 @@ async function openPreviousClient(url, game) {
   const context = await browser.newContext();
   const browserOrigin = new URL(url);
   browserOrigin.hostname = 'localhost';
-  const separator = game.host.cookie.indexOf('=');
-  await context.addCookies([{
-    name: game.host.cookie.slice(0, separator),
-    value: game.host.cookie.slice(separator + 1),
-    url: browserOrigin.origin,
-    httpOnly: true,
-    secure: true,
-    sameSite: 'Lax',
-  }]);
+  await context.route('**/*', route => route.continue({
+    headers: { ...route.request().headers(), cookie: game.host.cookie },
+  }));
   const page = await context.newPage();
   await page.goto(new URL(`/room/${game.code}`, browserOrigin).href, { waitUntil: 'domcontentloaded' });
   const snapshot = await page.evaluate(async code => {
