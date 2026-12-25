@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { triggerDeploy, waitForRevision, validateRevision } from '../scripts/deploy-render.mjs';
 import { verifyStaticSite } from '../scripts/smoke-render.mjs';
-import { compatibilityMatrix } from '../scripts/mixed-version-compatibility.mjs';
+import { compatibilityMatrix, compatibilityRunPlan } from '../scripts/mixed-version-compatibility.mjs';
 
 const revision = 'a'.repeat(40);
 
@@ -124,4 +124,29 @@ test('rejects ambiguous or identical mixed-version revisions before building ima
     assert.throws(() => compatibilityMatrix({ sourceRevision, targetRevision: revision }));
   }
   assert.throws(() => compatibilityMatrix({ sourceRevision: revision, targetRevision: revision }));
+});
+
+
+test('plans isolated source and target images, candidate migration and both compatibility gates', () => {
+  const sourceRevision = '1'.repeat(40);
+  const targetRevision = '2'.repeat(40);
+
+  assert.deepEqual(compatibilityRunPlan({ sourceRevision, targetRevision }), {
+    sourceImage: 'categories-compat-source:' + sourceRevision.slice(0, 12),
+    targetImage: 'categories-compat-target:' + targetRevision.slice(0, 12),
+    phases: [
+      {
+        name: 'previous API after candidate migration',
+        migrationImage: 'categories-compat-target:' + targetRevision.slice(0, 12),
+        apiImage: 'categories-compat-source:' + sourceRevision.slice(0, 12),
+        clientImage: 'categories-compat-source:' + sourceRevision.slice(0, 12),
+      },
+      {
+        name: 'previous client after candidate API',
+        migrationImage: 'categories-compat-target:' + targetRevision.slice(0, 12),
+        apiImage: 'categories-compat-target:' + targetRevision.slice(0, 12),
+        clientImage: 'categories-compat-source:' + sourceRevision.slice(0, 12),
+      },
+    ],
+  });
 });
