@@ -1,4 +1,8 @@
 using System.Diagnostics;
+using System.Net;
+using System.Net.Http.Json;
+using System.Net.Sockets;
+using System.Text.Json;
 using BrainTab.Categories.Application.Games.Commands.StartGame;
 using BrainTab.Categories.Domain.Rooms;
 using BrainTab.Categories.Infrastructure.Persistence;
@@ -35,7 +39,7 @@ public sealed class PartialMigrationRecoveryTests
         var memberId = Guid.NewGuid();
         await owner.Database.ExecuteSqlAsync($"""
             INSERT INTO rooms (id, code, host_member_id, status, player_capacity, round_duration_ticks, version)
-            VALUES ({roomId}, 'LEGACY', {memberId}, 'InGame', 4, 900000000, 3);
+            VALUES ({roomId}, 'LEGACY', {memberId}, 'Finished', 4, 900000000, 3);
             INSERT INTO room_columns (id, room_id, column_key, label, position)
             VALUES ({Guid.NewGuid()}, {roomId}, 'city', 'Mesto', 0);
             INSERT INTO rounds (id, room_id, round_number, started_at, ends_at, letter, scored_at)
@@ -97,6 +101,18 @@ public sealed class PartialMigrationRecoveryTests
             await probe.RollbackAsync();
         }
 
+        var previousApi = Environment.GetEnvironmentVariable("DEP07_PREVIOUS_API");
+        if (!string.IsNullOrWhiteSpace(previousApi))
+        {
+            await CheckPreviousApi(previousApi, postgres.GetConnectionString(), runtimePassword);
+            Assert.That(await ResultSnapshot(inspection), Is.EqualTo(original));
+            Assert.That(await inspection.Database.GetAppliedMigrationsAsync(), Is.EqualTo(expectedPrefix));
+        }
+        else
+        {
+            TestContext.Progress.WriteLine("DEP-07: actual historical API check belongs to the dedicated partial-migration workflow; not run in this invocation.");
+        }
+
         // Correct the synthetic cause forward, not the migration history. Never invoke EF Down.
         // Rename preserves the conflicting object rather than dropping or overwriting data.
         await inspection.Database.ExecuteSqlRawAsync("ALTER TABLE default_categories RENAME TO rehearsal_conflict;");
@@ -121,6 +137,99 @@ public sealed class PartialMigrationRecoveryTests
         Assert.That(await ResultSnapshot(runtime), Is.EqualTo(original));
         recovery.Stop();
         TestContext.Progress.WriteLine($"DEP-07: committed={committed}; failed={failed}; final={expected.Last()}; forward rehearsal durationMs={recovery.ElapsedMilliseconds}; prior SQL shape and existing scores verified; new game started.");
+    }
+
+    private static async Task CheckPreviousApi(string assembly, string ownerConnection, string password)
+    {
+        const string revision = "889664f804a2d62a1db721ec3d2abb013d3b6f7b";
+        Assert.That(File.Exists(assembly), Is.True);
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        listener.Stop();
+        var start = new ProcessStartInfo("dotnet")
+        {
+            WorkingDirectory = Path.GetDirectoryName(assembly)!,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true
+        };
+        start.ArgumentList.Add(assembly);
+        start.Environment["ASPNETCORE_URLS"] = $"http://127.0.0.1:{port}";
+        start.Environment["ASPNETCORE_ENVIRONMENT"] = "Production";
+        start.Environment["BRAINTAB_BUILD_REVISION"] = revision;
+        start.Environment["Deployment__RequireDatabase"] = "true";
+        start.Environment["BRAINTAB_POSTGRESQL"] = new NpgsqlConnectionStringBuilder(ownerConnection)
+        {
+            Username = "categories_app",
+            Password = password
+        }.ConnectionString;
+        start.Environment.Remove("BRAINTAB_POSTGRES_PASSWORD");
+        using var process = Process.Start(start)!;
+        var stdout = process.StandardOutput.ReadToEndAsync();
+        var stderr = process.StandardError.ReadToEndAsync();
+        try
+        {
+            using var handler = new HttpClientHandler { UseCookies = false, AllowAutoRedirect = false, UseProxy = false };
+            using var client = new HttpClient(handler)
+            {
+                BaseAddress = new Uri($"http://127.0.0.1:{port}"),
+                Timeout = TimeSpan.FromSeconds(5)
+            };
+            var startup = Stopwatch.StartNew();
+            var ready = false;
+            while (startup.Elapsed < TimeSpan.FromSeconds(45) && !process.HasExited)
+            {
+                try
+                {
+                    using var health = await client.GetAsync("/api/health/ready");
+                    if (health.IsSuccessStatusCode)
+                    {
+                        using var json = JsonDocument.Parse(await health.Content.ReadAsStringAsync());
+                        ready = json.RootElement.GetProperty("status").GetString() == "ready" &&
+                            json.RootElement.GetProperty("revision").GetString() == revision;
+                        if (ready) break;
+                    }
+                }
+                catch (HttpRequestException) { }
+                catch (TaskCanceledException) { }
+                await Task.Delay(250);
+            }
+            Assert.That(ready, Is.True, "The historical API must become ready on the committed prefix.");
+
+            using var profile = await client.PostAsJsonAsync("/api/profile", new { nickname = "Recovery probe", avatar = "fox" });
+            Assert.That(profile.IsSuccessStatusCode, Is.True);
+            var cookie = profile.Headers.GetValues("Set-Cookie")
+                .Single(value => value.StartsWith("__Host-braintab-session=", StringComparison.Ordinal)).Split(';', 2)[0];
+            client.DefaultRequestHeaders.Add("Cookie", cookie);
+            client.DefaultRequestHeaders.Add("X-Game-Tab", Guid.NewGuid().ToString());
+            using var create = await client.PostAsJsonAsync("/api/rooms", new
+            {
+                commandId = Guid.NewGuid(),
+                configuration = new
+                {
+                    playerCapacity = 2,
+                    roundDurationSeconds = 90,
+                    columns = new[] { new { id = "city", name = "City" } }
+                }
+            });
+            Assert.That(create.IsSuccessStatusCode, Is.True, "The historical API must be able to create a room.");
+            using var created = JsonDocument.Parse(await create.Content.ReadAsStringAsync());
+            var code = created.RootElement.GetProperty("snapshot").GetProperty("roomCode").GetString();
+            Assert.That(code, Is.Not.Empty);
+            using var read = await client.GetAsync("/api/rooms/" + code);
+            Assert.That(read.IsSuccessStatusCode, Is.True, "The historical API must be able to read its room.");
+            TestContext.Progress.WriteLine($"DEP-07: historical API {revision} ready, create and read passed on the committed migration prefix.");
+        }
+        finally
+        {
+            if (!process.HasExited) process.Kill(entireProcessTree: true);
+            await process.WaitForExitAsync();
+            // Drain without publishing application output, session details, or credentials.
+            await stdout;
+            await stderr;
+        }
     }
 
     private static Task<string> ResultSnapshot(CategoriesDbContext db) =>
