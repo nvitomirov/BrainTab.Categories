@@ -29,6 +29,8 @@ test('OBS-09 two subscribers receive and display the committed start', async ({ 
     await expect(player.page.getByText(snapshot.round.letter, { exact: true })).toBeVisible();
     await expect(player.button('Završi moj unos')).toBeEnabled();
     const visibleMs = performance.now() - before;
+    await expect.soft(player.page.locator('[data-room-version]')).toHaveAttribute(
+      'data-room-version', String(target.roomVersion));
     const receipt = () => firstStartReceipt(player.timedFrames, target);
     await expect.soft.poll(receipt).toBeDefined();
     const at = receipt();
