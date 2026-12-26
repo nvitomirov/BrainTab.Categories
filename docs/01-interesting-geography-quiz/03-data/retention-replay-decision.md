@@ -64,12 +64,16 @@ uses a synthetic ten-second **observation** window and test clock just before, a
 and just after it. All matching retries must still replay the original receipt
 under current server behavior, not reapply the older edit, expose it to the peer
 or increase receipt count. It recreates the API against the same disposable DB;
-a conflicting request ID remains rejected. It does **not** prove an implemented
+a conflicting request ID remains rejected, while a peer using the same UUID for its own
+answer gets its own distinct receipt and cannot overwrite the owner's draft. It does
+**not** prove an implemented
 finite cutoff.
 
 `OutboxPreviewAcrossContextsPreservesRowsAndExcludesProtectedCandidates` inserts
 seven synthetic rows: two completed strictly before cutoff, one at cutoff, one
-after cutoff, one pending, one scheduled retry and one quarantined. The existing
+after cutoff, one pending, one old processed row with a future retry marker and one
+quarantined. The intentionally contradictory processed/retry-marker fixture ensures
+the exclusion predicate is tested independently of processed status. The existing
 preview must count two, stable ordering must be oldest first, and a rolled-back
 read transaction followed by a new context must produce the same count/order
 without deleting any row. The test reports elapsed preview/read duration. It is
