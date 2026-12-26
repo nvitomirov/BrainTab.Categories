@@ -16,6 +16,7 @@ services:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.path=/prometheus
       - --storage.tsdb.retention.time=24h
+      - --storage.tsdb.retention.size=512MB
     mem_limit: 384m
     networks: [monitoring]
     volumes:
