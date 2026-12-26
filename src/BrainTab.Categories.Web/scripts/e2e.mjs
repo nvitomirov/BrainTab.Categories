@@ -8,8 +8,16 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 const cli = createRequire(import.meta.url).resolve('@playwright/test/cli');
 const project = 'braintab-categories-e2e-' + randomBytes(6).toString('hex');
+// Opt in only on the disposable PR stack. Rollback and ordinary runs keep
+// the feature off, including when the caller has diagnostics in its shell.
+const diagnostics = process.env.GITHUB_EVENT_NAME === 'pull_request';
+if (diagnostics && !/^[0-9a-f]{40}$/.test(process.env.GITHUB_SHA ?? '')) {
+  throw new Error('Missing PR build revision');
+}
 const env = {
   ...process.env,
+  E2E_DIAGNOSTICS: String(diagnostics),
+  E2E_REVISION: diagnostics ? process.env.GITHUB_SHA : 'unknown',
   COMPOSE_DISABLE_ENV_FILE: '1',
   COMPOSE_PROJECT_NAME: project,
   POSTGRES_VOLUME_EXTERNAL: 'false',
