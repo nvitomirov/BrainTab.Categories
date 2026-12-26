@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { validateVersionImpact, validatePullRequest, parseVersions } from '../scripts/pr-version-impact.mjs';
+import { validateVersionImpact, validatePullRequest, parseVersions, githubReader } from '../scripts/pr-version-impact.mjs';
 
 const sha = 'a'.repeat(40);
 const base = 'b'.repeat(40);
 const versions = { release:'0.1.0', backend:'0.1.0', frontend:'0.1.0' };
-const pull = { number:1, title:'fix(be): preserve score', body:'', user:{id:100,login:'developer',type:'User'},
+const pull = { number:1, state:'open', title:'fix(be): preserve score', body:'', user:{id:100,login:'developer',type:'User'},
   base:{sha:base,ref:'main',repo:{id:42,full_name:'owner/project'}}, head:{sha,ref:'fix/preserve-score',repo:{id:42,full_name:'owner/project'}}, changed_files:1 };
 const file = (filename, previous_filename) => ({ filename, status:previous_filename?'renamed':'modified', ...(previous_filename?{previous_filename}:{}) });
 const be = 'src/BrainTab.Categories.Api/Game.cs';
@@ -102,8 +102,76 @@ test('trusted workflow uses metadata-only pull_request_target with read-only tok
   assert.match(gate,/persist-credentials: false/);
   assert.doesNotMatch(gate,/write|secrets\.|github.event.pull_request.(title|body|head.sha)/);
   assert.match(gate,/node scripts\/pr-version-impact.mjs/);
+  const head=readFileSync(new URL('../.github/workflows/version-check-head.yml',import.meta.url),'utf8');
+  assert.match(head,/pull_request:/);
+  assert.match(head,/types: \[opened, edited, reopened, synchronize\]/);
+  assert.match(head,/ref: \$\{\{ github.event.pull_request.base.sha \}\}/);
+  assert.match(head,/contents: read/); assert.match(head,/pull-requests: read/);
+  assert.doesNotMatch(head,/secrets\.|github.event.pull_request.(title|body|head.sha)/);
+  assert.match(head,/Version impact bootstrap: NOT ENFORCED/);
   const ci=readFileSync(new URL('../.github/workflows/version-impact-tests.yml',import.meta.url),'utf8');
   assert.match(ci,/pull_request:/);
   assert.match(ci,/node scripts\/version.mjs check/);
   assert.match(ci,/tests\/version.test.mjs tests\/pr-version-impact.test.mjs/);
+});
+
+test('current PR metadata is fetched on edit, closed PR and incomplete file list are rejected', async () => {
+  const event={action:'edited',pull_request:pull};
+  for(const current of [{...pull,state:'closed'},{...pull,changed_files:2}]) {
+    const api={readPull:async()=>current,readFiles:async()=>[file(be)],readVersions:async()=>versions};
+    await assert.rejects(validatePullRequest({event,api,policy:{releaseCandidates:[]}}),/PR|changed-file/i);
+  }
+});
+
+test('GitHub reader requests exact paginated data, never forwards auth through redirects, and rejects path traversal', async () => {
+  const calls=[];
+  const api=githubReader('owner/project','fake-read-only-token',async(url,options)=>{
+    calls.push(url);
+    assert.equal(new URL(url).origin,'https://api.github.com');
+    assert.equal(options.redirect,'error');
+    assert.equal(options.headers.Authorization,'Bearer fake-read-only-token');
+    const page=new URL(url).searchParams.get('page');
+    if(page==='1')return Response.json(Array.from({length:100},(_,i)=>file('docs/'+i+'.md')));
+    if(page==='2')return Response.json([file('docs/100.md')]);
+    return Response.json(pull);
+  });
+  assert.equal((await api.readFiles(1)).length,101);
+  assert.equal(calls.length,2);
+  assert.throws(()=>githubReader('owner/..','fake',async()=>{throw new Error('unexpected fetch')}),/repository/i);
+  await assert.rejects(api.readVersions('owner/..',sha),/repository/i);
+});
+test('ordinary FE fixture directories remain conservatively runtime unless inside known test-only paths',()=>{
+  assert.equal(inspect('fix(fe): change default demo fixture','',['src/BrainTab.Categories.Web/src/fixtures/settings.ts']).frontend,'patch');
+  assert.equal(inspect('test(fe): test fixture','',['src/BrainTab.Categories.Web/e2e/fixtures/settings.ts']).frontend,'none');
+});
+test('metadata body trailer examples in fenced blocks are not valid author declarations',()=>{
+  fails(()=>inspect('fix: adjust shared','```\nBackend-Impact: patch\nFrontend-Impact: patch\n```',[shared]),/both impact trailers/i);
+  assert.equal(inspect('fix(be): literal $(echo harmless) is data','',[be]).backend,'patch');
+});
+
+test('reader obtains canonical files from verified Git tree and rejects symlinks, missing trees, and bad blob lengths', async () => {
+  const h=n=>n.toString(16).padStart(40,'0');
+  const blobs={'release-manifest.json':JSON.stringify(versions),'VERSION.backend':'0.1.0\n','package.json':'{"version":"0.1.0"}','package-lock.json':'{"version":"0.1.0","packages":{"":{"version":"0.1.0"}}}'};
+  const asBlob=(path,number)=>({path,sha:h(number),size:Buffer.byteLength(blobs[path]),type:'blob',mode:'100644'});
+  const asTree=(path,number)=>({path,sha:h(number),type:'tree',mode:'040000'});
+  const map={
+    [h(1)]:[asBlob('release-manifest.json',4),asTree('src',2)],
+    [h(2)]:[asBlob('VERSION.backend',5),asTree('BrainTab.Categories.Web',3)],
+    [h(3)]:[asBlob('package.json',6),asBlob('package-lock.json',7)],
+  };
+  let fault='';
+  const names=['release-manifest.json','VERSION.backend','package.json','package-lock.json'];
+  const api=githubReader('owner/project','fake',async(url,options)=>{
+    assert.equal(options.redirect,'error'); assert.match(url,/^https:\/\/api\.github\.com\/repos\/fork\/project\/git\//);
+    const [kind,id]=new URL(url).pathname.split('/').slice(-2);
+    if(kind==='commits')return Response.json({sha:fault==='commit'?'c'.repeat(40):sha,tree:{sha:h(1)}});
+    if(kind==='trees') {
+      const tree=map[id].map(entry=>fault==='symlink'&&entry.path==='package.json'?{...entry,mode:'120000'}:entry);
+      return Response.json({sha:id,truncated:fault==='truncated',tree});
+    }
+    const name=names[Number.parseInt(id,16)-4];
+    return Response.json({sha:id,encoding:'base64',content:Buffer.from(blobs[name]+(fault==='blob'?'x':'')).toString('base64')});
+  });
+  assert.deepEqual(await api.readVersions('fork/project',sha),versions);
+  for(fault of ['commit','symlink','truncated','blob'])await assert.rejects(api.readVersions('fork/project',sha),/commit|version|tree|blob|file/i);
 });

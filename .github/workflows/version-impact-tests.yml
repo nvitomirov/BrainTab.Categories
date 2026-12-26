@@ -5,6 +5,7 @@ on:
     types: [opened, edited, reopened, synchronize]
     paths:
       - '.github/workflows/version-check.yml'
+      - '.github/workflows/version-check-head.yml'
       - '.github/workflows/version-impact-tests.yml'
       - 'scripts/pr-version-impact.mjs'
       - 'scripts/version-release-policy.json'
