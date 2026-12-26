@@ -95,3 +95,17 @@ test('mixed-version gate keeps the previous Chromium page open across the API sw
   assert.match(runner, /verifyOpenPreviousClient/);
   assert.doesNotMatch(runner, /page\.reload/);
 });
+
+test('measure the first committed start per room, round and version despite batched frames', async () => {
+  const { firstStartReceipt } = await import('../src/BrainTab.Categories.Web/e2e/helpers/events.ts');
+  const target = { roomId: 'test-room', roundId: 'round-one', roomVersion: 3 };
+  const start = value => JSON.stringify({ type: 1, target: 'GameStarted', arguments: [value] }) + '\x1e';
+  const frames = [
+    { at: 3, payload: start({ ...target, roomVersion: 2 }) },
+    { at: 5, payload: start({ ...target, roomId: 'other' }) },
+    { at: 8, payload: '{"type":6}\x1e' + start(target) + start(target) },
+    { at: 9, payload: start(target) },
+  ];
+  assert.equal(firstStartReceipt(frames, target), 8);
+  assert.equal(firstStartReceipt(frames, { ...target, roundId: 'next' }), undefined);
+});

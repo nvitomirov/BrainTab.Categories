@@ -10,3 +10,18 @@ export function startedRounds(frames: string[]): string[] {
   }
   return [...ids];
 }
+
+type Start = { roomId: string; roundId: string; roomVersion: number };
+
+export function firstStartReceipt(frames: { at: number; payload: string }[], target: Start) {
+  for (const frame of frames) {
+    for (const message of frame.payload.split('\x1e')) {
+      if (!message) continue;
+      const event = JSON.parse(message);
+      if (event.type !== 1 || event.target !== 'GameStarted') continue;
+      const start = event.arguments[0];
+      if (start.roomId === target.roomId && start.roundId === target.roundId &&
+          start.roomVersion === target.roomVersion) return frame.at;
+    }
+  }
+}
