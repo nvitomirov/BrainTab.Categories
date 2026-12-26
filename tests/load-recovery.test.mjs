@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseConfiguration, createScenario, recordAttempt, summarizeLatency, chooseReconnects, hasExpectedMembership, pendingGateSql } from '../scripts/load-recovery.mjs';
+import { parseConfiguration, createScenario, recordAttempt, summarizeLatency, chooseReconnects, hasExpectedMembership, pendingGateSql, commandFailure, roundPacingDelay } from '../scripts/load-recovery.mjs';
 
 test('only an explicitly acknowledged loopback origin is accepted', () => {
   assert.throws(() => parseConfiguration({ LOAD_ORIGIN: 'https://categories-test.onrender.com', LOAD_DISPOSABLE: 'yes' }), /loopback/);
@@ -63,4 +63,15 @@ test('pending gate is valid tagged PostgreSQL function text and scoped to submit
   assert.match(pendingGateSql,/AS \$hold\$ BEGIN IF NEW\.event_type = 'AnswersSubmitted'/);
   assert.match(pendingGateSql,/END; \$hold\$ LANGUAGE plpgsql/);
   assert.match(pendingGateSql,/BEFORE INSERT ON outbox_messages/);
+});
+
+test('HTTP failure classification records status and operation without room or answer identifiers',()=>{
+  const error=commandFailure('POST','/api/rooms/AB12CD/rounds/123/reviews/456/votes',429);
+  assert.equal(error.status,429);assert.equal(error.operation,'vote');
+  assert.doesNotMatch(error.message,/AB12CD|123|456/);
+  assert.equal(commandFailure('PUT','/api/rooms/AB12CD/rounds/123/answers/city',409).operation,'save');
+});
+test('round pacing leaves at least 15 seconds between successive play cycles',()=>{
+  assert.equal(roundPacingDelay(1000,4000),12000);
+  assert.equal(roundPacingDelay(1000,16000),0);
 });

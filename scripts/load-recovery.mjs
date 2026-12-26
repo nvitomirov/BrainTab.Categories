@@ -48,7 +48,7 @@ export async function recordAttempt(scenario, kind, action, intentionalRejected 
   } catch (error) {
     if (['TimeoutError', 'AbortError'].includes(error.name)) group.timedOut++;
     scenario.missingLatency[kind === 'commands' ? 'command' : 'recovery']++;
-    scenario.errors.push({ kind, reason: error.name === 'TimeoutError' ? 'timeout' : 'failed' });
+    scenario.errors.push({ kind, reason: error.name === 'TimeoutError' ? 'timeout' : 'failed', ...(Number.isInteger(error.status)?{status:error.status,operation:error.operation}: {}) });
     throw error;
   }
 }
@@ -67,6 +67,11 @@ export function hasExpectedMembership(snapshot, actors) {
   const seen=new Set(snapshot.members.map(member=>member.playerId));
   return expected.size===actors.length && seen.size===actors.length && snapshot.members.length===actors.length && [...expected].every(id=>seen.has(id));
 }
+export function commandFailure(method,path,status) {
+  const operation=path.endsWith('/votes')?'vote':path.includes('/answers/')?'save':path.endsWith('/submit')?'submit':path.endsWith('/continue')?'continue':path.endsWith('/start')?'start':path.endsWith('/join')?'join':path==='/api/rooms'?'create':path==='/api/profile'?'profile':method==='GET'?'read':'other';
+  return Object.assign(new Error('Unexpected HTTP status '+status+' during '+operation),{status,operation});
+}
+export function roundPacingDelay(start,end) {return Math.max(0,15000-(end-start));}
 const command = () => ({ commandId: crypto.randomUUID() });
 async function poll(fn, ms = 45_000) {
   const end = performance.now() + ms;
@@ -88,7 +93,7 @@ export async function runLoad(configuration, revision, { restart, holdPending } 
   const s = createScenario('baseline');
   const runStarted = performance.now();
   const report = { schemaVersion: 1, revision, configuration: { ...configuration,
-    logicalCpus: os.cpus().length, totalMemoryBytes: os.totalmem() },
+    logicalCpus: os.cpus().length, totalMemoryBytes: os.totalmem(), minimumRoundCycleMs: 15000 },
     scenarios: [s], complete: false, observed: { maxConcurrentRooms: 0, completedRounds: 0, lobbySetupMs: [], restart: 'not-run', deadlineTransitions: 0, pendingOutbox: 'not-tested' },
     limitations: ['Node HTTP response and SignalR receipt measurements are not browser presentation times',
       'Pending-Outbox crash evidence is available only through the isolated Docker wrapper',
@@ -117,7 +122,7 @@ export async function runLoad(configuration, revision, { restart, holdPending } 
       headers['X-Game-Tab'] = actor.tab;
       const response = await fetch(new URL(path, configuration.origin), { method, headers, redirect: 'error',
         body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(10_000) });
-      if (!response.ok) throw new Error('Unexpected HTTP status ' + response.status);
+      if (!response.ok) throw commandFailure(method,path,response.status);
       const data = await response.json();
       if (path === '/api/profile' && method === 'POST') {
         actor.cookie = response.headers.getSetCookie().find(v=>v.startsWith('__Host-braintab-session='))?.split(';')[0];
@@ -192,6 +197,7 @@ export async function runLoad(configuration, revision, { restart, holdPending } 
     await waitEvent(room,'GameStarted',room.snapshot.round.roundId,sent);
   }
   async function playRound(room, deadline, first) {
+    const cycleStarted=performance.now();
     const round=room.snapshot.round, path=room.path+'/rounds/'+round.roundId;
     plannedCommands += deadline ? 36 : 44;
     await settleAll(room.actors.map(async (actor,i)=>{
@@ -237,6 +243,7 @@ export async function runLoad(configuration, revision, { restart, holdPending } 
       results.players.every(p=>room.actors.some(a=>a.memberId===p.playerId) && p.total===10 && p.cells.length===1 && p.cells[0].points===10),
       'incorrect-or-duplicate-scores');
     report.observed.completedRounds++;
+    await sleep(roundPacingDelay(cycleStarted,performance.now()));
     let nextFrom=performance.now();
     for(const actor of room.actors) { nextFrom=performance.now(); await call(path+'/continue',actor,'POST',command()); }
     room.snapshot=await poll(async()=>{
