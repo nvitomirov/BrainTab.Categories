@@ -1,3 +1,4 @@
+import process from 'node:process';
 import { startPilotTls } from './pilot-tls.mjs';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
