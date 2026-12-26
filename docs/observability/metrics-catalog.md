@@ -95,3 +95,28 @@ Show traffic volume alongside percentiles. Annotate releases. Display missing sa
 The `BrainTab.Categories.Game` meter records command duration by bounded command and outcome, committed round-transition delay without identifiers, and Outbox dispatch duration by outcome. Observable gauges publish pending counts and oldest ages; empty queues report zero, while failed polls retain the last successful snapshot rather than inventing a zero.
 
 The provisioned **BrainTab worker latency** dashboard shows p50, p95 and p99 next to traffic and backlog state. Prometheus rules compare command p95 with 500 ms, overdue rounds with 5 seconds and pending Outbox age with 30 seconds. Aggregate identical database snapshots with `max`, not `sum`, when multiple API instances report them.
+
+### Shared game snapshots
+
+Turn on `Observability__GameSnapshotReporter` on one designated process per
+database only. The default is off. Polling defaults to 30 seconds. Every poll
+reads the latest persisted round in each open room and counts distinct
+participants with a live connection lease and current membership. Lobby,
+answering, reviewing and results series include explicit zeros. Closed and
+finished rooms do not count as active. An unsuccessful poll suppresses samples
+until a fresh database read succeeds. Restarting does not increment counters.
+
+During overlap, enabled instances compete for the database-local PostgreSQL
+session advisory lock (1112686932, 10). Only its owner reads and emits samples.
+The winner holds one dedicated unpooled connection. Standbys retry on the next
+interval. Use a direct or session-affine database endpoint for this optional
+reporter. Transaction pooling is incompatible with session locks. Budget one
+extra connection for the leader and transient connections during election.
+
+For historical samples that overlap during handover, take the maximum per database and phase
+within one environment, never the sum of replica snapshots. Use a separate
+maximum for the connected-player gauge. Do not attach identifiers to either.
+
+### Committed game outcomes
+
+An explicit host finish from InGame counts one completion. Closing an InGame room when the final member leaves or expires counts one abandonment. A host transfer, an empty lobby and the closure of an already finished game do not count as game outcomes. Finalizing the score for a round counts one scored round, independently of the later game outcome. Emit these counters only after the owning database transaction commits. Replayed receipts, rejected commands and rolled-back writes contribute nothing. These process counters are operational signals and cannot replace a durable ledger.
