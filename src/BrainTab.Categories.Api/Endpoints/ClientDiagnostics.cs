@@ -2,6 +2,9 @@ using System.Diagnostics.Metrics;
 using System.Text.Json;
 using System.Threading.RateLimiting;
 using BrainTab.Categories.Api.Deployment;
+using OpenTelemetry;
+using OpenTelemetry.Metrics;
+using OpenTelemetry.Resources;
 
 namespace BrainTab.Categories.Api.Endpoints;
 
@@ -19,8 +22,23 @@ internal sealed class ClientDiagnostics : IDisposable
         QueueLimit = 0
     });
 
-    public ClientDiagnostics()
+    private readonly MeterProvider? pilot;
+
+    public ClientDiagnostics(IConfiguration configuration)
     {
+        // The disposable PR network receives only this meter. Do not attach
+        // an OTLP exporter to the host's HTTP, database or runtime instruments.
+        if (configuration.GetValue<bool>("Diagnostics:SyntheticExport") &&
+            configuration["Observability:Traffic"] == "synthetic")
+        {
+            pilot = Sdk.CreateMeterProviderBuilder()
+                .SetResourceBuilder(ResourceBuilder.CreateEmpty().AddService("client-pilot",
+                    serviceVersion: DeploymentHosting.Revision(configuration), autoGenerateServiceInstanceId: false))
+                .AddMeter(MeterName)
+                .AddOtlpExporter(options => options.Endpoint = new Uri("http://collector:4317"))
+                .Build();
+        }
+
         events = meter.CreateCounter<long>("client_events_total");
         milliseconds = meter.CreateHistogram<double>("client_duration_milliseconds", "ms");
         layoutShift = meter.CreateHistogram<double>("client_layout_shift");
@@ -92,6 +110,7 @@ internal sealed class ClientDiagnostics : IDisposable
     public void Dispose()
     {
         limiter.Dispose();
+        pilot?.Dispose();
         meter.Dispose();
     }
 }

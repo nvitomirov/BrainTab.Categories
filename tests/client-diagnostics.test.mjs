@@ -63,3 +63,44 @@ test('a disabled endpoint stops subsequent sends for this page', async () => {
   await drain();
   assert.equal(calls.length, 1);
 });
+
+test('Grafana requires both accepted signals for the same exact build', async () => {
+  const { hasClientSignals } = await import('../src/BrainTab.Categories.Web/scripts/client-dashboard.mjs');
+  const sha = 'a'.repeat(40);
+  const sample = (event, revision = sha, count = '1') => ({ metric: { event, revision }, value: [1, count] });
+  const failed = sample('round.answer_save_failed');
+  const recovered = sample('signalr.reconnected');
+  assert.equal(hasClientSignals([failed, recovered], sha), true);
+  assert.equal(hasClientSignals([failed, failed], sha), false);
+  assert.equal(hasClientSignals([failed, sample('signalr.reconnected', 'b'.repeat(40))], sha), false);
+  assert.equal(hasClientSignals([failed, sample('signalr.reconnected', sha, '0')], sha), false);
+  assert.equal(hasClientSignals([failed, sample('signalr.reconnected', sha, 'Infinity')], sha), false);
+  assert.equal(hasClientSignals([failed, recovered], sha.slice(0, 8)), false);
+});
+
+test('the pilot panel groups by build and event and is checked after the browser run', async () => {
+  const { readFileSync, existsSync } = await import('node:fs');
+  const path = 'observability/grafana/dashboards/client-pilot.json';
+  assert.ok(existsSync(path), 'Missing revision panel for client diagnostics');
+  const panel = JSON.parse(readFileSync(path, 'utf8')).panels[0];
+  assert.equal(panel.datasource.uid, 'prometheus');
+  assert.match(panel.targets[0].expr, /sum by \(revision, event\) \(client_events_total/);
+  const script = readFileSync('src/BrainTab.Categories.Web/scripts/e2e.mjs', 'utf8');
+  assert.match(script, /if \(diagnostics && result.status === 0\) await checkClientDashboard/);
+  const overlay = readFileSync('docker/compose.client-pilot.yaml', 'utf8');
+  assert.match(overlay, /Observability__Traffic: synthetic/);
+  assert.match(overlay, /Diagnostics__SyntheticExport: "true"/);
+  assert.match(overlay, /127\.0\.0\.1::3000/);
+  assert.doesNotMatch(overlay, /::431[78]/);
+});
+
+test('pilot export is isolated from non-synthetic workloads and other meters', async () => {
+  const { readFileSync } = await import('node:fs');
+  const receiver = readFileSync('src/BrainTab.Categories.Api/Endpoints/ClientDiagnostics.cs', 'utf8');
+  assert.match(receiver, /GetValue<bool>\("Diagnostics:SyntheticExport"\) &&\s*configuration\["Observability:Traffic"\] == "synthetic"/);
+  assert.match(receiver, /\.AddMeter\(MeterName\)\s*\.AddOtlpExporter/);
+  const rules = readFileSync('observability/collector/client-pilot.yaml', 'utf8');
+  assert.match(rules, /keep_keys\(datapoint.attributes, \["event"\]\)/);
+  assert.match(rules, /set\(datapoint.attributes\["revision"\], resource.attributes\["service.version"\]\) where IsMatch/);
+  assert.doesNotMatch(rules, /logs:|traces:/);
+});

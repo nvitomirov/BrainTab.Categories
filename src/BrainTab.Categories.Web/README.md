@@ -216,3 +216,20 @@ The default client does not send telemetry. To exercise the transport on an isol
 The API accepts at most 4096 bytes and 120 batches per minute per process. It checks the entire payload before recording a measurement. Unknown fields and event names are rejected. Never include answers, nicknames, room codes, addresses, tokens or arbitrary error details. The API records aggregate client event counts, durations in milliseconds and unitless CLS under the current host revision. Report these as untrusted client observations. In-memory instruments do not by themselves confirm dashboard delivery.
 
 Run `node --test tests/client-diagnostics.test.mjs` from the repository root on Node 24 to verify the queue, field selection, backoff and disabled receiver behavior.
+
+### Disposable dashboard check
+
+The PR E2E runner adds `compose.client-pilot.yaml` only to its own isolated
+stack. A real Chromium session observes a failed answer save and a successful
+socket recovery. The Web client sends a capped envelope to the API. The
+API validates the full build revision and emits a counter from its dedicated
+client meter. Export requires both the synthetic traffic setting and the
+explicit pilot switch. The internal Collector drops all but the selected event
+counts, attaches the server-validated revision and exposes them to Prometheus.
+
+The runner loads the provisioned Grafana panel and executes its PromQL through
+the authenticated Grafana data source proxy. It requires positive counts for
+the failed save, reconnect and all three Web Vitals on that exact build.
+The panel shows accepted sample counts, not unique players, latency percentiles
+or raw observations. The test verifies the panel data, not rendered pixels.
+This profile is for synthetic CI traffic only. It creates no hosted exporter.

@@ -1,0 +1,37 @@
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 192
+    spike_limit_mib: 48
+  filter:
+    error_mode: propagate
+    metrics:
+      metric:
+        - 'name != "client_events_total"'
+      datapoint:
+        - 'attributes["event"] != "round.answer_save_failed" and attributes["event"] != "signalr.reconnected" and attributes["event"] != "performance.lcp" and attributes["event"] != "performance.inp" and attributes["event"] != "performance.cls"'
+  transform:
+    error_mode: propagate
+    metric_statements:
+      - keep_keys(resource.attributes, ["service.version"])
+      - 'delete_key(resource.attributes, "service.version") where resource.attributes["service.version"] != nil and not IsMatch(resource.attributes["service.version"], "^[0-9a-f]{40}$")'
+      - keep_keys(datapoint.attributes, ["event"])
+      - 'set(datapoint.attributes["revision"], resource.attributes["service.version"]) where IsMatch(resource.attributes["service.version"], "^[0-9a-f]{40}$")'
+
+exporters:
+  prometheus:
+    endpoint: 0.0.0.0:8889
+    metric_expiration: 5m
+
+service:
+  pipelines:
+    metrics:
+      receivers: [otlp]
+      processors: [memory_limiter, filter, transform]
+      exporters: [prometheus]
