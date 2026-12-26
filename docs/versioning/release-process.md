@@ -15,7 +15,9 @@ are reconciled in the [historical evidence appendix](releases/0.1.0.md#historica
 Do not repeat the deployment or move the existing tag to fill missing evidence.
 A missing GitHub Release record needs explicit publication approval for the
 same tag; the historical API/FE tuple and rollback compatibility have separate
-unverified boundaries.\n\n## Normal release
+unverified boundaries.
+
+## Normal release
 
 ```mermaid
 flowchart TD
