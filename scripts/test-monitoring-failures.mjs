@@ -215,6 +215,11 @@ try {
   assert.ok(Number(sql('SELECT count(*) FROM outbox_messages WHERE processed_at IS NOT NULL')) > 0);
   stage('game-api-restart');
   docker('restart', api);
+  // Docker may allocate a different host port when restarting a container
+  // published on an ephemeral port. Resolve the current loopback endpoint again.
+  const restartedAddress = docker('port', api, '8080/tcp');
+  assert.match(restartedAddress, /^127\.0\.0\.1:\d+$/);
+  origin = 'http://' + restartedAddress;
   await eventually(() => isReady(origin, revision));
   await verifyPersistedGame(origin, state);
   mark('stores-stopped-and-game-restarted', started, {
