@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseConfiguration, createScenario, recordAttempt, summarizeLatency, chooseReconnects } from '../scripts/load-recovery.mjs';
+import { parseConfiguration, createScenario, recordAttempt, summarizeLatency, chooseReconnects, hasExpectedMembership } from '../scripts/load-recovery.mjs';
 
 test('only an explicitly acknowledged loopback origin is accepted', () => {
   assert.throws(() => parseConfiguration({ LOAD_ORIGIN: 'https://categories-test.onrender.com', LOAD_DISPOSABLE: 'yes' }), /loopback/);
@@ -50,4 +50,11 @@ test('recovery observations retain latency and count missing observations on fai
   await assert.rejects(recordAttempt(s,'recoveries',async()=>{throw new Error('offline');}));
   assert.equal(s.recoveryLatencyMs.length,1);
   assert.equal(s.missingLatency.recovery,1);
+});
+
+test('room members use room-specific IDs rather than anonymous profile IDs', () => {
+  const actors=[{id:'profile-1',memberId:'room-member-1'},{id:'profile-2',memberId:'room-member-2'}];
+  assert.equal(hasExpectedMembership({members:[{playerId:'room-member-1'},{playerId:'room-member-2'}]},actors),true);
+  assert.equal(hasExpectedMembership({members:[{playerId:'profile-1'},{playerId:'profile-2'}]},actors),false);
+  assert.equal(hasExpectedMembership({members:[{playerId:'room-member-1'},{playerId:'room-member-1'}]},actors),false);
 });

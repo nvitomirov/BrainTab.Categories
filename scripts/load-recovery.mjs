@@ -62,6 +62,11 @@ export function chooseReconnects(size, fraction) {
   const n = Math.max(1, Math.round(size * fraction));
   return new Set(Array.from({length:n}, (_,i) => Math.floor(i*size/n)));
 }
+export function hasExpectedMembership(snapshot, actors) {
+  const expected=new Set(actors.map(a=>a.memberId));
+  const seen=new Set(snapshot.members.map(member=>member.playerId));
+  return expected.size===actors.length && seen.size===actors.length && snapshot.members.length===actors.length && [...expected].every(id=>seen.has(id));
+}
 const command = () => ({ commandId: crypto.randomUUID() });
 async function poll(fn, ms = 45_000) {
   const end = performance.now() + ms;
@@ -78,15 +83,15 @@ function invariant(s, condition, label) {
     throw new Error(label);
   }
 }
-export async function runLoad(configuration, revision, { restart } = {}) {
+export async function runLoad(configuration, revision, { restart, holdPending } = {}) {
   parseConfiguration({ LOAD_ORIGIN: configuration.origin, LOAD_DISPOSABLE: 'yes', LOAD_ROOMS: String(configuration.rooms), LOAD_DURATION_MS: String(configuration.durationMs), LOAD_RAMP_MS: String(configuration.rampMs), LOAD_SPIKE_ROOMS: String(configuration.spikeRooms || 0), LOAD_SPIKE_DURATION_MS: String(configuration.spikeDurationMs || 30000) });
   const s = createScenario('baseline');
   const runStarted = performance.now();
   const report = { schemaVersion: 1, revision, configuration: { ...configuration,
     logicalCpus: os.cpus().length, totalMemoryBytes: os.totalmem() },
-    scenarios: [s], complete: false, observed: { maxConcurrentRooms: 0, completedRounds: 0, lobbySetupMs: [], restart: 'not-run', deadlineTransitions: 0 },
+    scenarios: [s], complete: false, observed: { maxConcurrentRooms: 0, completedRounds: 0, lobbySetupMs: [], restart: 'not-run', deadlineTransitions: 0, pendingOutbox: 'not-tested' },
     limitations: ['Node HTTP response and SignalR receipt measurements are not browser presentation times',
-      'No pending-Outbox crash claim without controlled dispatcher evidence',
+      'Pending-Outbox crash evidence is available only through the isolated Docker wrapper',
       'Worker/DB resource metrics require a separately configured local monitoring stack'] };
   // Validate the exact local application before creating any profiles.
   const ready = await fetch(configuration.origin + '/api/health/ready', { redirect: 'error', signal: AbortSignal.timeout(10_000) });
@@ -157,7 +162,7 @@ export async function runLoad(configuration, revision, { restart } = {}) {
       await actor.hub.start();
       assert.equal((await actor.hub.invoke('Resume', room.code, actor.tab)).subscribed, true);
       const snapshot = await call(room.path, actor);
-      invariant(s, snapshot.currentPlayerId === actor.id && snapshot.roomId === room.id, 'wrong-personalized-recovery');
+      invariant(s, snapshot.currentPlayerId === actor.memberId && snapshot.roomId === room.id, 'wrong-personalized-recovery');
     });
   }
   async function setup(index) {
@@ -167,14 +172,15 @@ export async function runLoad(configuration, revision, { restart } = {}) {
     const [host,...guests] = room.actors;
     const started = performance.now();
     const created = await call('/api/rooms',host,'POST',{...command(),configuration:{playerCapacity:4,roundDurationSeconds:30,columns:[{id:'city',name:'City'}]}});
+    host.memberId=created.snapshot.currentPlayerId;
     room.code=created.snapshot.roomCode; room.id=created.snapshot.roomId; room.path='/api/rooms/'+room.code;
     await connect(room,host);
     for (const guest of guests) {
-      await call(room.path+'/join',guest,'POST',command());
+      guest.memberId=(await call(room.path+'/join',guest,'POST',command())).snapshot.currentPlayerId;
       await connect(room,guest);
     }
     const lobby=await call(room.path,host);
-    invariant(s,lobby.members.length===4 && lobby.members.every(member=>room.actors.some(a=>a.id===member.playerId)),'incorrect-membership');
+    invariant(s,hasExpectedMembership(lobby,room.actors),'incorrect-membership');
     // This measures creation/join/read setup, not browser lobby rendering.
     report.observed.lobbySetupMs.push(performance.now()-started);
     s.missingLatency.lobby++;
@@ -228,7 +234,7 @@ export async function runLoad(configuration, revision, { restart } = {}) {
     await waitEvent(room,'ResultsReady',round.roundId,from);
     const results=await call(path+'/results',room.actors[0]);
     invariant(s,results.players.length===4 && new Set(results.players.map(p=>p.playerId)).size===4 &&
-      results.players.every(p=>room.actors.some(a=>a.id===p.playerId) && p.total===10 && p.cells.length===1 && p.cells[0].points===10),
+      results.players.every(p=>room.actors.some(a=>a.memberId===p.playerId) && p.total===10 && p.cells.length===1 && p.cells[0].points===10),
       'incorrect-or-duplicate-scores');
     report.observed.completedRounds++;
     let nextFrom=performance.now();
@@ -258,11 +264,11 @@ export async function runLoad(configuration, revision, { restart } = {}) {
     })()));
     await settleAll(baseline.map(startGame));
     const steadyStart=performance.now(), endsAt=steadyStart+configuration.durationMs;
-    let activeRooms=configuration.rooms, firstBaselineExit=null;
+    let activeRooms=configuration.rooms, firstBaselineExit=null, firstSpikeExit=null, spikeSteadyStart=null;
     report.observed.maxConcurrentRooms=activeRooms;
     const runRoom=async(room,index,phaseEnd,spike=false)=>{
       try { await playRound(room,index===0,true); while(performance.now()<phaseEnd) await playRound(room,false,false); }
-      finally {activeRooms--; if(spike) await cleanup(room); else firstBaselineExit ??= performance.now(); }
+      finally {activeRooms--; if(spike) { firstSpikeExit ??= performance.now(); await cleanup(room); } else firstBaselineExit ??= performance.now(); }
     };
     const runs=baseline.map((room,i)=>runRoom(room,i,endsAt));
     if(configuration.spikeRooms) runs.push((async()=>{
@@ -271,26 +277,45 @@ export async function runLoad(configuration, revision, { restart } = {}) {
       await settleAll(extra.map(startGame));
       activeRooms+=extra.length;
       report.observed.maxConcurrentRooms=Math.max(report.observed.maxConcurrentRooms,activeRooms);
-      const phaseEnd=performance.now()+configuration.spikeDurationMs;
+      spikeSteadyStart=performance.now();
+      const phaseEnd=spikeSteadyStart+configuration.spikeDurationMs;
       await settleAll(extra.map((room,i)=>runRoom(room,i+configuration.rooms,phaseEnd,true)));
     })());
     const outcomes=await Promise.allSettled(runs);
     report.observed.steadyTargetRooms=configuration.rooms;
     report.observed.steadyDurationMs=Math.max(0,(firstBaselineExit??steadyStart)-steadyStart);
+    if(configuration.spikeRooms) report.observed.spikeOverlapDurationMs=spikeSteadyStart===null?0:Math.max(0,Math.min(firstSpikeExit??spikeSteadyStart,firstBaselineExit??spikeSteadyStart)-spikeSteadyStart);
     if(outcomes.some(o=>o.status==='rejected')) s.errors.push({kind:'scenario',reason:'one-or-more-rooms-failed'});
     if (restart && outcomes.every(o=>o.status==='fulfilled')) {
       const before=rooms.filter(room=>!room.cleaned).map(room=>({room,snapshot:room.snapshot}));
+      let pending;
+      if(holdPending) {
+        await holdPending();
+        const room=before[0].room, actor=room.actors[0], round=room.snapshot.round;
+        plannedCommands+=2;
+        const answer=round.letter+'pending';
+        const submit=command();
+        await call(room.path+'/rounds/'+round.roundId+'/answers/city',actor,'PUT',{...command(),answer});
+        await call(room.path+'/rounds/'+round.roundId+'/submit',actor,'POST',submit);
+        pending={roomId:room.id,roundId:round.roundId,answer,actor,room};
+      }
       const restartStart=performance.now();
-      await restart();
-      report.observed.restartDurationMs=performance.now()-restartStart;
-      report.observed.restart='api-restart-after-round';
+      const evidence=await restart(pending);
+      report.observed.restartDurationMs=evidence?.readinessMs ?? performance.now()-restartStart;
+      report.observed.restart=pending?'abrupt-api-restart-with-held-outbox':'api-restart-after-round';
+      if(pending) {
+        invariant(s,evidence?.pendingCount===1 && evidence?.processed===true,'pending-outbox-not-proven');
+        report.observed.pendingOutbox='one-held-message-processed-after-abrupt-restart';
+        report.observed.pendingOutboxDeliveryMs=evidence.deliveryMs;
+      }
       for (const {room,snapshot} of before) {
         await settleAll(room.actors.map(a=>recover(room,a)));
         const view=await call(room.path,room.actors[0]);
         invariant(s,view.round.roundId===snapshot.round.roundId,'round-changed-after-restart');
+        if(pending?.room===room) invariant(s,view.round.myAnswers?.some(a=>a.answer===pending.answer) && view.round.submittedAt,'lost-submission-after-pending-restart');
       }
     }
-    s.complete=outcomes.every(o=>o.status==='fulfilled') && s.integrityViolations.length===0 && report.observed.steadyDurationMs>=configuration.durationMs && (!configuration.spikeRooms || report.observed.maxConcurrentRooms>=configuration.spikeRooms);
+    s.complete=outcomes.every(o=>o.status==='fulfilled') && s.integrityViolations.length===0 && report.observed.steadyDurationMs>=configuration.durationMs && (!configuration.spikeRooms || (report.observed.maxConcurrentRooms>=configuration.spikeRooms && report.observed.spikeOverlapDurationMs>=configuration.spikeDurationMs));
   } catch { s.errors.push({kind:'scenario',reason:'recovery-or-load-failed'}); }
   finally {
     for (const room of rooms) await cleanup(room);
