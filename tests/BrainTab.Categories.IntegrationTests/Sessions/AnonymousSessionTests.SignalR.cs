@@ -65,13 +65,27 @@ public sealed partial class AnonymousSessionTests
         await connection.InvokeAsync("Resume", code, tab);
         Func<Task> denied = () => connection.InvokeAsync("Subscribe", "!");
         await denied.Should().ThrowAsync<HubException>();
+        await using var other = GameConnection(app, token);
+        await other.StartAsync();
+        var nextTab = Guid.NewGuid();
+        await other.InvokeAsync("TakeOver", code, nextTab);
+        var stale = await connection.InvokeAsync<JsonElement>("Resume", code, tab);
+        stale.GetProperty("replaced").GetBoolean().Should().BeTrue();
+        stale.GetProperty("subscribed").GetBoolean().Should().BeFalse();
         await connection.StopAsync();
+        var current = await other.InvokeAsync<JsonElement>("Resume", code, nextTab);
+        current.GetProperty("subscribed").GetBoolean().Should().BeTrue();
+        await other.StopAsync();
         Assert.That(calls.ToArray(), Is.EquivalentTo(new[] {
             "operation=Subscribe,outcome=success", "operation=TakeOver,outcome=success",
-            "operation=Resume,outcome=success", "operation=Subscribe,outcome=denied"
+            "operation=Resume,outcome=success", "operation=Subscribe,outcome=denied",
+            "operation=TakeOver,outcome=success", "operation=Resume,outcome=replaced",
+            "operation=Resume,outcome=success"
         }));
-        Assert.That(() => counts.Count, Is.EqualTo(4).After(3000, 50));
+        Assert.That(() => counts.Count, Is.EqualTo(8).After(3000, 50));
         Assert.That(counts.ToArray(), Is.EquivalentTo(new[] {
+            ("signalr_connections_opened_total", 1L), ("signalr_connections_closed_total", 1L),
+            ("signalr_connections_active", 1L), ("signalr_connections_active", -1L),
             ("signalr_connections_opened_total", 1L), ("signalr_connections_closed_total", 1L),
             ("signalr_connections_active", 1L), ("signalr_connections_active", -1L)
         }));
