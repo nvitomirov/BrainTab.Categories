@@ -1,0 +1,109 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { validateVersionImpact, validatePullRequest, parseVersions } from '../scripts/pr-version-impact.mjs';
+
+const sha = 'a'.repeat(40);
+const base = 'b'.repeat(40);
+const versions = { release:'0.1.0', backend:'0.1.0', frontend:'0.1.0' };
+const pull = { number:1, title:'fix(be): preserve score', body:'', user:{id:100,login:'developer',type:'User'},
+  base:{sha:base,ref:'main',repo:{id:42,full_name:'owner/project'}}, head:{sha,ref:'fix/preserve-score',repo:{id:42,full_name:'owner/project'}}, changed_files:1 };
+const file = (filename, previous_filename) => ({ filename, status:previous_filename?'renamed':'modified', ...(previous_filename?{previous_filename}:{}) });
+const be = 'src/BrainTab.Categories.Api/Game.cs';
+const fe = 'src/BrainTab.Categories.Web/src/Game.tsx';
+const shared = 'src/Directory.Build.props';
+const pack = 'docker/render/Dockerfile';
+const inspect = (title, body, paths, options = {}) => validateVersionImpact({
+  pull:{...pull,title,body}, files:paths.map(path=>typeof path==='string'?file(path):path),
+  baseVersions:versions, headVersions:versions, policy:{releaseCandidates:[]}, ...options,
+});
+const fails = (fn, text) => assert.throws(fn,text);
+
+test('single component conventional title infers correct impact; docs and tests are non-shipped', () => {
+  assert.deepEqual(inspect('fix(be): preserve score','',[be]),{backend:'patch',frontend:'none',product:'none',releaseCandidate:false});
+  assert.deepEqual(inspect('feat(fe): show status','',[fe]),{backend:'none',frontend:'minor',product:'none',releaseCandidate:false});
+  assert.equal(inspect('test(fe): verify score','',['src/BrainTab.Categories.Web/src/Game.test.tsx']).frontend,'none');
+  assert.equal(inspect('docs: clarify setup','',['docs/README.md']).product,'none');
+});
+
+test('mixed paths, mismatched scope, shared files, and renamed runtime paths demand both trailers', () => {
+  for (const paths of [[be,fe],[shared],[file(fe,be)]]) fails(()=>inspect('fix(be): adjust score','',paths),/both impact trailers/i);
+  fails(()=>inspect('feat(fe): adjust score','',[be]),/both impact trailers/i);
+  assert.deepEqual(inspect('feat: adjust score','Backend-Impact: minor\nFrontend-Impact: patch',[be,fe]),{backend:'minor',frontend:'patch',product:'none',releaseCandidate:false});
+  fails(()=>inspect('fix: adjust shared properties','Backend-Impact: none\nFrontend-Impact: none',[shared]),/reason/i);
+  assert.equal(inspect('refactor: preserve shared behavior','Backend-Impact: none\nFrontend-Impact: none\nBackend-Impact-Reason: Only reorganized unchanged build behavior.\nFrontend-Impact-Reason: No shipped web behavior changes.',[shared]).backend,'none');
+});
+
+test('untrusted title and trailers are data, never commands; contradictory and duplicate inputs fail closed', () => {
+  fails(()=>inspect('"; touch /tmp/owned #','',[be]),/conventional/i);
+  fails(()=>inspect('fix(be): score','Backend-Impact: patch\nBackend-Impact: minor',[be]),/duplicate/i);
+  fails(()=>inspect('feat(be): score','Backend-Impact: patch',[be]),/contradict/i);
+  fails(()=>inspect('fix(be): score','Frontend-Impact: minor',[be]),/path|component/i);
+  fails(()=>inspect('fix(be): score','Backend-Impact: unexpected',[be]),/invalid/i);
+  fails(()=>inspect('fix(be): score','Backend-Impact: none',[be]),/reason/i);
+});
+
+test('breaking marker and footer require at least one breaking component; misplaced incompatible trailer fails', () => {
+  assert.equal(inspect('feat(be)!: change scoring','',[be]).backend,'breaking');
+  assert.equal(inspect('fix(fe): replace protocol','BREAKING CHANGE: old URLs no longer work',[fe]).frontend,'breaking');
+  fails(()=>inspect('fix(be)!: score','Backend-Impact: patch',[be]),/breaking/i);
+  fails(()=>inspect('feat: change both','Backend-Impact: minor\nFrontend-Impact: minor\nBREAKING CHANGE: protocol changed',[be,fe]),/breaking/i);
+  fails(()=>inspect('feat(be): score','Backend-Impact: breaking',[be]),/breaking/i);
+});
+
+test('packaging-only changes require explicit product patch; operational file without shipped effect requires both trailers', () => {
+  fails(()=>inspect('fix: package image','Backend-Impact: none\nFrontend-Impact: none',[pack]),/Product-Impact/i);
+  assert.equal(inspect('fix: package image','Backend-Impact: none\nFrontend-Impact: none\nProduct-Impact: patch',[pack]).product,'patch');
+  fails(()=>inspect('docs: instructions','Product-Impact: patch',['docs/README.md']),/packaging/i);
+  fails(()=>inspect('chore: update workflow','',['.github/workflows/a.yml']),/both impact trailers/i);
+});
+
+test('routine canonical version edits are denied; dependency edits may preserve root versions', () => {
+  for (const p of ['release-manifest.json','src/VERSION.backend']) fails(()=>inspect('chore: edit versions','Backend-Impact: none\nFrontend-Impact: none',[p]),/version/i);
+  fails(()=>inspect('chore(fe): dependencies','Backend-Impact: none\nFrontend-Impact: patch',['src/BrainTab.Categories.Web/package.json'],{headVersions:{...versions,frontend:'0.1.1'}}),/version/i);
+  assert.equal(inspect('fix(fe): dependencies','','src/BrainTab.Categories.Web/package.json'.split()).frontend,'patch');
+});
+
+test('release exception requires exact approved candidate identity, same repository and path whitelist; default denies', () => {
+  const candidate={release:'0.1.1',backend:'0.1.1',frontend:'0.1.0'};
+  const releasePull={...pull,title:'chore(release): prepare v0.1.1',user:{id:555,login:'release-bot[bot]',type:'Bot'},head:{...pull.head,ref:'chore/release-0.1.1'}};
+  const policy={releaseCandidates:[{repositoryId:42,botId:555,botLogin:'release-bot[bot]',headSha:sha,baseSha:base,headRef:'chore/release-0.1.1',versions:candidate}]};
+  const entries=['release-manifest.json','src/VERSION.backend','CHANGELOG.md'];
+  fails(()=>inspect('', '',entries,{pull:releasePull,headVersions:candidate}),/release|version/i);
+  assert.equal(inspect('', '',entries,{pull:releasePull,headVersions:candidate,policy}).releaseCandidate,true);
+  for (const invalid of [{...releasePull,user:{...releasePull.user,id:556}},{...releasePull,head:{...releasePull.head,sha:'c'.repeat(40)}},{...releasePull,head:{...releasePull.head,repo:{id:43,full_name:'fork/project'}}}]) fails(()=>inspect('','',entries,{pull:invalid,headVersions:candidate,policy}),/release|version/i);
+  fails(()=>inspect('','',[...entries,be],{pull:releasePull,headVersions:candidate,policy}),/release|path/i);
+});
+
+test('all canonical version fields are parsed strictly and synchronized', () => {
+  const content = {'release-manifest.json':JSON.stringify(versions),'src/VERSION.backend':'0.1.0\n','src/BrainTab.Categories.Web/package.json':'{"version":"0.1.0"}','src/BrainTab.Categories.Web/package-lock.json':'{"version":"0.1.0","packages":{"":{"version":"0.1.0"}}}'};
+  assert.deepEqual(parseVersions(content),versions);
+  fails(()=>parseVersions({...content,'src/BrainTab.Categories.Web/package-lock.json':'{"version":"0.1.0","packages":{"":{"version":"0.1.1"}}}'}),/version/i);
+  fails(()=>parseVersions({...content,'release-manifest.json':'{"release":"0.1.0","release":"0.1.0","backend":"0.1.0","frontend":"0.1.0"}'}),/duplicate/i);
+});
+
+test('rerun metadata validation after title/body edit; changed head/base or metadata race fails closed', async () => {
+  const event={action:'edited',pull_request:{...pull,title:'fix(be): previous title'}};
+  const current={...pull,title:'feat(be): edited title'};
+  const api = { readPull:async()=>current, readFiles:async()=>[file(be)], readVersions:async()=>versions };
+  assert.equal((await validatePullRequest({event,api,policy:{releaseCandidates:[]}})).backend,'minor');
+  for(const latest of [{...current,title:'untrusted title'},{...current,head:{...pull.head,sha:'c'.repeat(40)}}]) await assert.rejects(validatePullRequest({event,api:{...api,readPull:async()=>latest},policy:{releaseCandidates:[]}}));
+  let calls=0;
+  await assert.rejects(validatePullRequest({event,api:{...api,readPull:async()=>++calls===1?current:{...current,body:'changed while checking'}},policy:{releaseCandidates:[]}}),/changed|race/i);
+});
+
+test('trusted workflow uses metadata-only pull_request_target with read-only token and edit trigger, separate bootstrap workflow runs fixtures', () => {
+  const gate=readFileSync(new URL('../.github/workflows/version-check.yml',import.meta.url),'utf8');
+  assert.match(gate,/pull_request_target:/);
+  assert.match(gate,/types: \[opened, edited, reopened, synchronize\]/);
+  assert.match(gate,/contents: read/);
+  assert.match(gate,/pull-requests: read/);
+  assert.match(gate,/ref: \$\{\{ github.event.pull_request.base.sha \}\}/);
+  assert.match(gate,/persist-credentials: false/);
+  assert.doesNotMatch(gate,/write|secrets\.|github.event.pull_request.(title|body|head.sha)/);
+  assert.match(gate,/node scripts\/pr-version-impact.mjs/);
+  const ci=readFileSync(new URL('../.github/workflows/version-impact-tests.yml',import.meta.url),'utf8');
+  assert.match(ci,/pull_request:/);
+  assert.match(ci,/node scripts\/version.mjs check/);
+  assert.match(ci,/tests\/version.test.mjs tests\/pr-version-impact.test.mjs/);
+});
