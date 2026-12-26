@@ -213,6 +213,8 @@ public sealed class TelemetryTests
         Assert.That(counts["signalr.resync_completed"], Is.EqualTo(1));
     }
 
+    [TestCase("signalr.delivery_received")]
+    [TestCase("signalr.delivery_displayed")]
     [TestCase("signalr.recovery_succeeded")]
     [TestCase("signalr.recovery_failed")]
     [TestCase("signalr.recovery_cancelled")]

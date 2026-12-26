@@ -22,6 +22,7 @@ export const events = [
   'signalr.connected', 'signalr.connection_failed', 'signalr.disconnected', 'signalr.reconnecting',
   'signalr.reconnected', 'signalr.subscription_failed', 'signalr.recovery_succeeded',
   'signalr.recovery_replaced', 'signalr.recovery_failed', 'signalr.recovery_cancelled',
+  'signalr.delivery_received', 'signalr.delivery_displayed',
   'signalr.resync_completed', 'signalr.resync_failed',
   'performance.load', 'performance.lcp', 'performance.inp', 'performance.cls',
 ] as const;

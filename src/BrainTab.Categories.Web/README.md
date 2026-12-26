@@ -241,3 +241,19 @@ disposal produces `signalr.recovery_failed`, `signalr.recovery_replaced`
 or `signalr.recovery_cancelled`. Only the event name and elapsed milliseconds
 are sent. The disposable dashboard check requires successful room recovery
 in addition to transport reconnection.
+
+The disposable PR delivery trial uses the v1 reporter after two independent
+recipients have displayed the exact committed room version. For each one,
+the runner posts only `signalr.delivery_received` and
+`signalr.delivery_displayed` with elapsed milliseconds to the loopback Web
+origin. The runner keeps all event, room and recipient identifiers local.
+The acknowledgement duration runs from visible display to the HTTP 202
+response, including the batch delay. Missing responses never count as zero.
+The dashboard also checks the two aggregate event counts. This synthetic
+trial does not enable live tracking or establish a production percentile.
+
+Room starts in the isolated trial are spaced at least 12 seconds apart to
+share the diagnostic receiver with automatic client samples. Pacing happens
+before room creation and is excluded from all observed durations. The
+receiver limit, retry policy and requirement for every confirmation remain
+unchanged.

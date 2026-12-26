@@ -121,3 +121,53 @@ test('each terminal recovery outcome carries only its bounded duration and reach
   const rules = readFileSync('observability/collector/client-pilot.yaml', 'utf8');
   for (const name of names) assert.ok(rules.includes('attributes["event"] != "' + name + '"'));
 });
+
+test('the pilot acknowledges receipt and display once without exporting game identifiers', async () => {
+  const { calls, report, drain } = fixture([202]);
+  for (const name of ['signalr.delivery_received', 'signalr.delivery_displayed']) {
+    report({ ...event, event: name, roomId: 'private-marker', durationMs: 210 });
+    report({ ...event, event: name, durationMs: Infinity });
+  }
+  await drain();
+  assert.equal(calls.length, 1, 'delivery measurements were dropped');
+  assert.deepEqual(JSON.parse(calls[0].options.body), { revision, events: [
+    { name: 'signalr.delivery_received', value: 210 }, { name: 'signalr.delivery_displayed', value: 210 },
+  ] });
+});
+
+test('the acknowledgement measures the successful response separately and never invents a missing one', async () => {
+  const { acknowledgeDelivery, acknowledgementSummary } =
+    await import('../src/BrainTab.Categories.Web/e2e/helpers/acknowledge.ts');
+  const view = { receiptMs: 220, visibleMs: 345 };
+  const requests = [];
+  const send = async (url, init) => {
+    requests.push({ url, init });
+    return { status: 202 };
+  };
+  assert.equal(await acknowledgeDelivery(revision, view, send, () => 415), 70);
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].url, '/api/diagnostics/v1');
+  assert.equal(requests[0].init.credentials, 'omit');
+  assert.deepEqual(JSON.parse(requests[0].init.body).events, [
+    { name: 'signalr.delivery_received', value: 220 }, { name: 'signalr.delivery_displayed', value: 345 },
+  ]);
+  assert.equal(await acknowledgeDelivery(revision, { ...view, receiptMs: null }, send, () => 500), null);
+  assert.equal(requests.length, 1);
+  assert.equal(await acknowledgeDelivery(revision, view, async () => ({ status: 404 }), () => 500), null);
+  assert.deepEqual(acknowledgementSummary([70, null, 55]), { acknowledged: 2, acknowledgementP95Ms: 70 });
+  assert.deepEqual(acknowledgementSummary([null]), { acknowledged: 0, acknowledgementP95Ms: null });
+});
+
+test('the delivery trial leaves capacity for automatic diagnostics in every one-minute window', async () => {
+  const { trialPauseMs } = await import('../src/BrainTab.Categories.Web/e2e/helpers/acknowledge.ts');
+  assert.equal(trialPauseMs(undefined, 0), 0);
+  const starts = [];
+  for (let i = 0; i < 10; i++) {
+    const now = (starts.at(-1) ?? 0) + 4000;
+    starts.push(now + trialPauseMs(starts.at(-1), now));
+  }
+  for (const start of starts) {
+    assert.ok(starts.filter(t => t >= start && t < start + 60000).length <= 6);
+  }
+  assert.equal(trialPauseMs(500, 15500), 0);
+});

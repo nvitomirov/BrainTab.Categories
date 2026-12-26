@@ -14,6 +14,8 @@ function project(entry: Diagnostic): Sample | undefined {
     case 'signalr.recovery_failed':
     case 'signalr.recovery_replaced':
     case 'signalr.recovery_cancelled':
+    case 'signalr.delivery_received':
+    case 'signalr.delivery_displayed':
     case 'signalr.resync_completed':
     case 'performance.lcp':
     case 'performance.inp':
