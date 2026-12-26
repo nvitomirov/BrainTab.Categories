@@ -147,4 +147,35 @@ When a player returns to an open room, the server first finds the membership by 
 
 While the player is in a room, the browser periodically renews the session before it expires. The server extends `PARTICIPANT_SESSIONS.expires_at` and the cookie expiration. [Session renewal and return rules](../05-sequences/15-disconnect-and-reconnect.md)
 
+## Retention and measurement
+
+No scheduled cleanup is enabled. Keep all records by default. The synthetic
+cutoffs used in tests do not set a policy for live data.
+
+| Records | Eligibility and dependencies |
+| --- | --- |
+| Active rooms, memberships, rounds and results | Always protected. Keep completed history until a retention period and a dependency order for scores, reviews, answers, memberships and parent rows are approved. |
+| Participant sessions and profiles | Renewal changes the expiry. An expired session does not make a profile or its memberships disposable. No cleanup is enabled for either table. |
+| Command receipts | Preserve throughout the [retry and replay window](../05-sequences/16-command-retry.md). No maximum replay age is established here. Retain indefinitely until a server-enforced limit exists. |
+| Outbox | Only processed messages strictly older than an explicit UTC cutoff without a scheduled retry or invalid marker qualify. Pending, retrying and quarantined messages stay. The production cutoff is unset. |
+
+On an isolated migrated database, record the following before and after
+each fixed workload. Compare the same tables and workload sizes. Physical
+allocation includes indexes and reusable pages, so a deletion need not
+reduce this number.
+
+```sql
+SELECT relname, pg_total_relation_size(relid) AS allocated_bytes
+FROM pg_stat_user_tables
+WHERE schemaname = current_schema()
+ORDER BY relname;
+```
+
+The integration test measures logical row bytes for two equal batches of
+128 synthetic outbox messages and records physical growth separately.
+Preview counts do not reserve rows. The batch method takes 1–500 rows per
+atomic call, skipping locked rows. Reuse the cutoff on restart and preview
+again after concurrent locks are released. A zero count from a single
+batch does not guarantee that no locked candidates remain.
+
 [← Documentation index](../00-index.md)

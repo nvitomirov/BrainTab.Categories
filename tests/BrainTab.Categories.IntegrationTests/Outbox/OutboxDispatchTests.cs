@@ -268,6 +268,43 @@ public class OutboxDispatchTests
     }
 
     [Test]
+    public async Task MeasureSyntheticOutboxGrowthWithoutInferringReclaimedDiskSpace()
+    {
+        await using var db = new CategoriesDbContext(_options);
+        const string logicalBytes = """
+            SELECT COALESCE(sum(pg_column_size(m)), 0)::bigint AS "Value" FROM outbox_messages AS m
+            """;
+        const string allocatedBytes = """
+            SELECT pg_total_relation_size('outbox_messages'::regclass) AS "Value"
+            """;
+        var baseline = await db.Database.SqlQueryRaw<long>(logicalBytes).SingleAsync();
+        var allocated = await db.Database.SqlQueryRaw<long>(allocatedBytes).SingleAsync();
+        Assert.That(baseline, Is.Zero);
+
+        async Task<long> AppendSample()
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO outbox_messages (id, event_type, payload, occurred_at, processed_at)
+                SELECT gen_random_uuid(), 'GameStarted', jsonb_build_object('sample', repeat('x', 128)),
+                       {StartedAt}, {ProcessedAt}
+                FROM generate_series(1, 128)
+                """);
+            return await db.Database.SqlQueryRaw<long>(logicalBytes).SingleAsync();
+        }
+
+        var first = await AppendSample();
+        var second = await AppendSample();
+        var after = await db.Database.SqlQueryRaw<long>(allocatedBytes).SingleAsync();
+        TestContext.Progress.WriteLine($"Outbox rows=256 logicalBytes={second} allocatedDeltaBytes={after - allocated}");
+        Assert.That(first, Is.GreaterThan(128L * 128));
+        Assert.That(second, Is.EqualTo(first * 2));
+        Assert.That(after, Is.GreaterThanOrEqualTo(allocated));
+        Assert.That(await OutboxRetention.PreviewAsync(db, ProcessedAt.AddSeconds(1), CancellationToken.None),
+            Is.EqualTo(256));
+        Assert.That(await db.Database.SqlQueryRaw<long>(logicalBytes).SingleAsync(), Is.EqualTo(second));
+    }
+
+    [Test]
     public async Task PreviewCountsOnlyCompletedMessagesStrictlyBeforeTheCutoffWithoutChangingRows()
     {
         await using var db = new CategoriesDbContext(_options);
