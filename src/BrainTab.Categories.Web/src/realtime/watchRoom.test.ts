@@ -335,3 +335,21 @@ it('reports one recovered episode only after a current snapshot survives repeate
     dispose();
   }
 });
+
+it.each(['replaced', 'unavailable'] as const)('ends a recovery once when the tab is %s', async reason => {
+  vi.useFakeTimers();
+  const info = vi.spyOn(logger, 'info');
+  const { reconnecting, reconnected, invoke, status, dispose } = setup();
+  try {
+    await vi.advanceTimersByTimeAsync(0);
+    reconnecting.mock.calls[0][0]();
+    invoke.mockResolvedValueOnce({ subscribed: false, [reason]: true });
+    await reconnected.mock.calls[0][0]();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(status).toHaveBeenLastCalledWith(reason);
+    const outcomes = info.mock.calls.map(([name]) => String(name)).filter(name => name.startsWith('signalr.recovery_'));
+    expect(outcomes).toEqual([reason === 'replaced' ? 'signalr.recovery_replaced' : 'signalr.recovery_failed']);
+  } finally {
+    dispose();
+  }
+});

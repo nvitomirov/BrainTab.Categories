@@ -30,6 +30,50 @@ public sealed partial class AnonymousSessionTests
         expiredResponse.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
     }
 
+    [Test, NonParallelizable]
+    public async Task SignalR_MeasuresConnectionAndSubscriptionOutcomesWithoutIds()
+    {
+        using var app = CreateApp(new TestClock(DateTimeOffset.UtcNow));
+        using var client = CreateClient(app);
+        var (_, token) = await CreateProfileAsync(client, "Host");
+        using var host = CreateClient(app, token);
+        var room = await CreateRoomAsync(host, new { commandId = Guid.NewGuid() });
+        var code = room.GetProperty("roomCode").GetString()!;
+        var counts = new System.Collections.Concurrent.ConcurrentQueue<(string Name, long Value)>();
+        var calls = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        using var listener = new System.Diagnostics.Metrics.MeterListener();
+        listener.InstrumentPublished = (instrument, current) =>
+        {
+            if (instrument.Meter.Name == "BrainTab.Categories.SignalR") current.EnableMeasurementEvents(instrument);
+        };
+        listener.SetMeasurementEventCallback<long>((instrument, value, tags, _) =>
+            counts.Enqueue((tags.IsEmpty ? instrument.Name : "unexpected dimensions", value)));
+        listener.SetMeasurementEventCallback<double>((instrument, value, tags, _) =>
+        {
+            if (value >= 0 && instrument.Name == "signalr_registration_duration_seconds")
+                calls.Enqueue(string.Join(",", tags.ToArray().Select(t => t.Key + "=" + t.Value)));
+        });
+        listener.Start();
+        await using var connection = GameConnection(app, token);
+        await connection.StartAsync();
+        var tab = Guid.NewGuid();
+        await connection.InvokeAsync("Subscribe", code);
+        await connection.InvokeAsync("TakeOver", code, tab);
+        await connection.InvokeAsync("Resume", code, tab);
+        Func<Task> denied = () => connection.InvokeAsync("Subscribe", "!");
+        await denied.Should().ThrowAsync<HubException>();
+        await connection.StopAsync();
+        Assert.That(calls.ToArray(), Is.EquivalentTo(new[] {
+            "operation=Subscribe,outcome=success", "operation=TakeOver,outcome=success",
+            "operation=Resume,outcome=success", "operation=Subscribe,outcome=denied"
+        }));
+        Assert.That(() => counts.Count, Is.EqualTo(4).After(3000, 50));
+        Assert.That(counts.ToArray(), Is.EquivalentTo(new[] {
+            ("signalr_connections_opened_total", 1L), ("signalr_connections_closed_total", 1L),
+            ("signalr_connections_active", 1L), ("signalr_connections_active", -1L)
+        }));
+    }
+
     [Test]
     public async Task SignalR_RejectsNonMembersWithoutDisclosingRoomExistence()
     {
