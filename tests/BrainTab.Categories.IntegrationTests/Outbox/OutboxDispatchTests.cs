@@ -290,6 +290,41 @@ public class OutboxDispatchTests
         Assert.That(await db.Database.SqlQueryRaw<string>(sql).ToListAsync(), Is.EqualTo(before));
     }
 
+    [Test]
+    public async Task RetentionResumesInBoundedBatchesAndProtectsPendingAndRecentMessages()
+    {
+        var cutoff = ProcessedAt.AddDays(1);
+        var retained = new List<Guid>();
+        await using (var db = new CategoriesDbContext(_options))
+        {
+            for (var index = 0; index < 7; index++)
+            {
+                var id = Guid.NewGuid();
+                DateTimeOffset? processed = index < 5 ? cutoff.AddSeconds(index - 3) : null;
+                DateTimeOffset? retry = index == 6 ? cutoff.AddSeconds(1) : null;
+                if (index >= 3) retained.Add(id);
+                await db.Database.ExecuteSqlInterpolatedAsync($"""
+                    INSERT INTO outbox_messages (id, event_type, payload, occurred_at, processed_at, attempt_count, next_attempt_at)
+                    VALUES ({id}, 'GameStarted', jsonb_build_object(), {StartedAt}, {processed}, 1, {retry})
+                    """);
+            }
+            var first = await OutboxRetention.ProcessBatchAsync(db, cutoff, 2, CancellationToken.None);
+            Assert.That(first.Rows, Is.EqualTo(2));
+            Assert.That(first.Duration, Is.GreaterThanOrEqualTo(TimeSpan.Zero));
+            using var stop = new CancellationTokenSource();
+            stop.Cancel();
+            Assert.CatchAsync<OperationCanceledException>(async () =>
+                { await OutboxRetention.ProcessBatchAsync(db, cutoff, 2, stop.Token); });
+        }
+
+        await using var resumed = new CategoriesDbContext(_options);
+        Assert.That(await OutboxRetention.PreviewAsync(resumed, cutoff, CancellationToken.None), Is.EqualTo(1));
+        Assert.That((await OutboxRetention.ProcessBatchAsync(resumed, cutoff, 2, CancellationToken.None)).Rows, Is.EqualTo(1));
+        Assert.That((await OutboxRetention.ProcessBatchAsync(resumed, cutoff, 2, CancellationToken.None)).Rows, Is.Zero);
+        var ids = await resumed.Database.SqlQueryRaw<Guid>("SELECT id AS \"Value\" FROM outbox_messages").ToListAsync();
+        Assert.That(ids, Is.EquivalentTo(retained));
+    }
+
     [Test, NonParallelizable]
     public async Task OnlyTheStoreOwningTheCommitReportsGameStarted()
     {
