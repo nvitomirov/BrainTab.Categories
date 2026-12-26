@@ -80,9 +80,9 @@ public sealed class PartialMigrationRecoveryTests
         Assert.That(rolledBackColumn, Is.True);
 
         await inspection.Database.ExecuteSqlRawAsync(bootstrap);
-        var runtimePassword = Guid.NewGuid().ToString("N");
-        // Generated value is hexadecimal, deliberately scoped to the disposable database.
-        await inspection.Database.ExecuteSqlRawAsync("ALTER ROLE categories_app PASSWORD '" + runtimePassword + "';");
+        const string runtimePassword = "disposable-test-password";
+        // This fixed test value is scoped to a newly created disposable database.
+        await inspection.Database.ExecuteSqlRawAsync("ALTER ROLE categories_app PASSWORD 'disposable-test-password';");
         var runtimeOptions = new DbContextOptionsBuilder<CategoriesDbContext>()
             .UseNpgsql(new NpgsqlConnectionStringBuilder(postgres.GetConnectionString())
             {
@@ -133,7 +133,10 @@ public sealed class PartialMigrationRecoveryTests
         await RoomStoreFactory.Create(runtime).AddRoomAsync(room);
         var started = await new StartGameHandler().HandleAsync(new GameStore(runtime), room.Id,
             room.HostMemberId, DateTimeOffset.UtcNow);
-        Assert.That(started.FirstRound.Number, Is.EqualTo(1));
+        var number = await runtime.Database.SqlQuery<int>($"""
+            SELECT round_number AS "Value" FROM rounds WHERE id = {started.FirstRound.Id}
+            """).SingleAsync();
+        Assert.That(number, Is.EqualTo(1));
         Assert.That(await ResultSnapshot(runtime), Is.EqualTo(original));
         recovery.Stop();
         TestContext.Progress.WriteLine($"DEP-07: committed={committed}; failed={failed}; final={expected.Last()}; forward rehearsal durationMs={recovery.ElapsedMilliseconds}; prior SQL shape and existing scores verified; new game started.");
