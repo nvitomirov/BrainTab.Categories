@@ -268,6 +268,41 @@ public class OutboxDispatchTests
     }
 
     [Test]
+    public async Task RetentionSkipsLockedCandidatesAndResumesAfterTheOtherTransactionRollsBack()
+    {
+        var cutoff = ProcessedAt.AddSeconds(1);
+        await using var db = new CategoriesDbContext(_options);
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO outbox_messages (id, event_type, payload, occurred_at, processed_at)
+            SELECT gen_random_uuid(), 'GameStarted', jsonb_build_object(), {StartedAt}, {ProcessedAt}
+            FROM generate_series(1, 502)
+            """);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        foreach (var invalid in new[] { 0, 501 })
+            Assert.ThrowsAsync<ArgumentOutOfRangeException>(async () =>
+            {
+                await OutboxRetention.ProcessBatchAsync(db, cutoff, invalid, timeout.Token);
+            });
+        Assert.That(await OutboxRetention.PreviewAsync(db, cutoff, timeout.Token), Is.EqualTo(502));
+        await using (var other = new CategoriesDbContext(_options))
+        {
+            await using var transaction = await other.Database.BeginTransactionAsync(timeout.Token);
+            await other.Database.ExecuteSqlRawAsync(
+                "SELECT id FROM outbox_messages ORDER BY processed_at, id LIMIT 1 FOR UPDATE", timeout.Token);
+            var batch = await OutboxRetention.ProcessBatchAsync(db, cutoff, 500, timeout.Token);
+            Assert.That(batch.Rows, Is.EqualTo(500));
+            Assert.That(batch.Duration, Is.GreaterThanOrEqualTo(TimeSpan.Zero));
+            Assert.That((await OutboxRetention.ProcessBatchAsync(db, cutoff, 1, timeout.Token)).Rows, Is.EqualTo(1));
+            Assert.That((await OutboxRetention.ProcessBatchAsync(db, cutoff, 1, timeout.Token)).Rows, Is.Zero);
+            Assert.That(await OutboxRetention.PreviewAsync(db, cutoff, timeout.Token), Is.EqualTo(1));
+            await transaction.RollbackAsync(timeout.Token);
+        }
+        await using var resumed = new CategoriesDbContext(_options);
+        Assert.That((await OutboxRetention.ProcessBatchAsync(resumed, cutoff, 1, timeout.Token)).Rows, Is.EqualTo(1));
+        Assert.That(await OutboxRetention.PreviewAsync(resumed, cutoff, timeout.Token), Is.Zero);
+    }
+
+    [Test]
     public async Task MeasureSyntheticOutboxGrowthWithoutInferringReclaimedDiskSpace()
     {
         await using var db = new CategoriesDbContext(_options);
