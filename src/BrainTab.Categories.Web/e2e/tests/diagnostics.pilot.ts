@@ -1,3 +1,4 @@
+import { RoundPage } from '../pages/RoundPage';
 import { test, expect } from '../fixtures/players';
 
 test('FE-15 retries one same-origin resync batch after 429 without sharing the session', async ({ host, baseURL }) => {
@@ -101,4 +102,43 @@ test('FE-15 accepts Chromium interaction and layout shift measurements on a simu
     await expect.poll(() => received.get(name) ?? 0, { message: 'Missing accepted ' + name }).toBeGreaterThan(0);
   }
   await host.expectLobby(room.roomCode);
+});
+
+test('FE-15 reports a failed save and a recovered socket on the same revision', async ({ host, guest }) => {
+  const { page } = host;
+  const accepted: string[] = [];
+  page.on('response', response => {
+    if (new URL(response.url()).pathname !== '/api/diagnostics/v1' || response.status() !== 202) return;
+    const batch = response.request().postDataJSON();
+    if (batch.revision === process.env.GITHUB_SHA) {
+      for (const event of batch.events) accepted.push(event.name);
+    }
+  });
+  await page.addInitScript(() => {
+    const NativeSocket = window.WebSocket;
+    window.WebSocket = class extends NativeSocket {
+      constructor(url: string | URL, protocols?: string | string[]) {
+        super(url, protocols);
+        if (new URL(this.url).pathname !== '/hubs/game') return;
+        const disconnect = () => this.close(4001, 'synthetic interruption');
+        window.addEventListener('interrupt-game', disconnect, { once: true });
+        this.addEventListener('close', () => window.removeEventListener('interrupt-game', disconnect));
+      }
+    };
+  });
+  const room = await host.createRoom(2, true);
+  await guest.followInvitation(room, 'Boris');
+  await host.button('Pokreni rundu').click();
+  const round = new RoundPage(host, room);
+  await round.waitForRound(1);
+  await page.route('**/answers/*', route => route.fulfill({ status: 503, json: {} }), { times: 1 });
+  const failed = page.waitForResponse(res => res.url().includes('/answers/') && res.status() === 503);
+  await round.fields.first().fill('Proba');
+  await failed;
+  await expect.poll(() => accepted).toContain('round.answer_save_failed');
+  expect(accepted).not.toContain('signalr.reconnected');
+  await page.evaluate(() => window.dispatchEvent(new Event('interrupt-game')));
+  await expect.poll(() => accepted, { timeout: 12000 }).toContain('signalr.reconnected');
+  await expect(host.button('Završi moj unos')).toBeEnabled();
+  await round.save(0, 'Novi unos');
 });
