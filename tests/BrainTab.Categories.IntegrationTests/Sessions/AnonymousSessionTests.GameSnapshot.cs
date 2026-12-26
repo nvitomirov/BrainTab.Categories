@@ -41,14 +41,14 @@ public sealed partial class AnonymousSessionTests
             readings.Add((key, value));
         });
         listener.Start();
-        bool IsSnapshot(long lobby, long answering, long players)
+        bool IsSnapshot(long lobby, long answering, long players, long reviewing = 0, long results = 0)
         {
             readings.Clear();
             listener.RecordObservableInstruments();
             return readings.Count == 5 && readings.Contains(("game_rooms_active.lobby", lobby)) &&
                 readings.Contains(("game_rooms_active.answering", answering)) &&
-                readings.Contains(("game_rooms_active.reviewing", 0L)) &&
-                readings.Contains(("game_rooms_active.results", 0L)) &&
+                readings.Contains(("game_rooms_active.reviewing", reviewing)) &&
+                readings.Contains(("game_rooms_active.results", results)) &&
                 readings.Contains(("game_players_connected", players));
         }
         var clock = new TestClock(DateTimeOffset.UtcNow);
@@ -57,7 +57,14 @@ public sealed partial class AnonymousSessionTests
         var token = (await CreateProfileAsync(anon, "Sample")).Token;
         using var owner = CreateClient(writer, token);
         using var guest = CreateClient(writer, (await CreateProfileAsync(anon, "Second")).Token);
-        var room = await CreateRoomAsync(owner, new { commandId = Guid.NewGuid() });
+        var room = await CreateRoomAsync(owner, new
+        {
+            commandId = Guid.NewGuid(),
+            configuration = new
+            {
+                playerCapacity = 2, gameLanguage = "en", columns = new[] { new { id = "city", name = "City" } }
+            }
+        });
         var code = room.GetProperty("roomCode").GetString()!;
         await using var hub = GameConnection(writer, token);
         await hub.StartAsync();
@@ -73,11 +80,11 @@ public sealed partial class AnonymousSessionTests
                 builder.UseSetting("Observability:GameSnapshotReporter", "true");
                 builder.UseSetting("Observability:GameSnapshotIntervalSeconds", "1");
             });
+        var url = "/api/rooms/" + code;
         using (var first = Report())
         {
             using var client = first.CreateClient();
             Assert.That(() => IsSnapshot(1, 0, 1), Is.True.After(7000, 100), "missing designated room snapshot");
-            var url = "/api/rooms/" + code;
             using var joined = await guest.PostAsJsonAsync(url + "/join", new { commandId = Guid.NewGuid() });
             joined.EnsureSuccessStatusCode();
             var start = new { commandId = Guid.NewGuid() };
@@ -93,5 +100,19 @@ public sealed partial class AnonymousSessionTests
         using var restarted = Report();
         using var live = restarted.CreateClient();
         Assert.That(() => IsSnapshot(0, 1, 0), Is.True.After(7000, 100));
+
+        var view = await guest.GetFromJsonAsync<JsonElement>(url);
+        var roundId = view.GetProperty("round").GetProperty("roundId").GetGuid();
+        using var submitted = await guest.PostAsJsonAsync($"{url}/rounds/{roundId}/submit",
+            new { commandId = Guid.NewGuid() });
+        submitted.EnsureSuccessStatusCode();
+        Assert.That(() => IsSnapshot(0, 0, 0, reviewing: 1), Is.True.After(7000, 100));
+        clock.Now = clock.Now.AddSeconds(21);
+        Assert.That(() => IsSnapshot(0, 0, 0, results: 1), Is.True.After(15000, 100));
+        var results = await guest.GetFromJsonAsync<JsonElement>(url);
+        Assert.That(results.GetProperty("phase").GetString(), Is.EqualTo("results"));
+        using var finish = await guest.PostAsJsonAsync(url + "/finish", new { commandId = Guid.NewGuid() });
+        finish.EnsureSuccessStatusCode();
+        Assert.That(() => IsSnapshot(0, 0, 0), Is.True.After(7000, 100));
     }
 }
