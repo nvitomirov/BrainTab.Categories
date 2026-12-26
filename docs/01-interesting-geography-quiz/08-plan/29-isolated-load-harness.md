@@ -20,7 +20,7 @@ The wrapper creates a random private network, temporary PostgreSQL, a loopback-o
 LOAD_ROOMS=100 LOAD_DURATION_MS=1800000 LOAD_RAMP_MS=600000 node scripts/test-load-recovery.mjs
 ```
 
-Start smaller and stop if resources are constrained. The upper bound is 100 rooms. A 2–3× spike above 100 requires a reviewed capacity plan; this runner does not silently raise that cap. These trials use synthetic answers and never existing player data.
+Start smaller and stop if resources are constrained. The upper bound is 100 rooms. To exercise a returning spike below the cap, e.g. `LOAD_ROOMS=2 LOAD_DURATION_MS=120000 LOAD_SPIKE_ROOMS=4 LOAD_SPIKE_DURATION_MS=30000 node scripts/test-load-recovery.mjs`. Extra rooms begin one third into the steady window and retire after their current round once the spike window ends. Actual concurrent rooms and reconnect cohort are measured; no configured target is evidence of achieved load. A 2–3× spike above 100 requires a reviewed capacity plan; this runner does not silently raise that cap. These trials use synthetic answers and never existing player data.
 
 ## Evidence contract
 
