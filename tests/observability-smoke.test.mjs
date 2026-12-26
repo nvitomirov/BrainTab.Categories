@@ -155,3 +155,35 @@ test('CI validates the merged config, interrupts Tempo and always removes its pr
     assert.deepEqual(calls.at(-1).slice(-2), ['down', '--volumes']);
   }
 });
+
+test('the storage sample preserves zero, reports compaction and tests both sides of the size target', async () => {
+  const { storageDelta } = await import('../scripts/smoke-observability.mjs');
+  assert.deepEqual(storageDelta(80, 100, 86400, 100),
+    { deltaBytes: 20, bytesPerDay: 20, atOrOverTarget: true });
+  assert.deepEqual(storageDelta(99, 99, 10, 100),
+    { deltaBytes: 0, bytesPerDay: 0, atOrOverTarget: false });
+  assert.deepEqual(storageDelta(101, 100, 10),
+    { deltaBytes: -1, bytesPerDay: null, atOrOverTarget: null });
+  assert.equal(storageDelta(100, 101, 3600, 100).bytesPerDay, 24);
+  assert.throws(() => storageDelta(null, 0, 60), /storage/);
+  assert.throws(() => storageDelta(0, 0, 0), /storage/);
+});
+
+test('measure only the isolated project before and after the probe and still remove its volumes', async () => {
+  const steps = [];
+  const run = args => {
+    if (args.includes('port')) return '127.0.0.1:41000';
+    if (args.includes('down')) steps.push('down');
+  };
+  const sample = project => {
+    assert.match(project, /^obs-smoke-[a-f0-9]+$/);
+    steps.push('sample');
+    return { prometheus: 11, loki: 21, tempo: 31 };
+  };
+  const verify = async () => { steps.push('probe'); };
+  const result = await runSmoke(run, { verify, sample });
+  assert.deepEqual(steps, ['sample', 'probe', 'sample', 'down']);
+  assert.equal(result.loki.deltaBytes, 0);
+  await assert.rejects(runSmoke(run, { verify, sample: () => { throw new Error('unavailable'); } }), /unavailable/);
+  assert.equal(steps.at(-1), 'down');
+});

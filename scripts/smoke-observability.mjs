@@ -1,3 +1,4 @@
+import { appendFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -115,7 +116,35 @@ function docker(args, env) {
   }).trim();
 }
 
-export async function runSmoke(run = docker, { ci = false, verify = verifySignals } = {}) {
+const stores = ['prometheus', 'loki', 'tempo'];
+
+export function storageDelta(before, after, seconds, target) {
+  if (![before, after].every(n => Number.isSafeInteger(n) && n >= 0) ||
+      !Number.isFinite(seconds) || seconds <= 0) throw new Error('Invalid storage sample');
+  const deltaBytes = after - before;
+  return { deltaBytes, bytesPerDay: deltaBytes < 0 ? null : Math.round(deltaBytes * 86400 / seconds),
+    atOrOverTarget: target === undefined ? null : after >= target };
+}
+
+function sampleVolumes(project) {
+  const args = ['run', '--rm', '--network=none', '--read-only', '--security-opt=no-new-privileges'];
+  for (const store of stores) {
+    const name = project + '_' + store + '-data';
+    const owner = execFileSync('docker', ['volume', 'inspect', '--format',
+      '{{ index .Labels "com.docker.compose.project" }}', name], { encoding: 'utf8', timeout: 10000 }).trim();
+    if (owner !== project) throw new Error('Unexpected storage owner');
+    args.push('--mount', 'type=volume,src=' + name + ',dst=/' + store + ',readonly,volume-nocopy');
+  }
+  const lines = execFileSync('docker', [...args, 'alpine:3.22', 'du', '-sk', ...stores.map(s => '/' + s)],
+    { encoding: 'utf8', timeout: 60000 }).trim().split('\n');
+  return Object.fromEntries(stores.map((store, i) => {
+    const [size, path] = lines[i].split(/\s+/);
+    if (path !== '/' + store || !/^\d+$/.test(size)) throw new Error('Invalid storage reading');
+    return [store, Number(size) * 1024];
+  }));
+}
+
+export async function runSmoke(run = docker, { ci = false, verify = verifySignals, sample } = {}) {
   const password = randomId(24);
   const env = { ...process.env, COMPOSE_DISABLE_ENV_FILE: '1', GRAFANA_ADMIN_PASSWORD: password,
     GRAFANA_PORT: '0', OTLP_HTTP_PORT: '0', OTLP_GRPC_PORT: '0' };
@@ -128,6 +157,7 @@ export async function runSmoke(run = docker, { ci = false, verify = verifySignal
     return 'http://' + address;
   };
   let failure;
+  let growth;
   try {
     if (ci) {
       run(['-p', project, '-f', 'compose.yaml', '-f', 'compose.observability.yaml', 'config', '--quiet'],
@@ -135,7 +165,18 @@ export async function runSmoke(run = docker, { ci = false, verify = verifySignal
     }
     compose('up', '-d');
     const endpoints = { password, grafana: endpoint('grafana', '3000'), collector: endpoint('collector', '4318') };
+    const before = sample?.(project);
+    const started = performance.now();
     await verify(endpoints);
+    if (sample) {
+      const after = sample(project);
+      const elapsedSeconds = (performance.now() - started) / 1000;
+      growth = Object.fromEntries(stores.map(store => [store, {
+        beforeBytes: before[store], afterBytes: after[store], elapsedSeconds,
+        ...storageDelta(before[store], after[store], elapsedSeconds,
+          store === 'prometheus' ? 512 * 1024 * 1024 : undefined),
+      }]));
+    }
     if (ci) {
       compose('stop', 'tempo');
       try {
@@ -155,10 +196,19 @@ export async function runSmoke(run = docker, { ci = false, verify = verifySignal
     throw new AggregateError([failure, cleanup], failure.message + '\nCleanup failed: ' + cleanup.message);
   }
   if (failure) throw failure;
+  return growth;
 }
 
 if (import.meta.main) {
-  runSmoke(docker, { ci: process.argv.includes('--ci') }).then(() => console.log('Verified Grafana, Prometheus, Loki and Tempo.')).catch(error => {
+  const ci = process.argv.includes('--ci');
+  runSmoke(docker, { ci, sample: ci ? sampleVolumes : undefined }).then(growth => {
+    if (growth && process.env.GITHUB_STEP_SUMMARY) {
+      appendFileSync(process.env.GITHUB_STEP_SUMMARY,
+        '### Disposable storage sample\n\nStartup and a short probe only. Daily rates are extrapolations. ' +
+        'The Prometheus retention target is not a hard volume limit.\n\n    ' + JSON.stringify(growth) + '\n');
+    }
+    console.log('Verified Grafana, Prometheus, Loki and Tempo.');
+  }).catch(error => {
     console.error(error.message);
     process.exitCode = 1;
   });
