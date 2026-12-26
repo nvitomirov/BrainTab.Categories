@@ -149,6 +149,27 @@ public sealed class TelemetryTests
     }
 
     [Test]
+    public void ConnectionWaitIsMeasuredWithoutPoolOrQueryIdentifiers()
+    {
+        using var host = Host();
+        using var driver = new Meter("Npgsql");
+        var provider = host.Services.GetRequiredService<MeterProvider>();
+        var wait = driver.CreateHistogram<double>("db.client.connection.wait_time", "s");
+        wait.Record(0.25, new("db.client.connection.pool.name", Marker), new("db.query.text", Marker));
+        Assert.That(provider.ForceFlush(), Is.True);
+        var samples = metrics.Where(m => m.Name == wait.Name).ToArray();
+        Assert.That(samples, Has.Length.EqualTo(1), "The connection wait histogram was dropped");
+        Assert.That(samples[0].Unit, Is.EqualTo("s"));
+        long count = 0;
+        foreach (var point in samples[0].GetMetricPoints())
+        {
+            count += point.GetHistogramCount();
+            Assert.That(point.Tags.Count, Is.Zero);
+        }
+        Assert.That(count, Is.EqualTo(1));
+    }
+
+    [Test]
     public async Task DiagnosticCountsAreAtomicAndBoundToTheHostRevision()
     {
         using var host = Host().WithWebHostBuilder(builder => builder.UseSetting("Diagnostics:Enabled", "true"));

@@ -85,5 +85,8 @@
   "synchronizing": "Updating game status…",
   "loading": "Loading room…",
   "started": "The game has already started.",
-  "offline": "Connection lost. Trying again…"
+  "offline": "Connection lost. Trying again…",
+  "lostConnectionAnnouncement": "{{name}} lost connection.",
+  "connectionRestored": "{{name}} reconnected.",
+  "phaseChanged": "The game phase changed."
 }
