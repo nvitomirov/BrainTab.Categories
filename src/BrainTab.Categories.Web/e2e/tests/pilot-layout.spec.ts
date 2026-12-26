@@ -51,98 +51,111 @@ async function inspect(page: Page, screen: string) {
   await page.setViewportSize({ width: 320, height: 640 });
 }
 
-test('FE-14 seven screens at enlarged text with a full room', async ({ host, guest, browser, baseURL }, info) => {
-  test.setTimeout(180_000);
-  info.annotations.push({ type: 'emulation', description: browser.browserType().name() + ' ' + browser.version() });
-  const contexts: BrowserContext[] = [];
-  const { page } = host;
-  try {
-    await page.setViewportSize({ width: 320, height: 640 });
-    await page.goto('/');
-    await expect(host.nickname).toBeEditable();
-    await page.addStyleTag({ content: 'html { font-size: 125% !important; }' });
-    await inspect(page, 'Profile');
-    await host.saveProfile('Ana');
-    await inspect(page, 'Home');
-    await host.button('Napravi sobu').click();
-    await expect(page.getByRole('slider')).toBeVisible();
-    await inspect(page, 'Create');
-    for (let i = 0; i < 4; i++) await host.button('Povećaj broj mesta').click();
-    await page.getByRole('slider').press('Home');
-    const checked = page.locator('button[aria-pressed="true"]');
-    for (let i = await checked.count() - 1; i >= 3; i--) await checked.nth(i).click();
-    await expect(checked).toHaveCount(3);
-    const created = host.response('POST', '/api/rooms');
-    await host.button('Napravi sobu').click();
-    expect((await created).ok()).toBe(true);
-    // WebKit may discard the navigation-triggering POST body. Read the
-    // committed state through the same authenticated context instead.
-    await expect(page).toHaveURL(/\/room\/[A-Z0-9]{6}$/);
-    const code = new URL(page.url()).pathname.split('/').pop()!;
-    const response = await page.request.get('/api/rooms/' + code);
-    expect(response.ok()).toBe(true);
-    const room: Room = await response.json();
-    expect(room.roomCode).toBe(code);
-    expect(room.configuration.playerCapacity).toBe(8);
-    await host.expectLobby(room.roomCode);
-
-    await guest.identify('Boris', 'join');
-    await expect(guest.code).toBeEditable();
-    await guest.page.addStyleTag({ content: 'html { font-size: 125% !important; }' });
-    await inspect(guest.page, 'Join');
-    await guest.enterCode(room.roomCode);
-    await guest.expectLobby(room.roomCode);
-    for (const name of ['Dunja', 'Iva', 'Sofija', 'Vuk', 'Aleksandar', 'Mila']) {
+for (const language of ['sr-Latn', 'en'] as const) {
+  test('FE-14 seven screens at enlarged text with a full room ' + language, async ({ browser, baseURL }, info) => {
+    test.setTimeout(180_000);
+    info.annotations.push({ type: 'emulation', description: browser.browserType().name() + ' ' + browser.version() });
+    const contexts: BrowserContext[] = [];
+    async function localizedPlayer() {
       const context = await browser.newContext({ baseURL });
       contexts.push(context);
-      const peer = await context.newPage();
-      await peer.addInitScript(() => localStorage.setItem('braintab.categories.language', 'sr-Latn'));
-      await new Player(peer).followInvitation(room, name);
+      const page = await context.newPage();
+      await page.addInitScript(locale => localStorage.setItem('braintab.categories.language', locale), language);
+      return new Player(page, language);
     }
-    await expect(page.getByText('8 / 8 mesta popunjeno')).toBeVisible();
-    await inspect(page, 'Lobby');
-    const started = host.response('POST', '/api/rooms/' + room.roomCode + '/start');
-    await host.button('Pokreni rundu').click();
-    expect((await started).ok()).toBe(true);
-    const round = new RoundPage(host, room);
-    await round.waitForRound(1);
-    const snapshot = await round.snapshot();
-    expect(snapshot.phase).toBe('answering');
-    if (!snapshot.round) throw new Error('Missing active round after start');
-    const long = snapshot.round.letter + 'DugacakOdgovorZaProveru';
-    await round.save(0, long);
-    await round.fields.last().focus();
-    await expect(round.fields.last()).toBeFocused();
-    await inspect(page, 'Answers');
-    // Reduced layout height only. A real mobile keyboard can overlay the visual viewport.
-    for (const width of widths) {
-      await test.step('Focused answer with reduced height at ' + width + 'px', async () => {
-        await page.setViewportSize({ width, height: 360 });
-        const field = round.fields.last();
-        await field.focus();
-        for (const control of [field, page.getByRole('timer'), host.button('Završi moj unos')]) {
-          const reachable = await control.evaluate(async element => {
-            element.scrollIntoView({ block: 'center', behavior: 'instant' });
-            await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
-            const box = element.getBoundingClientRect();
-            const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
-            return box.width > 0 && box.height > 0 && element.contains(hit);
-          });
-          expect.soft(reachable, control.toString() + ' covered at ' + width).toBe(true);
-          await expect.soft(field).toBeFocused();
-        }
-        await expect.soft(host.button('Završi moj unos')).toBeEnabled();
-      });
+    try {
+      const host = await localizedPlayer();
+      const guest = await localizedPlayer();
+      const { page } = host;
+      await page.setViewportSize({ width: 320, height: 640 });
+      await page.goto('/');
+      await expect(page.locator('html')).toHaveAttribute('lang', language);
+      await expect(host.nickname).toBeEditable();
+      await page.addStyleTag({ content: 'html { font-size: 125% !important; }' });
+      await inspect(page, 'Profile');
+      await host.saveProfile('Ana');
+      await inspect(page, 'Home');
+      await host.button('Napravi sobu').click();
+      await expect(page.getByRole('slider')).toBeVisible();
+      await inspect(page, 'Create');
+      for (let i = 0; i < 4; i++) await host.button('Povećaj broj mesta').click();
+      await page.getByRole('slider').press('Home');
+      const checked = page.locator('button[aria-pressed="true"]');
+      for (let i = await checked.count() - 1; i >= 3; i--) await checked.nth(i).click();
+      await expect(checked).toHaveCount(3);
+      const created = host.response('POST', '/api/rooms');
+      await host.button('Napravi sobu').click();
+      expect((await created).ok()).toBe(true);
+      // WebKit may discard the navigation-triggering POST body. Read the
+      // committed state through the same authenticated context instead.
+      await expect(page).toHaveURL(/\/room\/[A-Z0-9]{6}$/);
+      const code = new URL(page.url()).pathname.split('/').pop()!;
+      const response = await page.request.get('/api/rooms/' + code);
+      expect(response.ok()).toBe(true);
+      const room: Room = await response.json();
+      expect(room.roomCode).toBe(code);
+      expect(room.configuration.playerCapacity).toBe(8);
+      await host.expectLobby(room.roomCode);
+
+      await guest.identify('Boris', 'join');
+      await expect(guest.page.locator('html')).toHaveAttribute('lang', language);
+      await expect(guest.code).toBeEditable();
+      await guest.page.addStyleTag({ content: 'html { font-size: 125% !important; }' });
+      await inspect(guest.page, 'Join');
+      await guest.enterCode(room.roomCode);
+      await guest.expectLobby(room.roomCode);
+      for (const name of ['Dunja', 'Iva', 'Sofija', 'Vuk', 'Aleksandar', 'Mila']) {
+        const context = await browser.newContext({ baseURL });
+        contexts.push(context);
+        const peer = await context.newPage();
+        await peer.addInitScript(() => localStorage.setItem('braintab.categories.language', 'sr-Latn'));
+        await new Player(peer).followInvitation(room, name);
+      }
+      await expect(page.getByText(language === 'en' ? '8 / 8 seats taken' : '8 / 8 mesta popunjeno')).toBeVisible();
+      await inspect(page, 'Lobby');
+      const started = host.response('POST', '/api/rooms/' + room.roomCode + '/start');
+      await host.button('Pokreni rundu').click();
+      expect((await started).ok()).toBe(true);
+      const round = new RoundPage(host, room);
+      await round.waitForRound(1);
+      const snapshot = await round.snapshot();
+      expect(snapshot.phase).toBe('answering');
+      if (!snapshot.round) throw new Error('Missing active round after start');
+      const long = snapshot.round.letter + 'DugacakOdgovorZaProveru';
+      await round.save(0, long);
+      await round.fields.last().focus();
+      await expect(round.fields.last()).toBeFocused();
+      await inspect(page, 'Answers');
+      // Reduced layout height only. A real mobile keyboard can overlay the visual viewport.
+      for (const width of widths) {
+        await test.step('Focused answer with reduced height at ' + width + 'px', async () => {
+          await page.setViewportSize({ width, height: 360 });
+          const field = round.fields.last();
+          await field.focus();
+          for (const control of [field, page.getByRole('timer'), host.button('Završi moj unos')]) {
+            const reachable = await control.evaluate(async element => {
+              element.scrollIntoView({ block: 'center', behavior: 'instant' });
+              await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+              const box = element.getBoundingClientRect();
+              const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+              return box.width > 0 && box.height > 0 && element.contains(hit);
+            });
+            expect.soft(reachable, control.toString() + ' covered at ' + width).toBe(true);
+            await expect.soft(field).toBeFocused();
+          }
+          await expect.soft(host.button('Završi moj unos')).toBeEnabled();
+        });
+      }
+      await page.setViewportSize({ width: 320, height: 640 });
+      await round.submit(snapshot.round.roundId);
+      await expect(page.getByRole('article').filter({ hasText: long })).toBeVisible({ timeout: 45_000 });
+      await inspect(page, 'Voting');
+      await expect(page.getByRole('heading', { name: language === 'en' ? 'Round standings' : 'Poredak u rundi' })).toBeVisible({ timeout: 35_000 });
+      await page.getByRole('button', { name: /Ana/ }).click();
+      await expect(page.getByRole('article').filter({ hasText: long })).toBeVisible();
+      await inspect(page, 'Results');
+    } finally {
+      await Promise.all(contexts.map(context => context.close()));
     }
-    await page.setViewportSize({ width: 320, height: 640 });
-    await round.submit(snapshot.round.roundId);
-    await expect(page.getByRole('article').filter({ hasText: long })).toBeVisible({ timeout: 45_000 });
-    await inspect(page, 'Voting');
-    await expect(page.getByRole('heading', { name: 'Poredak u rundi' })).toBeVisible({ timeout: 35_000 });
-    await page.getByRole('button', { name: /Ana/ }).click();
-    await expect(page.getByRole('article').filter({ hasText: long })).toBeVisible();
-    await inspect(page, 'Results');
-  } finally {
-    await Promise.all(contexts.map(context => context.close()));
-  }
-});
+  });
+}

@@ -21,7 +21,7 @@ export class RoundPage {
   }
 
   async waitForRound(number: number) {
-    await expect(this.page.getByText('Runda ' + number, { exact: true })).toBeVisible();
+    await expect(this.page.getByText((this.player.language === 'en' ? 'Round ' : 'Runda ') + number, { exact: true })).toBeVisible();
     await expect(this.fields).toHaveCount(3);
   }
 
@@ -44,7 +44,7 @@ export class RoundPage {
       && response.url().includes('/answers/') && response.request().postDataJSON().answer === answer);
     await this.fields.nth(index).fill(answer);
     expect((await receipt).ok()).toBe(true);
-    await expect(this.page.locator('label').filter({ has: this.fields }).nth(index)).toContainText('Sačuvano');
+    await expect(this.page.locator('label').filter({ has: this.fields }).nth(index)).toContainText(this.player.language === 'en' ? 'Saved' : 'Sačuvano');
   }
 
   async expectPrivate(values: string[], forbidden: string[]) {
