@@ -21,7 +21,8 @@ export const events = [
   'round.confirmed', 'round.confirm_failed', 'round.confirm_retry',
   'signalr.connected', 'signalr.connection_failed', 'signalr.disconnected', 'signalr.reconnecting',
   'signalr.reconnected', 'signalr.subscription_failed', 'signalr.recovery_succeeded',
-  'signalr.recovery_replaced', 'signalr.recovery_failed', 'signalr.resync_completed', 'signalr.resync_failed',
+  'signalr.recovery_replaced', 'signalr.recovery_failed', 'signalr.recovery_cancelled',
+  'signalr.resync_completed', 'signalr.resync_failed',
   'performance.load', 'performance.lcp', 'performance.inp', 'performance.cls',
 ] as const;
 export type EventName = typeof events[number];

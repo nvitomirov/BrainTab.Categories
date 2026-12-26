@@ -234,6 +234,16 @@ export function watchRoom(code: string, id: string, refresh: (version?: number) 
   void connect();
 
   return () => {
+    if (recoverySince !== undefined) {
+      // Unmounting before the deadline ends observation without proving
+      // that the transport or the room membership failed.
+      const durationMs = performance.now() - recoverySince;
+      if (graceMs !== undefined && durationMs >= graceMs) expireRecovery();
+      else {
+        recoverySince = undefined;
+        logger.info('signalr.recovery_cancelled', { durationMs });
+      }
+    }
     disposed = true;
     clearTimeout(deadline);
     removeListener();
