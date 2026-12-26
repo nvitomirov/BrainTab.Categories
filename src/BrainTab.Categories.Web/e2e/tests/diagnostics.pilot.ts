@@ -49,3 +49,48 @@ test('FE-15 retries one same-origin resync batch after 429 without sharing the s
     message: 'Missing accepted Largest Contentful Paint sample for this revision',
   }).toBe(true);
 });
+
+test('FE-15 accepts Chromium interaction and layout shift measurements on page backgrounding', async ({ host }) => {
+  const { page } = host;
+  const received = new Map<string, number>();
+  page.on('response', response => {
+    if (new URL(response.url()).pathname !== '/api/diagnostics/v1' || response.status() !== 202) return;
+    const batch = response.request().postDataJSON();
+    if (batch.revision !== process.env.GITHUB_SHA) return;
+    for (const sample of batch.events) {
+      if (Number.isFinite(sample.value)) received.set(sample.name, sample.value);
+    }
+  });
+  const room = await host.createRoom();
+  await host.expectLobby(room.roomCode);
+  await expect.poll(() => received.has('performance.lcp')).toBe(true);
+  // Move a synthetic element outside the recent-input exclusion window.
+  await page.evaluate(async () => {
+    const target = document.createElement('button');
+    target.id = 'vitals-probe';
+    target.textContent = 'Probe';
+    target.style.cssText = 'position:fixed;left:5px;top:5px;width:180px;height:90px;z-index:99999';
+    document.body.append(target);
+    await new Promise(resolve => setTimeout(resolve, 800));
+    target.style.top = '170px';
+    target.addEventListener('click', () => {
+      const until = performance.now() + 80;
+      while (performance.now() < until) { /* bounded synthetic interaction */ }
+      target.textContent = 'Measured';
+    }, { once: true });
+  });
+  await page.locator('#vitals-probe').click();
+  await expect(page.locator('#vitals-probe')).toHaveText('Measured');
+  await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 500)));
+  const session = await page.context().newCDPSession(page);
+  try {
+    await session.send('Page.setWebLifecycleState', { state: 'frozen' });
+  } finally {
+    await session.send('Page.setWebLifecycleState', { state: 'active' });
+    await session.detach();
+  }
+  for (const name of ['performance.inp', 'performance.cls']) {
+    await expect.poll(() => received.get(name) ?? 0, { message: 'Missing accepted ' + name }).toBeGreaterThan(0);
+  }
+  await host.expectLobby(room.roomCode);
+});
