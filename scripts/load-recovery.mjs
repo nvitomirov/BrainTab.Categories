@@ -28,8 +28,8 @@ export function parseConfiguration(env) {
 const counters = () => ({ expected: 0, attempted: 0, succeeded: 0, timedOut: 0, missing: 0, intentionalRejected: 0 });
 export function createScenario(name) {
   return { name, commands: counters(), recoveries: counters(), commandLatencyMs: [],
-    eventLatencyMs: [], transitionLatencyMs: [], lobbyLatencyMs: [],
-    missingLatency: { command: 0, event: 0, transition: 0, lobby: 0 },
+    eventLatencyMs: [], transitionLatencyMs: [], lobbyLatencyMs: [], recoveryLatencyMs: [],
+    missingLatency: { command: 0, event: 0, transition: 0, lobby: 0, recovery: 0 },
     errors: [], integrityViolations: [], complete: false };
 }
 export async function recordAttempt(scenario, kind, action, intentionalRejected = false) {
@@ -43,11 +43,11 @@ export async function recordAttempt(scenario, kind, action, intentionalRejected 
   try {
     const result = await action();
     group.succeeded++;
-    if (kind === 'commands') scenario.commandLatencyMs.push(performance.now() - start);
+    scenario[kind === 'commands' ? 'commandLatencyMs' : 'recoveryLatencyMs'].push(performance.now() - start);
     return result;
   } catch (error) {
     if (['TimeoutError', 'AbortError'].includes(error.name)) group.timedOut++;
-    if (kind === 'commands') scenario.missingLatency.command++;
+    scenario.missingLatency[kind === 'commands' ? 'command' : 'recovery']++;
     scenario.errors.push({ kind, reason: error.name === 'TimeoutError' ? 'timeout' : 'failed' });
     throw error;
   }
@@ -79,7 +79,9 @@ function invariant(s, condition, label) {
   }
 }
 export async function runLoad(configuration, revision, { restart } = {}) {
+  parseConfiguration({ LOAD_ORIGIN: configuration.origin, LOAD_DISPOSABLE: 'yes', LOAD_ROOMS: String(configuration.rooms), LOAD_DURATION_MS: String(configuration.durationMs), LOAD_RAMP_MS: String(configuration.rampMs), LOAD_SPIKE_ROOMS: String(configuration.spikeRooms || 0), LOAD_SPIKE_DURATION_MS: String(configuration.spikeDurationMs || 30000) });
   const s = createScenario('baseline');
+  const runStarted = performance.now();
   const report = { schemaVersion: 1, revision, configuration: { ...configuration,
     logicalCpus: os.cpus().length, totalMemoryBytes: os.totalmem() },
     scenarios: [s], complete: false, observed: { maxConcurrentRooms: 0, completedRounds: 0, lobbySetupMs: [], restart: 'not-run', deadlineTransitions: 0 },
@@ -93,6 +95,12 @@ export async function runLoad(configuration, revision, { restart } = {}) {
   const { HubConnectionBuilder, HubConnectionState, LogLevel } = createRequire(
     new URL('../src/BrainTab.Categories.Web/package.json', import.meta.url))('@microsoft/signalr');
   const rooms = [];
+  let plannedCommands = 0, plannedRecoveries = 0;
+  async function settleAll(promises) {
+    const outcomes=await Promise.allSettled(promises);
+    if(outcomes.some(o=>o.status==='rejected')) throw new Error('Parallel actions failed');
+    return outcomes.map(o=>o.value);
+  }
   const totalRooms = configuration.spikeRooms || configuration.rooms;
   const cohort = chooseReconnects(totalRooms * 4, configuration.reconnectFraction);
   report.observed.reconnectCohortSize = cohort.size;
@@ -134,7 +142,7 @@ export async function runLoad(configuration, revision, { restart } = {}) {
     }, 10_000);
   }
   async function waitEvent(room, event, roundId, from, measure = true) {
-    await Promise.all(room.actors.map(async actor => {
+    await settleAll(room.actors.map(async actor => {
       try {
         const receipt = await poll(() => actor.events.find(e => e.event === event &&
           e.roundId === String(roundId).toLowerCase() && e.time >= from));
@@ -155,7 +163,7 @@ export async function runLoad(configuration, revision, { restart } = {}) {
   async function setup(index) {
     const room = { actors: Array.from({length:4}, (_, player) => ({tab:crypto.randomUUID(), events:[], index: index*4+player})) };
     rooms.push(room);
-    await Promise.all(room.actors.map(actor=>call('/api/profile',actor,'POST',{ nickname:'Load '+String(actor.index).padStart(4,'0'),avatar:'fox' })));
+    await settleAll(room.actors.map(actor=>call('/api/profile',actor,'POST',{ nickname:'Load '+String(actor.index).padStart(4,'0'),avatar:'fox' })));
     const [host,...guests] = room.actors;
     const started = performance.now();
     const created = await call('/api/rooms',host,'POST',{...command(),configuration:{playerCapacity:4,roundDurationSeconds:30,columns:[{id:'city',name:'City'}]}});
@@ -170,13 +178,17 @@ export async function runLoad(configuration, revision, { restart } = {}) {
     // This measures creation/join/read setup, not browser lobby rendering.
     report.observed.lobbySetupMs.push(performance.now()-started);
     s.missingLatency.lobby++;
+    return room;
+  }
+  async function startGame(room) {
     const sent=performance.now();
-    room.snapshot=(await call(room.path+'/start',host,'POST',command())).snapshot;
+    room.snapshot=(await call(room.path+'/start',room.actors[0],'POST',command())).snapshot;
     await waitEvent(room,'GameStarted',room.snapshot.round.roundId,sent);
   }
   async function playRound(room, deadline, first) {
     const round=room.snapshot.round, path=room.path+'/rounds/'+round.roundId;
-    await Promise.all(room.actors.map(async (actor,i)=>{
+    plannedCommands += deadline ? 36 : 44;
+    await settleAll(room.actors.map(async (actor,i)=>{
       const answer=round.letter+'load'+i;
       const save={...command(), answer};
       await call(path+'/answers/city',actor,'PUT',save);
@@ -238,41 +250,58 @@ export async function runLoad(configuration, revision, { restart } = {}) {
     }
   }
   try {
-    // Concurrent launch ramp: each room starts gameplay as soon as its setup completes.
-    const endsAt=performance.now()+configuration.rampMs+configuration.durationMs;
-    let activeRooms=0;
-    const runs=Array.from({length:totalRooms},(_,i)=>(async()=>{
-      const spike = i >= configuration.rooms;
-      const spikeStart = configuration.rampMs + Math.floor(configuration.durationMs / 3);
-      const phaseEnd = spike ? endsAt - configuration.durationMs + Math.floor(configuration.durationMs / 3) + configuration.spikeDurationMs : endsAt;
-      await sleep(spike ? spikeStart : Math.round(i*configuration.rampMs/configuration.rooms));
-      await setup(i);
-      activeRooms++;
+    // Prepare every baseline lobby before the steady window begins. Track when all active rooms begin and when the first exits.
+    plannedCommands=totalRooms*9;
+    plannedRecoveries=cohort.size+(restart ? configuration.rooms*4 : 0);
+    const baseline=await settleAll(Array.from({length:configuration.rooms},(_,i)=>(async()=>{
+      await sleep(Math.round(i*configuration.rampMs/configuration.rooms)); return setup(i);
+    })()));
+    await settleAll(baseline.map(startGame));
+    const steadyStart=performance.now(), endsAt=steadyStart+configuration.durationMs;
+    let activeRooms=configuration.rooms, firstBaselineExit=null;
+    report.observed.maxConcurrentRooms=activeRooms;
+    const runRoom=async(room,index,phaseEnd,spike=false)=>{
+      try { await playRound(room,index===0,true); while(performance.now()<phaseEnd) await playRound(room,false,false); }
+      finally {activeRooms--; if(spike) await cleanup(room); else firstBaselineExit ??= performance.now(); }
+    };
+    const runs=baseline.map((room,i)=>runRoom(room,i,endsAt));
+    if(configuration.spikeRooms) runs.push((async()=>{
+      await sleep(Math.floor(configuration.durationMs/3));
+      const extra=await settleAll(Array.from({length:totalRooms-configuration.rooms},(_,i)=>setup(i+configuration.rooms)));
+      await settleAll(extra.map(startGame));
+      activeRooms+=extra.length;
       report.observed.maxConcurrentRooms=Math.max(report.observed.maxConcurrentRooms,activeRooms);
-      const room=rooms.find(r=>r.actors[0].index===i*4);
-      try {
-        await playRound(room,i===0,true);
-        while(performance.now()<phaseEnd) await playRound(room,false,false);
-      } finally { activeRooms--; if (spike) await cleanup(room); }
+      const phaseEnd=performance.now()+configuration.spikeDurationMs;
+      await settleAll(extra.map((room,i)=>runRoom(room,i+configuration.rooms,phaseEnd,true)));
     })());
     const outcomes=await Promise.allSettled(runs);
+    report.observed.steadyTargetRooms=configuration.rooms;
+    report.observed.steadyDurationMs=Math.max(0,(firstBaselineExit??steadyStart)-steadyStart);
     if(outcomes.some(o=>o.status==='rejected')) s.errors.push({kind:'scenario',reason:'one-or-more-rooms-failed'});
     if (restart && outcomes.every(o=>o.status==='fulfilled')) {
       const before=rooms.filter(room=>!room.cleaned).map(room=>({room,snapshot:room.snapshot}));
+      const restartStart=performance.now();
       await restart();
+      report.observed.restartDurationMs=performance.now()-restartStart;
       report.observed.restart='api-restart-after-round';
       for (const {room,snapshot} of before) {
-        await Promise.all(room.actors.map(a=>recover(room,a)));
+        await settleAll(room.actors.map(a=>recover(room,a)));
         const view=await call(room.path,room.actors[0]);
         invariant(s,view.round.roundId===snapshot.round.roundId,'round-changed-after-restart');
       }
     }
-    s.complete=outcomes.every(o=>o.status==='fulfilled') && s.integrityViolations.length===0;
+    s.complete=outcomes.every(o=>o.status==='fulfilled') && s.integrityViolations.length===0 && report.observed.steadyDurationMs>=configuration.durationMs && (!configuration.spikeRooms || report.observed.maxConcurrentRooms>=configuration.spikeRooms);
   } catch { s.errors.push({kind:'scenario',reason:'recovery-or-load-failed'}); }
   finally {
     for (const room of rooms) await cleanup(room);
+    for(const [kind,planned,latency] of [['commands',plannedCommands,'command'],['recoveries',plannedRecoveries,'recovery']]) {
+      const counts=s[kind]; counts.missing=Math.max(0,planned-counts.attempted); counts.expected=counts.attempted+counts.missing; s.missingLatency[latency]+=counts.missing;
+      if(counts.missing) s.complete=false;
+    }
+    report.observed.elapsedMs=performance.now()-runStarted;
+    report.observed.commandsPerSecond=s.commands.attempted/(report.observed.elapsedMs/1000);
     report.complete=s.complete;
-    s.latencySummary=Object.fromEntries(['command','event','transition','lobby'].map(k=>[k,summarizeLatency(s[k+'LatencyMs'])]));
+    s.latencySummary=Object.fromEntries(['command','event','transition','lobby','recovery'].map(k=>[k,summarizeLatency(s[k+'LatencyMs'])]));
   }
   return report;
 }
