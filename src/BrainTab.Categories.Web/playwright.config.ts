@@ -16,6 +16,9 @@ export default defineConfig({
     actionTimeout: 12_000,
   },
   projects: [
+    // Historical application revisions predate the opt-in diagnostics endpoint.
+    ...(process.env.GITHUB_EVENT_NAME === 'pull_request'
+      ? [{ name: 'chromium-diagnostics', testMatch: '**/diagnostics.pilot.ts' }] : []),
     { name: 'chromium', testIgnore: '**/two-rounds.spec.ts' },
     {
       name: 'chromium-game',

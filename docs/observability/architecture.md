@@ -105,7 +105,9 @@ The local synthetic log probe emits two lines sharing a trace ID. Only the fixed
 
 The local metric pipeline retains the event dimension only on `client_events_total`.
 Allowed values are `round.answer_save_failed`, `signalr.resync_failed`,
-`signalr.reconnected`, `signalr.resync_completed`, `performance.lcp`,
+`signalr.reconnected`, `signalr.resync_completed`, `signalr.recovery_succeeded`,
+`signalr.recovery_failed`, `signalr.recovery_replaced`, `signalr.recovery_cancelled`,
+`signalr.delivery_received`, `signalr.delivery_displayed`, `performance.lcp`,
 `performance.inp` and `performance.cls`. Unknown names contribute to the
 unlabelled total. The isolated probe queries Prometheus through Grafana and
 expects three known events and two unlabelled events. It checks dimension

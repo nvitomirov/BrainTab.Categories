@@ -2,12 +2,17 @@ import { expect, type Page } from '@playwright/test';
 import type { Room } from '../../src/api/rooms';
 
 export class Player {
+  readonly timedFrames: { at: number; payload: string }[] = [];
   readonly frames: string[] = [];
 
   constructor(readonly page: Page) {
     page.on('websocket', socket => {
       if (new URL(socket.url()).pathname === '/hubs/game') {
-        socket.on('framereceived', frame => this.frames.push(frame.payload.toString()));
+        socket.on('framereceived', frame => {
+          const payload = frame.payload.toString();
+          this.timedFrames.push({ at: performance.now(), payload });
+          this.frames.push(payload);
+        });
       }
     });
   }

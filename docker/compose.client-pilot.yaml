@@ -1,0 +1,50 @@
+# Only used by the disposable PR harness. No external volumes or OTLP ports.
+services:
+  api:
+    networks: [default, monitoring]
+    environment:
+      Observability__Traffic: synthetic
+      Diagnostics__SyntheticExport: "true"
+      OTEL_METRIC_EXPORT_INTERVAL: "2000"
+
+  collector:
+    image: otel/opentelemetry-collector-contrib:0.141.0
+    command: ["--config=/etc/otelcol-contrib/config.yaml"]
+    mem_limit: 256m
+    networks: [monitoring]
+    volumes:
+      - ../observability/collector/client-pilot.yaml:/etc/otelcol-contrib/config.yaml:ro
+
+  prometheus:
+    image: prom/prometheus:v3.8.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=1h
+      - --storage.tsdb.retention.size=128MB
+    mem_limit: 384m
+    networks: [monitoring]
+    volumes:
+      - ../observability/prometheus/prometheus.yaml:/etc/prometheus/prometheus.yml:ro
+      - ../observability/prometheus/worker-alerts.yaml:/etc/prometheus/worker-alerts.yaml:ro
+
+  grafana:
+    image: grafana/grafana:12.3.1
+    mem_limit: 384m
+    networks: [monitoring]
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Missing pilot password}
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+    ports:
+      - "127.0.0.1::3000"
+    volumes:
+      - ../observability/grafana/provisioning/datasources/datasources.yaml:/etc/grafana/provisioning/datasources/datasources.yaml:ro
+      - ../observability/grafana/provisioning/dashboards/dashboards.yaml:/etc/grafana/provisioning/dashboards/dashboards.yaml:ro
+      - ../observability/grafana/dashboards/client-pilot.json:/var/lib/grafana/dashboards/client-pilot.json:ro
+
+networks:
+  monitoring: {}

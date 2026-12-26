@@ -90,6 +90,8 @@ static WebApplication BuildApi(WebApplicationBuilder builder, string? postgres)
     builder.AddHostTelemetry(!string.IsNullOrWhiteSpace(postgres));
     builder.Services.AddSingleton<ICountryResolver>(new HeaderCountryResolver(builder.Configuration));
     builder.Services.AddGameCommandRateLimiting(builder.Configuration);
+    var collectDiagnostics = builder.Configuration.GetValue<bool>("Diagnostics:Enabled");
+    if (collectDiagnostics) builder.Services.AddSingleton<ClientDiagnostics>();
     builder.Services.AddSingleton<WorkerHealthTracker>();
 
     if (!string.IsNullOrWhiteSpace(postgres))
@@ -171,6 +173,8 @@ static WebApplication BuildApi(WebApplicationBuilder builder, string? postgres)
     var api = app.MapGroup("/api").WithTags("Game API");
     api.AddEndpointFilter<CommandRateLimitFilter>();
     api.AddEndpointFilter<CommandCorrelationFilter>();
+    if (collectDiagnostics)
+        api.MapPost("/diagnostics/v1", ClientDiagnostics.ReceiveAsync).AllowAnonymous();
     api.MapGet("/health", () =>
     {
         var versions = DeploymentHosting.Versions(app.Configuration);

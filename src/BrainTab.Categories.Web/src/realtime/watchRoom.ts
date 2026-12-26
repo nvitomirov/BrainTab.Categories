@@ -27,15 +27,33 @@ export function watchRoom(code: string, id: string, refresh: (version?: number) 
   function deactivate(reason: 'replaced' | 'unavailable') {
     if (disposed || deactivated) return;
     deactivated = true;
+    clearTimeout(deadline);
     clearInterval(heartbeat);
     clearTimeout(syncRetry);
     clearTimeout(retry);
+    if (recoverySince !== undefined) {
+      const durationMs = performance.now() - recoverySince;
+      recoverySince = undefined;
+      logger.info(reason === 'replaced' ? 'signalr.recovery_replaced' : 'signalr.recovery_failed', { durationMs });
+    }
     if (reason === 'replaced') logger.info('room.tab_replaced');
     status(reason);
     void hub.stop();
   }
   let attempt = 0;
   let offlineSince: number | undefined;
+  let recoverySince: number | undefined;
+  let graceMs: number | undefined;
+  let deadline: ReturnType<typeof setTimeout> | undefined;
+  let expired = false;
+
+  function expireRecovery() {
+    if (disposed || deactivated || recoverySince === undefined) return;
+    const durationMs = performance.now() - recoverySince;
+    recoverySince = undefined;
+    expired = true;
+    logger.info('signalr.recovery_failed', { durationMs });
+  }
   let generation = 0;
   let resuming = false;
   let syncing = false;
@@ -62,6 +80,11 @@ export function watchRoom(code: string, id: string, refresh: (version?: number) 
     clearTimeout(syncRetry);
     if (offlineSince === undefined) {
       offlineSince = performance.now();
+      if (registered && recoverySince === undefined && !expired) {
+        recoverySince = offlineSince;
+        // The server owns membership. This timer only closes the measurement.
+        if (graceMs !== undefined) deadline = setTimeout(expireRecovery, graceMs);
+      }
       logger.warn('signalr.disconnected');
     }
     status('offline');
@@ -96,6 +119,18 @@ export function watchRoom(code: string, id: string, refresh: (version?: number) 
     if (ok) {
       syncing = false;
       logger.info('signalr.resync_completed', { durationMs });
+      // Transport can reconnect repeatedly before the first current snapshot.
+      clearTimeout(deadline);
+      if (registered && recoverySince !== undefined) {
+        const elapsed = performance.now() - recoverySince;
+        // A suspended tab may process the snapshot before the due timer.
+        if (graceMs !== undefined && elapsed >= graceMs) expireRecovery();
+        else {
+          recoverySince = undefined;
+          logger.info('signalr.recovery_succeeded', { durationMs: elapsed });
+        }
+      }
+      expired = false;
       resuming = false;
       status('online');
     } else {
@@ -138,6 +173,10 @@ export function watchRoom(code: string, id: string, refresh: (version?: number) 
       if (result?.unavailable) return deactivate('unavailable');
       if (!result?.subscribed) throw new Error('Room subscription failed');
       if (registered) logger.info('room.lease_recovered');
+      if (recoverySince === undefined && !expired && Number.isSafeInteger(result.recoveryGraceSeconds) &&
+          result.recoveryGraceSeconds > 0 && result.recoveryGraceSeconds <= 2147483) {
+        graceMs = result.recoveryGraceSeconds * 1000;
+      }
       registered = true;
       let heartbeatPending = false;
       heartbeat = setInterval(async () => {
@@ -195,7 +234,18 @@ export function watchRoom(code: string, id: string, refresh: (version?: number) 
   void connect();
 
   return () => {
+    if (recoverySince !== undefined) {
+      // Unmounting before the deadline ends observation without proving
+      // that the transport or the room membership failed.
+      const durationMs = performance.now() - recoverySince;
+      if (graceMs !== undefined && durationMs >= graceMs) expireRecovery();
+      else {
+        recoverySince = undefined;
+        logger.info('signalr.recovery_cancelled', { durationMs });
+      }
+    }
     disposed = true;
+    clearTimeout(deadline);
     removeListener();
     wake?.removeEventListener('resume', resume);
     clearInterval(heartbeat);

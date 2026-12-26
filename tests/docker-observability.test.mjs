@@ -305,3 +305,15 @@ test('pool state is bounded and no-data is distinct from zero on the PostgreSQL 
   assert.match(expressions[2], /postgres_lock_waiters.*postgres_statistics_available == 1/);
   assert.equal(dashboard.panels[2].fieldConfig.defaults.noValue, 'No data');
 });
+
+test('the synthetic profile preserves only bounded v1 event names including recovery and delivery', () => {
+  const source = readFileSync(new URL('../observability/collector/config.yaml', import.meta.url), 'utf8');
+  const filter = source.split('\n').find(line => line.includes('delete_key(datapoint.attributes, "event")'));
+  const allowed = Array.from(filter.matchAll(/datapoint\.attributes\["event"\] != "([^"]+)"/g), match => match[1]);
+  assert.deepEqual(allowed.sort(), [
+    'round.answer_save_failed', 'performance.lcp', 'performance.inp', 'performance.cls',
+    'signalr.reconnected', 'signalr.resync_completed', 'signalr.resync_failed',
+    'signalr.recovery_succeeded', 'signalr.recovery_failed', 'signalr.recovery_replaced',
+    'signalr.recovery_cancelled', 'signalr.delivery_received', 'signalr.delivery_displayed',
+  ].sort());
+});
