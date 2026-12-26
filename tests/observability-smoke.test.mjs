@@ -29,6 +29,20 @@ function fixture(fault) {
       const query = searchParams.get('query');
       const prefix = '/api/datasources/proxy/uid/';
       if (pathname === prefix + 'prometheus/api/v1/query') {
+        if (query === 'client_events_total') {
+          const counter = posts['/v1/metrics'].resourceMetrics[0].scopeMetrics[0].metrics[1];
+          assert.equal(counter.name, query);
+          assert.equal(counter.sum.isMonotonic, true);
+          const [known, privateEvent] = counter.sum.dataPoints;
+          assert.equal(known.attributes.find(a => a.key === 'event').value.stringValue, 'round.answer_save_failed');
+          assert.match(privateEvent.attributes.find(a => a.key === 'event').value.stringValue, /obs-forbidden-marker/);
+          const result = [
+            { metric: { event: fault === 'missingEvent' ? '' : 'round.answer_save_failed' }, value: [1, known.asInt] },
+            { metric: fault === 'eventLeak' ? { event: 'obs-forbidden-marker' } : {},
+              value: [1, fault === 'wrongCount' ? '0' : privateEvent.asInt] },
+          ];
+          return Response.json({ data: { result } });
+        }
         assert.ok(query.includes(metric.name));
         const value = fault === 'metric' ? -1 : metric.gauge.dataPoints[0].asDouble;
         const resource = posts['/v1/metrics'].resourceMetrics[0].resource.attributes;
@@ -44,11 +58,13 @@ function fixture(fault) {
         assert.equal(log.traceId, span.traceId);
         assert.equal(log.spanId, span.spanId);
         const line = fault === 'log' ? 'old run' : log.body.stringValue;
-        return Response.json({ data: { result: [{ values: [['1', line]] }] } });
+        const values = [['1', line]];
+        if (fault !== 'missingRedaction') values.push(['2', fault === 'body' ? 'obs-forbidden-marker' : '[redacted]']);
+        return Response.json({ data: { result: [{ values }] } });
       }
       assert.equal(pathname, prefix + 'tempo/api/traces/' + span.traceId);
       const stored = fault === 'privacy' ? span : {
-        name: span.name, traceId: fault === 'trace' ? 'wrong' : span.traceId,
+        name: 'redacted', traceId: fault === 'trace' ? 'wrong' : span.traceId,
       };
       return Response.json({ batches: [{ scopeSpans: [{ spans: [stored] }] }] });
     },
@@ -59,6 +75,10 @@ function fixture(fault) {
 test('sends all three OTLP signals, queries private stores through Grafana and isolates runs', async () => {
   const { options, posts, queries } = fixture();
   await verifySignals(options);
+  const records = posts['/v1/logs'].resourceLogs[0].scopeLogs[0].logRecords;
+  assert.equal(posts['/v1/metrics'].resourceMetrics[0].scopeMetrics[0].metrics.length, 2);
+  assert.equal(records.length, 2);
+  assert.match(records[1].body.stringValue, /obs-forbidden-marker/);
   const first = posts['/v1/traces'].resourceSpans[0].scopeSpans[0].spans[0].traceId;
   assert.match(first, /^[a-f0-9]{32}$/);
   assert.equal(new Set(queries).size, 4);
@@ -67,8 +87,9 @@ test('sends all three OTLP signals, queries private stores through Grafana and i
 });
 
 for (const [fault, error] of Object.entries({
+  missingEvent: /Prometheus/, eventLeak: /forbidden/, wrongCount: /Prometheus/,
   grafana: /Grafana/, reject: /rejected/, metric: /Prometheus/, log: /Loki/,
-  trace: /Tempo/, privacy: /forbidden/, worker: /Prometheus/, instance: /Prometheus/,
+  missingRedaction: /Loki/, body: /forbidden/, trace: /Tempo/, privacy: /forbidden/, worker: /Prometheus/, instance: /Prometheus/,
 })) {
   test('rejects ' + fault + ' failures with a specific diagnostic', async () => {
     await assert.rejects(verifySignals(fixture(fault).options), error);
@@ -117,7 +138,9 @@ test('CI validates the merged config, interrupts Tempo and always removes its pr
     calls.push(args);
     if (args.includes('port')) return '127.0.0.1:41000';
   };
-  const verify = async () => {
+  const verify = async options => {
+    assert.equal(options.expiry, probes === 0);
+    assert.equal(options.postgres, probes === 0);
     if (++probes === 2) throw new Error('Tempo trace: HTTP 502');
   };
   await runSmoke(run, { ci: true, verify });
@@ -133,6 +156,68 @@ test('CI validates the merged config, interrupts Tempo and always removes its pr
     } }), /expected missing Tempo trace|Loki log|forbidden attribute/);
     assert.deepEqual(calls.at(-1).slice(-2), ['down', '--volumes']);
   }
+});
+
+test('the storage sample preserves zero, reports compaction and tests both sides of the size target', async () => {
+  const { storageDelta } = await import('../scripts/smoke-observability.mjs');
+  assert.deepEqual(storageDelta(80, 100, 86400, 100),
+    { deltaBytes: 20, bytesPerDay: 20, atOrOverTarget: true });
+  assert.deepEqual(storageDelta(99, 99, 10, 100),
+    { deltaBytes: 0, bytesPerDay: 0, atOrOverTarget: false });
+  assert.deepEqual(storageDelta(101, 100, 10),
+    { deltaBytes: -1, bytesPerDay: null, atOrOverTarget: null });
+  assert.equal(storageDelta(100, 101, 3600, 100).bytesPerDay, 24);
+  assert.throws(() => storageDelta(null, 0, 60), /storage/);
+  assert.throws(() => storageDelta(0, 0, 0), /storage/);
+});
+
+test('measure only the isolated project before and after the probe and still remove its volumes', async () => {
+  const steps = [];
+  const run = args => {
+    if (args.includes('port')) return '127.0.0.1:41000';
+    if (args.includes('down')) steps.push('down');
+  };
+  const sample = project => {
+    assert.match(project, /^obs-smoke-[a-f0-9]+$/);
+    steps.push('sample');
+    return { prometheus: 11, loki: 21, tempo: 31 };
+  };
+  const verify = async () => { steps.push('probe'); };
+  const result = await runSmoke(run, { verify, sample });
+  assert.deepEqual(steps, ['sample', 'probe', 'sample', 'down']);
+  assert.equal(result.loki.deltaBytes, 0);
+  await assert.rejects(runSmoke(run, { verify, sample: () => { throw new Error('unavailable'); } }), /unavailable/);
+  assert.equal(steps.at(-1), 'down');
+});
+
+test('CI waits for active gauge expiry and requires a healthy collector scrape', async () => {
+  const { options } = fixture();
+  const original = options.request;
+  let checks = 0;
+  options.request = async (url, init) => {
+    const query = new URL(url).searchParams.get('query');
+    if (query?.startsWith('absent(')) {
+      assert.equal(query, 'absent(braintab_smoke_value) and on() (up{job="collector"} == 1)');
+      checks++;
+      return Response.json({ data: { result: checks === 1 ? [] : [{ value: [1, '1'] }] } });
+    }
+    return original(url, init);
+  };
+  await verifySignals({ ...options, expiry: true });
+  assert.equal(checks, 2, 'expiry must be observed after the original sample');
+  await assert.rejects(verifySignals({ ...options, expiry: true, request: async (url, init) =>
+    new URL(url).searchParams.get('query')?.startsWith('absent(')
+      ? Response.json({ data: { result: [] } }) : original(url, init) }), /Prometheus metric expiry/);
+});
+
+test('smoke challenges resource values and a free-text span name', async () => {
+  const { options, posts } = fixture();
+  await verifySignals(options);
+  const trace = posts['/v1/traces'].resourceSpans[0];
+  for (const key of ['service.name', 'service.instance.id', 'deployment.environment.name']) {
+    assert.match(trace.resource.attributes.find(a => a.key === key).value.stringValue, /obs-forbidden-marker/);
+  }
+  assert.match(trace.scopeSpans[0].spans[0].name, /obs-forbidden-marker/);
 });
 
 test('the smoke requires three live queries from the provisioned database dashboard', async () => {
