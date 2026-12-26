@@ -25,15 +25,16 @@ redirects, print titles/bodies or use them as shell fragments.
   other non-shipped tooling changes. Package dependency changes are allowed
   if root component versions remain consistent; ordinary PRs may not change
   the canonical release/BE version files or any version value.
-- Routine release exceptions are disabled: the trusted base policy is empty.
-  A later reviewed source can allow only an exact candidate representing
-  the same base/head repository ID, bot account ID/login/type, branch,
-  base/head SHA and version tuple. The release title must match the approved
-  product version and only canonical version metadata, changelog and the
-  matching release record are accepted. A branch name, label, title or bot-like
-  string alone never authorizes a version change. The exact SHA is a binding
-  to the reviewed candidate, not a substitute for the version calculation,
-  production approval or publication procedure.
+- Release exceptions are disabled: the trusted base policy must be empty;
+  even a fixture that supplies plausible same-repository bot identity, title,
+  branch and version metadata is rejected. A policy checked into a base tree
+  cannot pin its own Git commit hash (that creates a self-referential hash);
+  it cannot preauthorize a future descendant SHA either. BE-31 must establish
+  a separately reviewed, non-circular trusted candidate source before any
+  release exemption is enabled. Validate the exact candidate's identity,
+  verified version calculation, changed path set and structured canonical
+  version-only changes, not arbitrary dependency changes. A bot-like string,
+  branch name, label or title alone never authorizes a version change.
 
 ## Two read-only checks and onboarding
 

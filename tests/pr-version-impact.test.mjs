@@ -64,13 +64,13 @@ test('routine canonical version edits are denied; dependency edits may preserve 
   assert.equal(inspect('fix(fe): dependencies','','src/BrainTab.Categories.Web/package.json'.split()).frontend,'patch');
 });
 
-test('release exception requires exact approved candidate identity, same repository and path whitelist; default denies', () => {
+test('release exemption is disabled until separately verified source and non-circular policy mechanism exist', () => {
   const candidate={release:'0.1.1',backend:'0.1.1',frontend:'0.1.0'};
   const releasePull={...pull,title:'chore(release): prepare v0.1.1',user:{id:555,login:'release-bot[bot]',type:'Bot'},head:{...pull.head,ref:'chore/release-0.1.1'}};
   const policy={releaseCandidates:[{repositoryId:42,botId:555,botLogin:'release-bot[bot]',headSha:sha,baseSha:base,headRef:'chore/release-0.1.1',versions:candidate}]};
   const entries=['release-manifest.json','src/VERSION.backend','CHANGELOG.md'];
   fails(()=>inspect('', '',entries,{pull:releasePull,headVersions:candidate}),/release|version/i);
-  assert.equal(inspect('', '',entries,{pull:releasePull,headVersions:candidate,policy}).releaseCandidate,true);
+  fails(()=>inspect('', '',entries,{pull:releasePull,headVersions:candidate,policy}),/release|policy/i);
   for (const invalid of [{...releasePull,user:{...releasePull.user,id:556}},{...releasePull,head:{...releasePull.head,sha:'c'.repeat(40)}},{...releasePull,head:{...releasePull.head,repo:{id:43,full_name:'fork/project'}}}]) fails(()=>inspect('','',entries,{pull:invalid,headVersions:candidate,policy}),/release|version/i);
   fails(()=>inspect('','',[...entries,be],{pull:releasePull,headVersions:candidate,policy}),/release|path/i);
 });

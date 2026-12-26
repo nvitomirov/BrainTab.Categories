@@ -117,33 +117,17 @@ function classify(paths) {
   }
   return state;
 }
-function trustedRelease(pull, paths, baseVersions, headVersions, policy) {
-  const approved=policy?.releaseCandidates;
-  if(!Array.isArray(approved)) fail('Invalid trusted release policy');
-  if(pull.title!==`chore(release): prepare v${headVersions.release}`) return false;
-  const entry=approved.find(p=>p?.repositoryId===pull.base?.repo?.id &&
-    p.repositoryId===pull.head?.repo?.id && pull.base.repo.full_name===pull.head.repo.full_name &&
-    p.botId===pull.user?.id && p.botLogin===pull.user?.login && pull.user?.type==='Bot' &&
-    typeof p.botLogin==='string' && p.botLogin.endsWith('[bot]') &&
-    p.headSha===pull.head?.sha && p.baseSha===pull.base?.sha &&
-    shaPattern.test(p.headSha) && shaPattern.test(p.baseSha) &&
-    p.headRef===pull.head?.ref && /^chore\/release-[0-9][0-9.]*$/.test(p.headRef) &&
-    p.headRef===`chore/release-${headVersions.release}` && sameTuple(validTuple(p.versions),headVersions));
-  if(!entry) return false;
-  const allowed=new Set([...canonical,'CHANGELOG.md',`docs/versioning/releases/${headVersions.release}.md`,`docs/versioning/releases/v${headVersions.release}.md`]);
-  if(!paths.includes(canonical[0])||!paths.includes('CHANGELOG.md')||paths.some(path=>!allowed.has(path))) fail('Release candidate path is not allowed');
-  if(sameTuple(baseVersions,headVersions)) fail('Release candidate must change a version');
-  return true;
-}
 export function validateVersionImpact({pull,files,baseVersions,headVersions,policy={releaseCandidates:[]}}) {
   validTuple(baseVersions); validTuple(headVersions);
   const paths=changedPaths(files);
   const {type,scope,breaking,fields}=metadata(pull?.title,pull?.body);
-  if(trustedRelease(pull,paths,baseVersions,headVersions,policy))
-    return {backend:'none',frontend:'none',product:'none',releaseCandidate:true};
+  // Release automation remains disabled until BE-31 establishes a separately reviewed source.
+  // A base-tree policy cannot pin its own hash or safely authorize a descendant candidate.
+  if (!policy || Object.keys(policy).length!==1 || !Array.isArray(policy.releaseCandidates) || policy.releaseCandidates.length!==0)
+    fail('Release policy must remain empty until a verified release mechanism is implemented');
   if(!sameTuple(baseVersions,headVersions)||paths.includes(canonical[0])||paths.includes(canonical[1]))
-    fail('Unauthorized version change; only an exact trusted release candidate may edit release metadata');
-  if(scope==='release') fail('Release exemption requires exact trusted candidate');
+    fail('Unauthorized version change; release exemption disabled pending verified mechanism');
+  if(scope==='release') fail('Release exemption is disabled pending verified mechanism');
   const state=classify(paths), runtime=state.backend||state.frontend||state.sharedRuntime;
   const explicitBe=fields.get('Backend-Impact'), explicitFe=fields.get('Frontend-Impact');
   const primary=state.backend&&!state.frontend?'be':state.frontend&&!state.backend?'fe':undefined;
