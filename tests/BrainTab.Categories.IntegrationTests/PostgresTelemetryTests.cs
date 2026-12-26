@@ -18,6 +18,50 @@ namespace BrainTab.Categories.IntegrationTests;
 [NonParallelizable]
 public sealed class PostgresTelemetryTests
 {
+    [Test]
+    public async Task SaturatedPoolReportsUsageAndCapacityWithoutItsPrivateName()
+    {
+        await using var postgres = new PostgreSqlBuilder("postgres:17-alpine").Build();
+        await postgres.StartAsync();
+        var connection = new Npgsql.NpgsqlConnectionStringBuilder(postgres.GetConnectionString())
+            { MaxPoolSize = 1, ApplicationName = "private-pool-marker" };
+        var exported = new List<Metric>();
+        using var host = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("BRAINTAB_POSTGRESQL", "");
+            builder.ConfigureServices(services =>
+                services.AddOpenTelemetry().WithMetrics(m => m.AddInMemoryExporter(exported)));
+        });
+        var provider = host.Services.GetRequiredService<MeterProvider>();
+        var instruments = new System.Collections.Concurrent.ConcurrentDictionary<string, bool>();
+        using var listener = new System.Diagnostics.Metrics.MeterListener();
+        listener.InstrumentPublished = (instrument, _) =>
+        {
+            if (instrument.Meter.Name == "Npgsql") instruments.TryAdd(instrument.Name, true);
+        };
+        listener.Start();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        await using var source = Npgsql.NpgsqlDataSource.Create(connection.ConnectionString);
+        await using var held = await source.OpenConnectionAsync(timeout.Token);
+        var waiting = source.OpenConnectionAsync(timeout.Token).AsTask();
+        Assert.That(waiting.IsCompleted, Is.False);
+        Assert.That(provider.ForceFlush(), Is.True);
+        var names = exported.Where(m => m.MeterName == "Npgsql").Select(m => m.Name).ToArray();
+        await held.CloseAsync();
+        await using var recovered = await waiting;
+        await using var command = recovered.CreateCommand();
+        command.CommandText = "SELECT 1";
+        Assert.That(await command.ExecuteScalarAsync(timeout.Token), Is.EqualTo(1));
+        Assert.That(provider.ForceFlush(), Is.True);
+        var available = string.Join(", ", instruments.Keys.Order());
+        Assert.That(names, Does.Contain("db.client.connection.count"), available);
+        Assert.That(names, Does.Contain("db.client.connection.max"), available);
+        foreach (var metric in exported.Where(m => m.MeterName == "Npgsql"))
+            foreach (var point in metric.GetMetricPoints())
+                foreach (var tag in point.Tags)
+                    Assert.That(tag.Key, Is.AnyOf("db.client.connection.state", "db.system.name"));
+    }
+
     [TestCase(false)]
     [TestCase(true)]
     public async Task OneParameterizedCommandProducesOneSafeChildSpanAndMeasurement(bool fail)
