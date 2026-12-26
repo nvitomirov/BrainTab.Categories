@@ -1,0 +1,330 @@
+{
+  "title": "BrainTab pilot · Game overview",
+  "uid": "braintab-pilot-game",
+  "schemaVersion": 41,
+  "version": 1,
+  "editable": false,
+  "refresh": "30s",
+  "tags": [
+    "braintab",
+    "pilot"
+  ],
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "environment",
+        "label": "Environment",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "query": {
+          "query": "label_values(target_info, deployment_environment_name)",
+          "refId": "StandardVariableQuery"
+        },
+        "definition": "label_values(target_info, deployment_environment_name)",
+        "refresh": 2,
+        "includeAll": true,
+        "allValue": ".*",
+        "multi": false,
+        "current": {
+          "selected": true,
+          "text": "All",
+          "value": "$__all"
+        }
+      },
+      {
+        "name": "revision",
+        "label": "Revision",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "query": {
+          "query": "label_values(target_info{deployment_environment_name=~\"${environment:regex}\"}, service_version)",
+          "refId": "StandardVariableQuery"
+        },
+        "definition": "label_values(target_info{deployment_environment_name=~\"${environment:regex}\"}, service_version)",
+        "refresh": 2,
+        "includeAll": true,
+        "allValue": ".*",
+        "multi": false,
+        "current": {
+          "selected": true,
+          "text": "All",
+          "value": "$__all"
+        }
+      },
+      {
+        "name": "workload",
+        "label": "Traffic",
+        "type": "custom",
+        "query": "live,synthetic,mock",
+        "multi": false,
+        "includeAll": false,
+        "current": {
+          "selected": true,
+          "text": "live",
+          "value": "live"
+        },
+        "options": [
+          {
+            "text": "live",
+            "value": "live",
+            "selected": true
+          },
+          {
+            "text": "synthetic",
+            "value": "synthetic",
+            "selected": false
+          },
+          {
+            "text": "mock",
+            "value": "mock",
+            "selected": false
+          }
+        ]
+      }
+    ]
+  },
+  "links": [
+    {
+      "title": "Incident runbook",
+      "type": "link",
+      "url": "https://github.com/nvitomirov/BrainTab.Categories/blob/main/docs/observability/runbooks/README.md",
+      "targetBlank": true
+    },
+    {
+      "title": "Explore logs and traces",
+      "type": "link",
+      "url": "/explore",
+      "includeVars": true,
+      "keepTime": true
+    }
+  ],
+  "panels": [
+    {
+      "id": 1,
+      "title": "Open rooms (deduplicated)",
+      "description": "Shared persistent snapshots use max; phase is not yet retained by the local Collector.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 0
+      },
+      "targets": [
+        {
+          "expr": "max((game_rooms_active{workload=~\"${workload:regex}\"} and on(job,instance) target_info{deployment_environment_name=~\"${environment:regex}\",service_version=~\"${revision:regex}\"}))",
+          "legendFormat": "Open rooms (deduplicated)",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "No data",
+          "custom": {
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 2,
+      "title": "Connected players (deduplicated)",
+      "description": "No data when the selected exporter or dimensions are unavailable. Zero is a real observed sample.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 0
+      },
+      "targets": [
+        {
+          "expr": "max((game_players_connected{workload=~\"${workload:regex}\"} and on(job,instance) target_info{deployment_environment_name=~\"${environment:regex}\",service_version=~\"${revision:regex}\"}))",
+          "legendFormat": "Connected players (deduplicated)",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "No data",
+          "custom": {
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 3,
+      "title": "Committed game transitions since range start",
+      "description": "No data when the selected exporter or dimensions are unavailable. Zero is a real observed sample.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 8
+      },
+      "targets": [
+        {
+          "expr": "sum((increase(game_rooms_created_total{workload=~\"${workload:regex}\"}[$__range]) and on(job,instance) target_info{deployment_environment_name=~\"${environment:regex}\",service_version=~\"${revision:regex}\"}))",
+          "legendFormat": "rooms",
+          "refId": "A"
+        },
+        {
+          "expr": "sum((increase(game_games_started_total{workload=~\"${workload:regex}\"}[$__range]) and on(job,instance) target_info{deployment_environment_name=~\"${environment:regex}\",service_version=~\"${revision:regex}\"}))",
+          "legendFormat": "started",
+          "refId": "B"
+        },
+        {
+          "expr": "sum((increase(game_games_completed_total{workload=~\"${workload:regex}\"}[$__range]) and on(job,instance) target_info{deployment_environment_name=~\"${environment:regex}\",service_version=~\"${revision:regex}\"}))",
+          "legendFormat": "completed",
+          "refId": "C"
+        },
+        {
+          "expr": "sum((increase(game_games_abandoned_total{workload=~\"${workload:regex}\"}[$__range]) and on(job,instance) target_info{deployment_environment_name=~\"${environment:regex}\",service_version=~\"${revision:regex}\"}))",
+          "legendFormat": "abandoned",
+          "refId": "D"
+        },
+        {
+          "expr": "sum((increase(game_rounds_completed_total{workload=~\"${workload:regex}\"}[$__range]) and on(job,instance) target_info{deployment_environment_name=~\"${environment:regex}\",service_version=~\"${revision:regex}\"}))",
+          "legendFormat": "rounds",
+          "refId": "E"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "No data",
+          "custom": {
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 4,
+      "title": "Round transition delay",
+      "description": "No data when the selected exporter or dimensions are unavailable. Zero is a real observed sample.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 8
+      },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.50, sum by (le) ((rate(game_round_transition_delay_seconds_bucket{workload=~\"${workload:regex}\"}[$__rate_interval]) and on(job,instance) target_info{deployment_environment_name=~\"${environment:regex}\",service_version=~\"${revision:regex}\"})))",
+          "legendFormat": "p50",
+          "refId": "A"
+        },
+        {
+          "expr": "histogram_quantile(0.95, sum by (le) ((rate(game_round_transition_delay_seconds_bucket{workload=~\"${workload:regex}\"}[$__rate_interval]) and on(job,instance) target_info{deployment_environment_name=~\"${environment:regex}\",service_version=~\"${revision:regex}\"})))",
+          "legendFormat": "p95",
+          "refId": "B"
+        },
+        {
+          "expr": "histogram_quantile(0.99, sum by (le) ((rate(game_round_transition_delay_seconds_bucket{workload=~\"${workload:regex}\"}[$__rate_interval]) and on(job,instance) target_info{deployment_environment_name=~\"${environment:regex}\",service_version=~\"${revision:regex}\"})))",
+          "legendFormat": "p99",
+          "refId": "C"
+        },
+        {
+          "expr": "sum((increase(game_round_transition_delay_seconds_count{workload=~\"${workload:regex}\"}[$__range]) and on(job,instance) target_info{deployment_environment_name=~\"${environment:regex}\",service_version=~\"${revision:regex}\"}))",
+          "legendFormat": "samples",
+          "refId": "D"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "noValue": "No data",
+          "custom": {
+            "spanNulls": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "samples"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              },
+              {
+                "id": "custom.axisPlacement",
+                "value": "right"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 5,
+      "title": "Client errors reported",
+      "description": "No data when the selected exporter or dimensions are unavailable. Zero is a real observed sample.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 16
+      },
+      "targets": [
+        {
+          "expr": "sum((increase(client_events_total{workload=~\"${workload:regex}\",event=~\"round.answer_save_failed|signalr.resync_failed\"}[$__range]) and on(job,instance) target_info{deployment_environment_name=~\"${environment:regex}\",service_version=~\"${revision:regex}\"}))",
+          "legendFormat": "Client errors reported",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "No data",
+          "custom": {
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      }
+    }
+  ]
+}

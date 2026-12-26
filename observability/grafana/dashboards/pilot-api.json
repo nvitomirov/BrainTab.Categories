@@ -1,0 +1,342 @@
+{
+  "title": "BrainTab pilot · API performance",
+  "uid": "braintab-pilot-api",
+  "schemaVersion": 41,
+  "version": 1,
+  "editable": false,
+  "refresh": "30s",
+  "tags": [
+    "braintab",
+    "pilot"
+  ],
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "environment",
+        "label": "Environment",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "query": {
+          "query": "label_values(target_info, deployment_environment_name)",
+          "refId": "StandardVariableQuery"
+        },
+        "definition": "label_values(target_info, deployment_environment_name)",
+        "refresh": 2,
+        "includeAll": true,
+        "allValue": ".*",
+        "multi": false,
+        "current": {
+          "selected": true,
+          "text": "All",
+          "value": "$__all"
+        }
+      },
+      {
+        "name": "revision",
+        "label": "Revision",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "query": {
+          "query": "label_values(target_info{deployment_environment_name=~\"${environment:regex}\"}, service_version)",
+          "refId": "StandardVariableQuery"
+        },
+        "definition": "label_values(target_info{deployment_environment_name=~\"${environment:regex}\"}, service_version)",
+        "refresh": 2,
+        "includeAll": true,
+        "allValue": ".*",
+        "multi": false,
+        "current": {
+          "selected": true,
+          "text": "All",
+          "value": "$__all"
+        }
+      },
+      {
+        "name": "workload",
+        "label": "Traffic",
+        "type": "custom",
+        "query": "live,synthetic,mock",
+        "multi": false,
+        "includeAll": false,
+        "current": {
+          "selected": true,
+          "text": "live",
+          "value": "live"
+        },
+        "options": [
+          {
+            "text": "live",
+            "value": "live",
+            "selected": true
+          },
+          {
+            "text": "synthetic",
+            "value": "synthetic",
+            "selected": false
+          },
+          {
+            "text": "mock",
+            "value": "mock",
+            "selected": false
+          }
+        ]
+      }
+    ]
+  },
+  "links": [
+    {
+      "title": "Incident runbook",
+      "type": "link",
+      "url": "https://github.com/nvitomirov/BrainTab.Categories/blob/main/docs/observability/runbooks/README.md",
+      "targetBlank": true
+    },
+    {
+      "title": "Explore logs and traces",
+      "type": "link",
+      "url": "/explore",
+      "includeVars": true,
+      "keepTime": true
+    }
+  ],
+  "panels": [
+    {
+      "id": 1,
+      "title": "HTTP requests per second",
+      "description": "No data when the selected exporter or dimensions are unavailable. Zero is a real observed sample.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 0
+      },
+      "targets": [
+        {
+          "expr": "sum((rate(http_server_request_duration_seconds_count{workload=~\"${workload:regex}\"}[$__rate_interval]) and on(job,instance) target_info{deployment_environment_name=~\"${environment:regex}\",service_version=~\"${revision:regex}\"}))",
+          "legendFormat": "HTTP requests per second",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "noValue": "No data",
+          "custom": {
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 2,
+      "title": "Active requests",
+      "description": "No data when the selected exporter or dimensions are unavailable. Zero is a real observed sample.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 0
+      },
+      "targets": [
+        {
+          "expr": "sum((http_server_active_requests{workload=~\"${workload:regex}\"} and on(job,instance) target_info{deployment_environment_name=~\"${environment:regex}\",service_version=~\"${revision:regex}\"}))",
+          "legendFormat": "Active requests",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "No data",
+          "custom": {
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 3,
+      "title": "HTTP duration",
+      "description": "No data when the selected exporter or dimensions are unavailable. Zero is a real observed sample.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 8
+      },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.50, sum by (le) ((rate(http_server_request_duration_seconds_bucket{workload=~\"${workload:regex}\"}[$__rate_interval]) and on(job,instance) target_info{deployment_environment_name=~\"${environment:regex}\",service_version=~\"${revision:regex}\"})))",
+          "legendFormat": "p50",
+          "refId": "A"
+        },
+        {
+          "expr": "histogram_quantile(0.95, sum by (le) ((rate(http_server_request_duration_seconds_bucket{workload=~\"${workload:regex}\"}[$__rate_interval]) and on(job,instance) target_info{deployment_environment_name=~\"${environment:regex}\",service_version=~\"${revision:regex}\"})))",
+          "legendFormat": "p95",
+          "refId": "B"
+        },
+        {
+          "expr": "histogram_quantile(0.99, sum by (le) ((rate(http_server_request_duration_seconds_bucket{workload=~\"${workload:regex}\"}[$__rate_interval]) and on(job,instance) target_info{deployment_environment_name=~\"${environment:regex}\",service_version=~\"${revision:regex}\"})))",
+          "legendFormat": "p99",
+          "refId": "C"
+        },
+        {
+          "expr": "sum((increase(http_server_request_duration_seconds_count{workload=~\"${workload:regex}\"}[$__range]) and on(job,instance) target_info{deployment_environment_name=~\"${environment:regex}\",service_version=~\"${revision:regex}\"}))",
+          "legendFormat": "samples",
+          "refId": "D"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "noValue": "No data",
+          "custom": {
+            "spanNulls": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "samples"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              },
+              {
+                "id": "custom.axisPlacement",
+                "value": "right"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 4,
+      "title": "Game command duration",
+      "description": "No data when the selected exporter or dimensions are unavailable. Zero is a real observed sample.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 8
+      },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.50, sum by (le) ((rate(game_command_duration_seconds_bucket{workload=~\"${workload:regex}\"}[$__rate_interval]) and on(job,instance) target_info{deployment_environment_name=~\"${environment:regex}\",service_version=~\"${revision:regex}\"})))",
+          "legendFormat": "p50",
+          "refId": "A"
+        },
+        {
+          "expr": "histogram_quantile(0.95, sum by (le) ((rate(game_command_duration_seconds_bucket{workload=~\"${workload:regex}\"}[$__rate_interval]) and on(job,instance) target_info{deployment_environment_name=~\"${environment:regex}\",service_version=~\"${revision:regex}\"})))",
+          "legendFormat": "p95",
+          "refId": "B"
+        },
+        {
+          "expr": "histogram_quantile(0.99, sum by (le) ((rate(game_command_duration_seconds_bucket{workload=~\"${workload:regex}\"}[$__rate_interval]) and on(job,instance) target_info{deployment_environment_name=~\"${environment:regex}\",service_version=~\"${revision:regex}\"})))",
+          "legendFormat": "p99",
+          "refId": "C"
+        },
+        {
+          "expr": "sum((increase(game_command_duration_seconds_count{workload=~\"${workload:regex}\"}[$__range]) and on(job,instance) target_info{deployment_environment_name=~\"${environment:regex}\",service_version=~\"${revision:regex}\"}))",
+          "legendFormat": "samples",
+          "refId": "D"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "noValue": "No data",
+          "custom": {
+            "spanNulls": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "samples"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              },
+              {
+                "id": "custom.axisPlacement",
+                "value": "right"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 5,
+      "title": "Client save errors",
+      "description": "No data when the selected exporter or dimensions are unavailable. Zero is a real observed sample.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 16
+      },
+      "targets": [
+        {
+          "expr": "sum((increase(client_events_total{workload=~\"${workload:regex}\",event=\"round.answer_save_failed\"}[$__range]) and on(job,instance) target_info{deployment_environment_name=~\"${environment:regex}\",service_version=~\"${revision:regex}\"}))",
+          "legendFormat": "Client save errors",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "No data",
+          "custom": {
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      }
+    }
+  ]
+}

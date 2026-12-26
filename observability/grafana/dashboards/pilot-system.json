@@ -1,0 +1,278 @@
+{
+  "title": "BrainTab pilot · System overview",
+  "uid": "braintab-pilot-system",
+  "schemaVersion": 41,
+  "version": 1,
+  "editable": false,
+  "refresh": "30s",
+  "tags": [
+    "braintab",
+    "pilot"
+  ],
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "environment",
+        "label": "Environment",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "query": {
+          "query": "label_values(target_info, deployment_environment_name)",
+          "refId": "StandardVariableQuery"
+        },
+        "definition": "label_values(target_info, deployment_environment_name)",
+        "refresh": 2,
+        "includeAll": true,
+        "allValue": ".*",
+        "multi": false,
+        "current": {
+          "selected": true,
+          "text": "All",
+          "value": "$__all"
+        }
+      },
+      {
+        "name": "revision",
+        "label": "Revision",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "query": {
+          "query": "label_values(target_info{deployment_environment_name=~\"${environment:regex}\"}, service_version)",
+          "refId": "StandardVariableQuery"
+        },
+        "definition": "label_values(target_info{deployment_environment_name=~\"${environment:regex}\"}, service_version)",
+        "refresh": 2,
+        "includeAll": true,
+        "allValue": ".*",
+        "multi": false,
+        "current": {
+          "selected": true,
+          "text": "All",
+          "value": "$__all"
+        }
+      },
+      {
+        "name": "workload",
+        "label": "Traffic",
+        "type": "custom",
+        "query": "live,synthetic,mock",
+        "multi": false,
+        "includeAll": false,
+        "current": {
+          "selected": true,
+          "text": "live",
+          "value": "live"
+        },
+        "options": [
+          {
+            "text": "live",
+            "value": "live",
+            "selected": true
+          },
+          {
+            "text": "synthetic",
+            "value": "synthetic",
+            "selected": false
+          },
+          {
+            "text": "mock",
+            "value": "mock",
+            "selected": false
+          }
+        ]
+      }
+    ]
+  },
+  "links": [
+    {
+      "title": "Incident runbook",
+      "type": "link",
+      "url": "https://github.com/nvitomirov/BrainTab.Categories/blob/main/docs/observability/runbooks/README.md",
+      "targetBlank": true
+    },
+    {
+      "title": "Explore logs and traces",
+      "type": "link",
+      "url": "/explore",
+      "includeVars": true,
+      "keepTime": true
+    }
+  ],
+  "panels": [
+    {
+      "id": 1,
+      "title": "Collector scrape (infrastructure, unscoped)",
+      "description": "Collector availability is not application readiness. This infrastructure series has no application metadata.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 0
+      },
+      "targets": [
+        {
+          "expr": "up{job=\"collector\"}",
+          "legendFormat": "Collector scrape (infrastructure, unscoped)",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "No data",
+          "custom": {
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 2,
+      "title": "Working set",
+      "description": "No data when the selected exporter or dimensions are unavailable. Zero is a real observed sample.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 0
+      },
+      "targets": [
+        {
+          "expr": "sum((dotnet_process_memory_working_set_bytes{workload=~\"${workload:regex}\"} and on(job,instance) target_info{deployment_environment_name=~\"${environment:regex}\",service_version=~\"${revision:regex}\"}))",
+          "legendFormat": "Working set",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "noValue": "No data",
+          "custom": {
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 3,
+      "title": "HTTP active requests",
+      "description": "No data when the selected exporter or dimensions are unavailable. Zero is a real observed sample.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 8
+      },
+      "targets": [
+        {
+          "expr": "sum((http_server_active_requests{workload=~\"${workload:regex}\"} and on(job,instance) target_info{deployment_environment_name=~\"${environment:regex}\",service_version=~\"${revision:regex}\"}))",
+          "legendFormat": "HTTP active requests",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "No data",
+          "custom": {
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 4,
+      "title": "Worker stalls",
+      "description": "No data when the selected exporter or dimensions are unavailable. Zero is a real observed sample.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 8
+      },
+      "targets": [
+        {
+          "expr": "sum((worker_stalled{workload=~\"${workload:regex}\"} and on(job,instance) target_info{deployment_environment_name=~\"${environment:regex}\",service_version=~\"${revision:regex}\"}))",
+          "legendFormat": "Worker stalls",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "No data",
+          "custom": {
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 5,
+      "title": "Thread pool queue length",
+      "description": "No data when the selected exporter or dimensions are unavailable. Zero is a real observed sample.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 16
+      },
+      "targets": [
+        {
+          "expr": "sum((dotnet_thread_pool_queue_length{workload=~\"${workload:regex}\"} and on(job,instance) target_info{deployment_environment_name=~\"${environment:regex}\",service_version=~\"${revision:regex}\"}))",
+          "legendFormat": "Thread pool queue length",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "No data",
+          "custom": {
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      }
+    }
+  ]
+}
