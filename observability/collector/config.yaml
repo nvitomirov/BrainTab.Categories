@@ -15,6 +15,9 @@ processors:
     error_mode: propagate
     log_statements:
       - keep_keys(resource.attributes, ["service.name", "service.version", "deployment.environment.name", "service.instance.id"])
+      - 'delete_key(resource.attributes, "service.name") where resource.attributes["service.name"] != "obs-smoke"'
+      - 'delete_key(resource.attributes, "service.instance.id") where resource.attributes["service.instance.id"] != "smoke-instance"'
+      - 'delete_key(resource.attributes, "deployment.environment.name") where resource.attributes["deployment.environment.name"] != "local"'
       - 'delete_key(resource.attributes, "service.version") where resource.attributes["service.version"] != nil and not IsMatch(resource.attributes["service.version"], "^[a-f0-9]{7,40}$")'
       - keep_keys(log.attributes, ["workload"])
       - 'delete_key(log.attributes, "workload") where log.attributes["workload"] != "synthetic" and log.attributes["workload"] != "mock" and log.attributes["workload"] != "live"'
@@ -23,6 +26,9 @@ processors:
       - 'set(log.body, "[redacted]") where not IsMatch(log.body, "^Synthetic request [a-f0-9]{32}$")'
     metric_statements:
       - keep_keys(resource.attributes, ["service.name", "service.version", "deployment.environment.name", "service.instance.id"])
+      - 'delete_key(resource.attributes, "service.name") where resource.attributes["service.name"] != "obs-smoke"'
+      - 'delete_key(resource.attributes, "service.instance.id") where resource.attributes["service.instance.id"] != "smoke-instance"'
+      - 'delete_key(resource.attributes, "deployment.environment.name") where resource.attributes["deployment.environment.name"] != "local"'
       - 'delete_key(resource.attributes, "service.version") where resource.attributes["service.version"] != nil and not IsMatch(resource.attributes["service.version"], "^[a-f0-9]{7,40}$")'
       - keep_keys(datapoint.attributes, ["workload", "worker", "event"])
       - 'delete_key(datapoint.attributes, "event") where metric.name != "client_events_total" or (datapoint.attributes["event"] != "round.answer_save_failed" and datapoint.attributes["event"] != "signalr.resync_failed" and datapoint.attributes["event"] != "signalr.reconnected" and datapoint.attributes["event"] != "signalr.resync_completed" and datapoint.attributes["event"] != "performance.lcp" and datapoint.attributes["event"] != "performance.inp" and datapoint.attributes["event"] != "performance.cls")'
@@ -30,7 +36,11 @@ processors:
       - 'delete_key(datapoint.attributes, "worker") where datapoint.attributes["worker"] != "OutboxWorker" and datapoint.attributes["worker"] != "RoundExpirationWorker" and datapoint.attributes["worker"] != "RoomLifecycleWorker"'
     trace_statements:
       - keep_keys(resource.attributes, ["service.name", "service.version", "deployment.environment.name", "service.instance.id"])
+      - 'delete_key(resource.attributes, "service.name") where resource.attributes["service.name"] != "obs-smoke"'
+      - 'delete_key(resource.attributes, "service.instance.id") where resource.attributes["service.instance.id"] != "smoke-instance"'
+      - 'delete_key(resource.attributes, "deployment.environment.name") where resource.attributes["deployment.environment.name"] != "local"'
       - 'delete_key(resource.attributes, "service.version") where resource.attributes["service.version"] != nil and not IsMatch(resource.attributes["service.version"], "^[a-f0-9]{7,40}$")'
+      - 'set(span.name, "redacted") where span.name != "obs-smoke"'
       - 'set(span.status.message, "")'
       - keep_keys(span.attributes, ["workload"])
       - 'delete_key(span.attributes, "workload") where span.attributes["workload"] != "synthetic" and span.attributes["workload"] != "mock" and span.attributes["workload"] != "live"'

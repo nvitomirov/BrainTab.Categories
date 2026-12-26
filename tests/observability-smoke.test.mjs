@@ -64,7 +64,7 @@ function fixture(fault) {
       }
       assert.equal(pathname, prefix + 'tempo/api/traces/' + span.traceId);
       const stored = fault === 'privacy' ? span : {
-        name: span.name, traceId: fault === 'trace' ? 'wrong' : span.traceId,
+        name: 'redacted', traceId: fault === 'trace' ? 'wrong' : span.traceId,
       };
       return Response.json({ batches: [{ scopeSpans: [{ spans: [stored] }] }] });
     },
@@ -207,4 +207,14 @@ test('CI waits for active gauge expiry and requires a healthy collector scrape',
   await assert.rejects(verifySignals({ ...options, expiry: true, request: async (url, init) =>
     new URL(url).searchParams.get('query')?.startsWith('absent(')
       ? Response.json({ data: { result: [] } }) : original(url, init) }), /Prometheus metric expiry/);
+});
+
+test('smoke challenges resource values and a free-text span name', async () => {
+  const { options, posts } = fixture();
+  await verifySignals(options);
+  const trace = posts['/v1/traces'].resourceSpans[0];
+  for (const key of ['service.name', 'service.instance.id', 'deployment.environment.name']) {
+    assert.match(trace.resource.attributes.find(a => a.key === key).value.stringValue, /obs-forbidden-marker/);
+  }
+  assert.match(trace.scopeSpans[0].spans[0].name, /obs-forbidden-marker/);
 });

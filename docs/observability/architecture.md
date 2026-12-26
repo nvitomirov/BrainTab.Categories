@@ -110,3 +110,11 @@ Allowed values are `round.answer_save_failed`, `signalr.resync_failed`,
 unlabelled total. The isolated probe queries Prometheus through Grafana and
 expects three known events and two unlabelled events. It checks dimension
 filtering, not end-to-end browser ingestion or a production capacity limit.
+
+The isolated Collector accepts only the probe's fixed identity values
+(`obs-smoke`, `smoke-instance`, `local`). Unexpected values are removed
+from all three signals. The trace probe deliberately uses forbidden
+resource values and an arbitrary operation name. The Tempo response must
+contain the same trace ID with the operation replaced by `redacted` and
+no marker anywhere in the response. This restricted synthetic profile does
+not define the identities or permissions of a hosted application.

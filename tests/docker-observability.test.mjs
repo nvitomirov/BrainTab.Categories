@@ -93,3 +93,16 @@ test('local collector restricts service revisions before all three exports and c
   }
   assert.ok(config.includes('set(span.status.message, "")'), 'trace status message can contain free text');
 });
+
+test('synthetic identity dimensions and operation names have bounded values', () => {
+  const config = readFileSync(new URL('../observability/collector/config.yaml', import.meta.url), 'utf8');
+  for (const signal of ['log', 'metric', 'trace']) {
+    const rules = config.split(signal + '_statements:')[1].split(/\n    \w/)[0];
+    for (const [key, allowed] of [['service.name', 'obs-smoke'], ['deployment.environment.name', 'local'],
+      ['service.instance.id', 'smoke-instance']]) {
+      assert.ok(rules.includes('delete_key(resource.attributes, "' + key + '") where resource.attributes["' +
+        key + '"] != "' + allowed + '"'), signal + ' exports an unrestricted ' + key);
+    }
+  }
+  assert.ok(config.includes('set(span.name, "redacted") where span.name != "obs-smoke"'));
+});

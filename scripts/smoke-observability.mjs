@@ -20,8 +20,9 @@ function sample() {
     attribute('service.name', 'obs-smoke'), attribute('deployment.environment.name', 'local'),
     attribute('service.instance.id', 'smoke-instance'), attribute('service.version', marker + '-version'),
   ] };
+  const untrustedResource = { attributes: resource.attributes.map(({ key }) => attribute(key, marker + '-' + key)) };
   const attributes = [attribute('workload', marker + '-' + traceId), attribute('test.private', marker)];
-  const span = { traceId, spanId, attributes, name: 'obs-smoke', kind: 2,
+  const span = { traceId, spanId, attributes, name: marker + '-operation', kind: 2,
     status: { code: 2, message: marker + '-status' },
     startTimeUnixNano: String(now - 1_000_000n), endTimeUnixNano: timeUnixNano };
   const record = { traceId, spanId, attributes, timeUnixNano, body: { stringValue: line } };
@@ -38,7 +39,7 @@ function sample() {
     })),
   } };
   return { traceId, value, line, payloads: {
-    traces: { resourceSpans: [{ resource, scopeSpans: [{ spans: [span] }] }] },
+    traces: { resourceSpans: [{ resource: untrustedResource, scopeSpans: [{ spans: [span] }] }] },
     logs: { resourceLogs: [{ resource, scopeLogs: [{ logRecords: [record, privateRecord] }] }] },
     metrics: { resourceMetrics: [{ resource, scopeMetrics: [{ metrics: [metric, counter] }] }] },
   } };
@@ -106,7 +107,7 @@ export async function verifySignals({ collector, grafana, password, request = fe
     });
   await poll('Tempo trace', proxy + 'tempo/api/traces/' + traceId, data =>
     (data.batches ?? data.resourceSpans)?.some(batch => batch.scopeSpans?.some(scope =>
-      scope.spans?.some(span => span.name === 'obs-smoke' &&
+      scope.spans?.some(span => span.name === 'redacted' &&
         [traceId, Buffer.from(traceId, 'hex').toString('base64')].includes(span.traceId)))));
   if (expiry) {
     // A missing series alone could mean an outage. Require an active scrape.
