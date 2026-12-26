@@ -20,10 +20,32 @@ async function inspect(page: Page, screen: string) {
           const box = control.getBoundingClientRect();
           return box.width > 1 && box.height > 1 && (box.left < -1 || box.right > root.clientWidth + 1);
         }).map(control => control.getAttribute('aria-label') || control.tagName);
-        return { overflow: root.scrollWidth - root.clientWidth, outside };
+        const overflow = root.scrollWidth - root.clientWidth;
+        // Stretch only human-readable text. Keep icon ligatures and hidden text intact.
+        // Restore synchronously before React can process another event.
+        const changed = new Map<Text, string>();
+        let expandedOverflow: number;
+        try {
+          for (const element of document.querySelectorAll('h1, h2, h3, button, label')) {
+            if (element.getBoundingClientRect().width < 1) continue;
+            const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+            for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+              if (!(node instanceof Text) || changed.has(node) || !/\p{L}{4}/u.test(node.data)) continue;
+              if (node.parentElement?.closest('[aria-hidden="true"], .sr-only, [class*="material-symbols"]')) continue;
+              changed.set(node, node.data);
+              node.data += ' dodatno';
+            }
+          }
+          expandedOverflow = root.scrollWidth - root.clientWidth;
+        } finally {
+          for (const [node, original] of changed) node.data = original;
+        }
+        return { overflow, outside, expandedOverflow, labels: changed.size };
       });
       expect.soft(report.overflow, screen + ' document at ' + width).toBeLessThanOrEqual(1);
       expect.soft(report.outside, screen + ' controls at ' + width).toEqual([]);
+      expect.soft(report.labels, screen + ' needs visible text to expand at ' + width).toBeGreaterThan(0);
+      expect.soft(report.expandedOverflow, screen + ' longer labels at ' + width).toBeLessThanOrEqual(1);
     });
   }
   await page.setViewportSize({ width: 320, height: 640 });
