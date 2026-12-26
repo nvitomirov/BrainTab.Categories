@@ -106,7 +106,14 @@ answering, reviewing and results series include explicit zeros. Closed and
 finished rooms do not count as active. An unsuccessful poll suppresses samples
 until a fresh database read succeeds. Restarting does not increment counters.
 
-If reporters overlap during handover, take the maximum per database and phase
+During overlap, enabled instances compete for the database-local PostgreSQL
+session advisory lock (1112686932, 10). Only its owner reads and emits samples.
+The winner holds one dedicated unpooled connection. Standbys retry on the next
+interval. Use a direct or session-affine database endpoint for this optional
+reporter. Transaction pooling is incompatible with session locks. Budget one
+extra connection for the leader and transient connections during election.
+
+For historical samples that overlap during handover, take the maximum per database and phase
 within one environment, never the sum of replica snapshots. Use a separate
 maximum for the connected-player gauge. Do not attach identifiers to either.
 

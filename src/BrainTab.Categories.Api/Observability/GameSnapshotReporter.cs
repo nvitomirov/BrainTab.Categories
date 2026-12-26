@@ -35,20 +35,47 @@ internal sealed class GameSnapshotReporter(IServiceScopeFactory scopes, IConfigu
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(seconds));
         do
         {
-            Snapshot? next = null;
             try
             {
-                using var limit = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
-                limit.CancelAfter(TimeSpan.FromSeconds(5));
                 await using var scope = scopes.CreateAsyncScope();
                 var db = scope.ServiceProvider.GetRequiredService<CategoriesDbContext>();
-                next = await CollectAsync(db, clock.GetUtcNow(), limit.Token);
+                // One physical session owns both the advisory lock and the reads.
+                // Closing it releases the lock even when collection is cancelled.
+                var settings = new NpgsqlConnectionStringBuilder(db.Database.GetConnectionString())
+                {
+                    Pooling = false,
+                    Multiplexing = false
+                };
+                db.Database.SetConnectionString(settings.ConnectionString);
+                using (var limit = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken))
+                {
+                    limit.CancelAfter(TimeSpan.FromSeconds(5));
+                    await db.Database.OpenConnectionAsync(limit.Token);
+                    var elected = await db.Database.SqlQueryRaw<bool>(
+                        "SELECT pg_try_advisory_lock(1112686932, 10) AS \"Value\"")
+                        .SingleAsync(limit.Token);
+                    if (!elected) continue;
+                }
+
+                try
+                {
+                    do
+                    {
+                        using var limit = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+                        limit.CancelAfter(TimeSpan.FromSeconds(5));
+                        var next = await CollectAsync(db, clock.GetUtcNow(), limit.Token);
+                        Volatile.Write(ref current, next);
+                    } while (await timer.WaitForNextTickAsync(stoppingToken));
+                }
+                finally
+                {
+                    Volatile.Write(ref current, null);
+                }
             }
             catch (Exception error) when (error is NpgsqlException or TimeoutException or OperationCanceledException)
             {
-                // A failed read produces no observations, not an empty database.
+                // A failed poll leaves no readings. Retry election on the next interval.
             }
-            Volatile.Write(ref current, next);
         } while (await timer.WaitForNextTickAsync(stoppingToken));
     }
 
