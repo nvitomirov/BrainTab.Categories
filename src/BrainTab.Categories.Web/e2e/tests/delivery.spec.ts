@@ -1,4 +1,5 @@
-import { acknowledgeDelivery, acknowledgementSummary } from '../helpers/acknowledge';
+import { setTimeout as delay } from 'node:timers/promises';
+import { acknowledgeDelivery, acknowledgementSummary, trialPauseMs } from '../helpers/acknowledge';
 import { expect, test } from '../fixtures/players';
 import type { Room } from '../../src/api/rooms';
 import { type Delivery, deliverySummary, firstStartReceipt, observedDelivery, receiptSummary, roundEventOrigin } from '../helpers/events';
@@ -6,9 +7,12 @@ import { type Delivery, deliverySummary, firstStartReceipt, observedDelivery, re
 // Only expand the isolated PR trial. Each game gets three fresh contexts.
 const trials = process.env.GITHUB_EVENT_NAME === 'pull_request' ? 10 : 1;
 const games: Delivery[][] = [];
+let previousStart: number | undefined;
 const acknowledgements: (number | null)[] = [];
 for (let trial = 1; trial <= trials; trial++) {
   test('OBS-09 two subscribers receive and display the committed start #' + trial, async ({ host, guest, third, baseURL }, info) => {
+    await delay(trialPauseMs(previousStart, performance.now()));
+    previousStart = performance.now();
     const room = await host.createRoom();
     await guest.join(room.roomCode);
     await third.followInvitation(room, 'Mila');
@@ -51,7 +55,11 @@ for (let trial = 1; trial <= trials; trial++) {
         const origin = new URL(baseURL!);
         if (origin.hostname !== '127.0.0.1') throw new Error('Expected disposable loopback origin');
         acknowledgementMs = await acknowledgeDelivery(process.env.GITHUB_SHA!, observation,
-          (path, init) => fetch(new URL(path, origin), init), () => performance.now() - before);
+          async (path, init) => {
+            const response = await fetch(new URL(path, origin), init);
+            if (response.status !== 202) console.warn('Delivery acknowledgement HTTP status', response.status);
+            return response;
+          }, () => performance.now() - before);
         expect.soft(acknowledgementMs).not.toBeNull();
       }
       return { ...observation, acknowledgementMs };

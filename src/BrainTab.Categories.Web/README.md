@@ -251,3 +251,9 @@ The acknowledgement duration runs from visible display to the HTTP 202
 response, including the batch delay. Missing responses never count as zero.
 The dashboard also checks the two aggregate event counts. This synthetic
 trial does not enable live tracking or establish a production percentile.
+
+Room starts in the isolated trial are spaced at least 12 seconds apart to
+share the diagnostic receiver with automatic client samples. Pacing happens
+before room creation and is excluded from all observed durations. The
+receiver limit, retry policy and requirement for every confirmation remain
+unchanged.

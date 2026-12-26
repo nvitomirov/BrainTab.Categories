@@ -157,3 +157,17 @@ test('the acknowledgement measures the successful response separately and never 
   assert.deepEqual(acknowledgementSummary([70, null, 55]), { acknowledged: 2, acknowledgementP95Ms: 70 });
   assert.deepEqual(acknowledgementSummary([null]), { acknowledged: 0, acknowledgementP95Ms: null });
 });
+
+test('the delivery trial leaves capacity for automatic diagnostics in every one-minute window', async () => {
+  const { trialPauseMs } = await import('../src/BrainTab.Categories.Web/e2e/helpers/acknowledge.ts');
+  assert.equal(trialPauseMs(undefined, 0), 0);
+  const starts = [];
+  for (let i = 0; i < 10; i++) {
+    const now = (starts.at(-1) ?? 0) + 4000;
+    starts.push(now + trialPauseMs(starts.at(-1), now));
+  }
+  for (const start of starts) {
+    assert.ok(starts.filter(t => t >= start && t < start + 60000).length <= 6);
+  }
+  assert.equal(trialPauseMs(500, 15500), 0);
+});

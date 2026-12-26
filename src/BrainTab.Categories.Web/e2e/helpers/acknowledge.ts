@@ -30,3 +30,9 @@ export function acknowledgementSummary(times: (number | null)[]) {
   const summary = receiptSummary(times);
   return { acknowledged: times.length - summary.missing, acknowledgementP95Ms: summary.p95Ms };
 }
+
+// Bound synthetic room starts outside the observed command-to-display
+// interval. Leave room for automatic diagnostics from all three clients.
+export function trialPauseMs(previous: number | undefined, now: number) {
+  return previous === undefined ? 0 : Math.max(0, 12000 - (now - previous));
+}
