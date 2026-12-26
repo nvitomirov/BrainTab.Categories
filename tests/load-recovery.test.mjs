@@ -43,3 +43,11 @@ test('selects a bounded reproducible reconnect cohort from unique players', () =
   assert.throws(()=>parseConfiguration({...base,LOAD_ROOMS:'60',LOAD_SPIKE_ROOMS:'120'}));
   assert.throws(()=>parseConfiguration({...base,LOAD_SPIKE_ROOMS:'3'}));
 });
+
+test('recovery observations retain latency and count missing observations on failed attempts', async () => {
+  const s=createScenario('recovery');
+  await recordAttempt(s,'recoveries',async()=>true);
+  await assert.rejects(recordAttempt(s,'recoveries',async()=>{throw new Error('offline');}));
+  assert.equal(s.recoveryLatencyMs.length,1);
+  assert.equal(s.missingLatency.recovery,1);
+});
