@@ -10,6 +10,17 @@ public sealed partial class AnonymousSessionTests
     [Test, NonParallelizable]
     public async Task CorrelationSeparatesCommittedCommandsFromReplaysAndConflicts()
     {
+        var counts = new System.Collections.Concurrent.ConcurrentQueue<(string Name, long Count, int Dimensions)>();
+        using var listener = new System.Diagnostics.Metrics.MeterListener();
+        listener.InstrumentPublished = (instrument, current) =>
+        {
+            if (instrument.Meter.Name == "BrainTab.Categories.Game" &&
+                instrument.Name is "game_started_total" or "game_rooms_created_total")
+                current.EnableMeasurementEvents(instrument);
+        };
+        listener.SetMeasurementEventCallback<long>((instrument, value, tags, _) =>
+            counts.Enqueue((instrument.Name, value, tags.Length)));
+        listener.Start();
         var original = Console.Out;
         using var output = new StringWriter();
         var id = Guid.NewGuid();
@@ -47,6 +58,10 @@ public sealed partial class AnonymousSessionTests
         }
         finally { Console.SetOut(original); }
 
+        Assert.That(counts.Where(item => item.Name == "game_started_total").Sum(item => item.Count), Is.EqualTo(1));
+        Assert.That(counts.Where(item => item.Name == "game_rooms_created_total").Sum(item => item.Count),
+            Is.EqualTo(2), "A replay and a conflict must not create rooms");
+        Assert.That(counts.All(item => item.Dimensions == 0), Is.True);
         Assert.That(output.ToString(), Does.Not.Contain("Paris"));
         var all = output.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Select(line => JsonSerializer.Deserialize<JsonElement>(line))
