@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { accessSync, readFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync, accessSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 const directory = fileURLToPath(new URL('../docker/', import.meta.url));
 const overlay = 'compose.observability.yaml';
@@ -171,4 +174,81 @@ EOF
   assert.match(result, /capacity-verified/);
   assert.match(result, /age-verified/);
   assert.match(result, /size-verified/);
+});
+
+test('Collector trace sampling preserves aggregate counters and strips free text from each output', async () => {
+  const source = readFileSync(new URL('../observability/collector/config.yaml', import.meta.url), 'utf8');
+  const overlayConfig = readFileSync(new URL('../docker/compose.observability.yaml', import.meta.url), 'utf8');
+  const image = overlayConfig.match(/image: (otel\/opentelemetry-collector-contrib:[\d.]+)/)[1];
+  const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8', timeout: 90000 }).trim();
+  const timeUnixNano = String(BigInt(Date.now()) * 1000000n);
+  const spans = Array.from({ length: 8 }, (_, index) => ({
+    traceId: (index + 1).toString(16).repeat(32), spanId: (index + 1).toString(16).repeat(16),
+    name: 'obs-smoke', startTimeUnixNano: timeUnixNano, endTimeUnixNano: timeUnixNano,
+    events: [{ name: 'private-event', timeUnixNano, attributes: [
+      { key: 'note', value: { stringValue: 'private-details' } },
+    ] }],
+  }));
+  const inputs = {
+    traces: { resourceSpans: [{ scopeSpans: [{ spans }] }] },
+    logs: { resourceLogs: [{ scopeLogs: [{ logRecords: [{
+      timeUnixNano, severityText: 'private-severity', body: { stringValue: 'private-body' },
+    }] }] }] },
+    metrics: { resourceMetrics: [{ scopeMetrics: [{ metrics: [{
+      name: 'client_events_total', description: 'private-description',
+      sum: { aggregationTemporality: 2, isMonotonic: true, dataPoints: [{ timeUnixNano, asInt: '8' }] },
+    }] }] }] },
+  };
+  const observations = [];
+  for (const percentage of [100, 0]) {
+    const dir = mkdtempSync(join(tmpdir(), 'braintab-sampler-'));
+    let id;
+    try {
+      // Preserve all receivers, processors and pipeline ordering. Capture only
+      // the final exports in a private directory unique to this container.
+      const prefix = source.split('\nexporters:')[0].replace('sampling_percentage: 100',
+        'sampling_percentage: ' + percentage);
+      const pipelines = source.slice(source.indexOf('\nservice:')).replace(/exporters: \[.+\]/g, 'exporters: [file]');
+      writeFileSync(join(dir, 'config.yaml'), prefix +
+        '\nexporters:\n  file:\n    path: /probe/signals.json\n' + pipelines);
+      id = docker('run', '-d', '--rm', '--read-only', '--security-opt=no-new-privileges',
+        '--user', process.getuid() + ':' + process.getgid(), '--mount', 'type=bind,src=' + dir + ',dst=/probe',
+        '-p', '127.0.0.1::4318', image, '--config=/probe/config.yaml');
+      const address = docker('port', id, '4318/tcp');
+      assert.match(address, /^127\.0\.0\.1:\d+$/);
+      for (const [signal, payload] of Object.entries(inputs)) {
+        let response;
+        for (let attempt = 0; attempt < 20; attempt++) {
+          response = await fetch('http://' + address + '/v1/' + signal, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, redirect: 'error',
+            body: JSON.stringify(payload), signal: AbortSignal.timeout(2000),
+          }).catch(() => null);
+          if (response) break;
+          await sleep(200);
+        }
+        assert.equal(response?.status, 200, signal + ' ingestion');
+        const reply = await response.json();
+        assert.ok(!Object.entries(reply.partialSuccess ?? {}).some(([k, v]) => k.startsWith('rejected') && Number(v)));
+      }
+      // Graceful shutdown flushes the batch processor before inspecting zero spans.
+      docker('stop', id);
+      id = undefined;
+      const raw = readFileSync(join(dir, 'signals.json'), 'utf8');
+      const batches = raw.trim().split('\n').map(line => JSON.parse(line));
+      const records = batches.flatMap(b => b.resourceLogs ?? []).flatMap(r => r.scopeLogs).flatMap(s => s.logRecords);
+      const exported = batches.flatMap(b => b.resourceSpans ?? []).flatMap(r => r.scopeSpans).flatMap(s => s.spans);
+      const metrics = batches.flatMap(b => b.resourceMetrics ?? []).flatMap(r => r.scopeMetrics).flatMap(s => s.metrics);
+      assert.equal(records.length, 1);
+      assert.equal(metrics.length, 1);
+      assert.equal(metrics[0].name, 'client_events_total');
+      assert.equal(metrics[0].sum.dataPoints.length, 1);
+      const count = Number(metrics[0].sum.dataPoints[0].asInt);
+      console.log('Sampling %d%%, exported spans %d, counter %d', percentage, exported.length, count);
+      observations.push({ spans: exported.length, count, leaks: [...new Set(raw.match(/private-[a-z]+/g) ?? [])] });
+    } finally {
+      try { if (id) docker('stop', id); }
+      finally { rmSync(dir, { recursive: true, force: true }); }
+    }
+  }
+  assert.deepEqual(observations, [{ spans: 8, count: 8, leaks: [] }, { spans: 0, count: 8, leaks: [] }]);
 });
