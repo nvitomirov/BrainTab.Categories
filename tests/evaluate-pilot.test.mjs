@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
 import {readFileSync} from 'node:fs';
 import {evaluateReport} from '../scripts/evaluate-pilot.mjs';
 
@@ -47,4 +49,32 @@ test('Node proxy metrics and synthetic fixtures cannot certify a real pilot',()=
   const result=evaluateReport(r);
   assert.equal(result.status,'insufficient');assert.equal(result.pilotAcceptable,false);
   assert.equal(metrics(result).lobbyLatency.status,'insufficient');
+});
+
+test('otherwise passing samples do not erase incomplete scope or scenario',()=>{
+  const r=fixture('pass');r.complete=false;
+  assert.equal(evaluateReport(r).status,'insufficient');
+  r.complete=true;r.scenarios[0].complete=false;
+  assert.equal(evaluateReport(r).status,'insufficient');
+});
+test('empty denominators and scenario set are insufficient',()=>{
+  const r=fixture('pass');
+  r.scenarios[0].commands={expected:0,attempted:0,succeeded:0,timedOut:0,missing:0,intentionalRejected:10};
+  r.scenarios[0].commandLatencyMs=[];
+  assert.equal(metrics(evaluateReport(r)).commands.status,'insufficient');
+  r.scenarios=[];
+  assert.equal(evaluateReport(r).status,'insufficient');
+});
+test('nearest-rank percentile with nonconstant unsorted samples and no source mutation',()=>{
+  const r=fixture('pass');
+  r.scenarios[0].eventLatencyMs=[10000,...Array.from({length:19},(_,i)=>1900-i*100)];
+  const samples=[...r.scenarios[0].eventLatencyMs];
+  const m=metrics(evaluateReport(r)).eventLatency;
+  assert.equal(m.p95,1900);assert.equal(m.p99,10000);assert.equal(m.status,'pass');
+  assert.deepEqual(r.scenarios[0].eventLatencyMs,samples);
+});
+test('malformed invocation returns exit 1 without echoing input path',()=>{
+  const cli=fileURLToPath(new URL('../scripts/evaluate-pilot.mjs',import.meta.url));
+  const result=spawnSync(process.execPath,[cli,'/synthetic-path-does-not-exist/private-report.json'],{encoding:'utf8'});
+  assert.equal(result.status,1);assert.doesNotMatch(result.stderr,/private-report/);
 });
