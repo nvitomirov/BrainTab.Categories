@@ -127,3 +127,21 @@ policy. The 48-hour-old block must disappear and the 12-hour-old and recent
 blocks must remain. A second restart uses a test-only one-byte retention
 target to check removal under size pressure. This does not simulate a full
 host disk, measure daily production growth or change the Compose limits.
+
+### Sampling and metadata checks
+
+The isolated profile drops span events, including attributes, and clears free
+text from log severity labels and metric descriptions. Numeric severity and
+the metric value remain available. The Docker test sends the same eight
+synthetic spans, one log and a counter of eight to fresh Collectors at 100%
+and 0% sampling. It retains the configured processors in their original order
+and replaces the network exporters with three separate temporary files.
+Check for eight and zero exported spans respectively, a counter of eight in
+both runs and no synthetic private text in any file. The regular smoke also
+checks the original exporters against Grafana and the three stores.
+
+The daily growth test creates two consecutive UTC days of synthetic samples,
+one gauge value per minute. It measures allocated block bytes after each
+import on a new tmpfs before compaction or retention. Report both increments
+with the sample count. They exclude the WAL, replicas and later compaction.
+Do not size a hosted deployment from this small single-series fixture.

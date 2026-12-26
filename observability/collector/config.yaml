@@ -11,9 +11,15 @@ processors:
     check_interval: 1s
     limit_mib: 192
     spike_limit_mib: 48
+  filter/events:
+    error_mode: propagate
+    traces:
+      spanevent:
+        - 'name != nil'
   transform:
     error_mode: propagate
     log_statements:
+      - 'set(log.severity_text, "")'
       - keep_keys(resource.attributes, ["service.name", "service.version", "deployment.environment.name", "service.instance.id"])
       - 'delete_key(resource.attributes, "service.name") where resource.attributes["service.name"] != "obs-smoke"'
       - 'delete_key(resource.attributes, "service.instance.id") where resource.attributes["service.instance.id"] != "smoke-instance"'
@@ -25,6 +31,7 @@ processors:
       # text must never reach storage, even if every attribute is safe.
       - 'set(log.body, "[redacted]") where not IsMatch(log.body, "^Synthetic request [a-f0-9]{32}$")'
     metric_statements:
+      - 'set(metric.description, "")'
       - keep_keys(resource.attributes, ["service.name", "service.version", "deployment.environment.name", "service.instance.id"])
       - 'delete_key(resource.attributes, "service.name") where resource.attributes["service.name"] != "obs-smoke"'
       - 'delete_key(resource.attributes, "service.instance.id") where resource.attributes["service.instance.id"] != "smoke-instance"'
@@ -85,5 +92,5 @@ service:
       exporters: [prometheus]
     traces:
       receivers: [otlp]
-      processors: [memory_limiter, transform, probabilistic_sampler, batch]
+      processors: [memory_limiter, filter/events, transform, probabilistic_sampler, batch]
       exporters: [otlp/tempo]
