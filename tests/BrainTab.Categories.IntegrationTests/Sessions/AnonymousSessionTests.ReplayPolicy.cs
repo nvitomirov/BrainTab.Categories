@@ -27,13 +27,13 @@ public sealed partial class AnonymousSessionTests
         var boundary = issued.AddSeconds(10);
         var command = new { commandId = Guid.NewGuid(), answer = "Niš" };
         string token, otherToken, receipt;
-        Guid participant;
+        Guid participant, otherParticipant;
         Game game;
         using (var app = new SessionApp(connection, clock))
         using (var anonymous = CreateClient(app))
         {
             (participant, token) = await CreateProfileAsync(anonymous, "Boundary host");
-            (_, otherToken) = await CreateProfileAsync(anonymous, "Boundary peer");
+            (otherParticipant, otherToken) = await CreateProfileAsync(anonymous, "Boundary peer");
             using var host = CreateClient(app, token);
             using var guest = CreateClient(app, otherToken);
             game = await StartForAnswersAsync(host, guest);
@@ -62,12 +62,23 @@ public sealed partial class AnonymousSessionTests
         }
         using var conflict = await owner.PutAsJsonAsync(game.Answers + "/city", new { command.commandId, answer = "Different" });
         Assert.That(conflict.StatusCode, Is.EqualTo(HttpStatusCode.Conflict));
+        using var separate = await peer.PutAsJsonAsync(game.Answers + "/city", new { command.commandId, answer = "Oslo" });
+        separate.EnsureSuccessStatusCode();
+        var separateResult = await separate.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.That(separateResult.GetProperty("answer").GetString(), Is.EqualTo("Oslo"));
+        var ownerView = await owner.GetFromJsonAsync<JsonElement>(game.Room);
+        Assert.That(ownerView.GetProperty("round").GetProperty("myAnswers")[0].GetProperty("answer").GetString(), Is.EqualTo("Rim"));
         var count = await setup.Database.SqlQuery<long>($"""
             SELECT count(*) AS "Value" FROM room_command_receipts
             WHERE participant_id = {participant} AND command_id = {command.commandId}
             """).SingleAsync();
         Assert.That(count, Is.EqualTo(1));
-        TestContext.Progress.WriteLine("BE-28 current behavior: original receipt replayed immediately before, at and after the synthetic boundary; no duplicate receipt, newer draft intact and peer saw no private answer. No finite replay policy was enforced.");
+        var peerCount = await setup.Database.SqlQuery<long>($"""
+            SELECT count(*) AS "Value" FROM room_command_receipts
+            WHERE participant_id = {otherParticipant} AND command_id = {command.commandId}
+            """).SingleAsync();
+        Assert.That(peerCount, Is.EqualTo(1));
+        TestContext.Progress.WriteLine("BE-28 current behavior: original receipt replayed immediately before, at and after the synthetic boundary; one receipt per participant, newer draft intact and distinct peer command scoped separately. No finite replay policy was enforced.");
     }
 
     [Test]
@@ -89,7 +100,7 @@ public sealed partial class AnonymousSessionTests
               ({Guid.NewGuid()}, 'GameStarted', jsonb_build_object(), {cutoff.AddDays(-2)}, {cutoff}, 1, NULL, NULL),
               ({Guid.NewGuid()}, 'GameStarted', jsonb_build_object(), {cutoff.AddDays(-2)}, {cutoff.AddTicks(10)}, 1, NULL, NULL),
               ({Guid.NewGuid()}, 'GameStarted', jsonb_build_object(), {cutoff.AddDays(-2)}, NULL, 0, NULL, NULL),
-              ({Guid.NewGuid()}, 'GameStarted', jsonb_build_object(), {cutoff.AddDays(-2)}, NULL, 1, {cutoff.AddDays(2)}, NULL),
+              ({Guid.NewGuid()}, 'GameStarted', jsonb_build_object(), {cutoff.AddDays(-2)}, {cutoff.AddSeconds(-4)}, 1, {cutoff.AddDays(2)}, NULL),
               ({Guid.NewGuid()}, 'GameStarted', jsonb_build_object(), {cutoff.AddDays(-2)}, {cutoff.AddSeconds(-3)}, 1, NULL, {cutoff.AddSeconds(-1)})
             """);
         const string rows = "SELECT to_jsonb(m)::text AS \"Value\" FROM outbox_messages m ORDER BY id";
