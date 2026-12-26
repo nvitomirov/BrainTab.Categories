@@ -1,0 +1,273 @@
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { pathToFileURL } from 'node:url';
+import { writeFileSync } from 'node:fs';
+import os from 'node:os';
+
+const integer = (value, fallback, min, max) => {
+  const number = value === undefined ? fallback : Number(value);
+  if (!Number.isSafeInteger(number) || number < min || number > max) throw new Error('Invalid load configuration');
+  return number;
+};
+export function parseConfiguration(env) {
+  if (env.LOAD_DISPOSABLE !== 'yes') throw new Error('Explicit disposable environment acknowledgement required');
+  const origin = new URL(env.LOAD_ORIGIN || 'http://127.0.0.1:8080');
+  if (!['localhost', '127.0.0.1', '[::1]'].includes(origin.hostname)) throw new Error('Load must use loopback');
+  if (origin.protocol !== 'http:' || origin.pathname !== '/' || origin.search || origin.hash || origin.username || origin.password) throw new Error('Expected an HTTP loopback origin');
+  return { origin: origin.origin, rooms: integer(env.LOAD_ROOMS, 2, 2, 100), playersPerRoom: 4,
+    durationMs: integer(env.LOAD_DURATION_MS, 30_000, 30_000, 1_800_000),
+    rampMs: integer(env.LOAD_RAMP_MS, 1000, 0, 600_000),
+    reconnectFraction: .075, scope: 'disposable-loopback-node-http-signalr' };
+}
+const counters = () => ({ expected: 0, attempted: 0, succeeded: 0, timedOut: 0, missing: 0, intentionalRejected: 0 });
+export function createScenario(name) {
+  return { name, commands: counters(), recoveries: counters(), commandLatencyMs: [],
+    eventLatencyMs: [], transitionLatencyMs: [], lobbyLatencyMs: [],
+    missingLatency: { command: 0, event: 0, transition: 0, lobby: 0 },
+    errors: [], integrityViolations: [], complete: false };
+}
+export async function recordAttempt(scenario, kind, action, intentionalRejected = false) {
+  const group = scenario[kind], start = performance.now();
+  if (intentionalRejected) {
+    const result = await action();
+    group.intentionalRejected++;
+    return result;
+  }
+  group.expected++; group.attempted++;
+  try {
+    const result = await action();
+    group.succeeded++;
+    if (kind === 'commands') scenario.commandLatencyMs.push(performance.now() - start);
+    return result;
+  } catch (error) {
+    if (['TimeoutError', 'AbortError'].includes(error.name)) group.timedOut++;
+    if (kind === 'commands') scenario.missingLatency.command++;
+    scenario.errors.push({ kind, reason: error.name === 'TimeoutError' ? 'timeout' : 'failed' });
+    throw error;
+  }
+}
+export function summarizeLatency(samples) {
+  const sorted = [...samples].sort((a,b) => a-b);
+  const at = q => sorted.length ? sorted[Math.ceil(q * sorted.length)-1] : null;
+  return { count: sorted.length, p50: at(.5), p95: at(.95), p99: at(.99) };
+}
+export function chooseReconnects(size, fraction) {
+  if (!Number.isSafeInteger(size) || size < 1 || fraction < .05 || fraction > .10) throw new Error('Invalid reconnect cohort');
+  const n = Math.max(1, Math.round(size * fraction));
+  return new Set(Array.from({length:n}, (_,i) => Math.floor(i*size/n)));
+}
+const command = () => ({ commandId: crypto.randomUUID() });
+async function poll(fn, ms = 45_000) {
+  const end = performance.now() + ms;
+  while (performance.now() < end) {
+    const value = await fn();
+    if (value) return value;
+    await sleep(100);
+  }
+  throw new DOMException('Timed out waiting for state', 'TimeoutError');
+}
+function invariant(s, condition, label) {
+  if (!condition) {
+    s.integrityViolations.push(label);
+    throw new Error(label);
+  }
+}
+export async function runLoad(configuration, revision, { restart } = {}) {
+  const s = createScenario('baseline');
+  const report = { schemaVersion: 1, revision, configuration: { ...configuration,
+    logicalCpus: os.cpus().length, totalMemoryBytes: os.totalmem() },
+    scenarios: [s], complete: false, observed: { maxConcurrentRooms: 0, completedRounds: 0, lobbySetupMs: [], restart: 'not-run', deadlineTransitions: 0 },
+    limitations: ['Node HTTP response and SignalR receipt measurements are not browser presentation times',
+      'No pending-Outbox crash claim without controlled dispatcher evidence',
+      'Worker/DB resource metrics require a separately configured local monitoring stack'] };
+  // Validate the exact local application before creating any profiles.
+  const ready = await fetch(configuration.origin + '/api/health/ready', { redirect: 'error', signal: AbortSignal.timeout(10_000) });
+  const health = await ready.json();
+  if (!ready.ok || health.status !== 'ready' || health.revision !== revision) throw new Error('Unexpected local revision/readiness');
+  const { HubConnectionBuilder, HubConnectionState, LogLevel } = createRequire(
+    new URL('../src/BrainTab.Categories.Web/package.json', import.meta.url))('@microsoft/signalr');
+  const rooms = [];
+  const cohort = chooseReconnects(configuration.rooms * 4, configuration.reconnectFraction);
+  async function call(path, actor, method = 'GET', body, count = method !== 'GET') {
+    const action = async () => {
+      const headers = { 'Content-Type': 'application/json' };
+      if (actor.cookie) headers.Cookie = actor.cookie;
+      headers['X-Game-Tab'] = actor.tab;
+      const response = await fetch(new URL(path, configuration.origin), { method, headers, redirect: 'error',
+        body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(10_000) });
+      if (!response.ok) throw new Error('Unexpected HTTP status ' + response.status);
+      const data = await response.json();
+      if (path === '/api/profile' && method === 'POST') {
+        actor.cookie = response.headers.getSetCookie().find(v=>v.startsWith('__Host-braintab-session='))?.split(';')[0];
+        assert.ok(actor.cookie);
+        actor.id = data.playerId;
+      }
+      return data;
+    };
+    return count ? recordAttempt(s, 'commands', action) : action();
+  }
+  async function connect(room, actor) {
+    actor.hub = new HubConnectionBuilder().withUrl(configuration.origin + '/hubs/game',
+      { headers: { Cookie: actor.cookie } }).configureLogging(LogLevel.None).build();
+    for (const event of ['GameStarted', 'RoundStarted', 'ResultsReady', 'RoundReviewStarted', 'AnswersSubmitted']) {
+      actor.hub.on(event, payload => {
+        if (String(payload.roomId).toLowerCase() !== String(room.id).toLowerCase()) {
+          s.integrityViolations.push('cross-room-event');
+          return;
+        }
+        actor.events.push({ event, roundId: String(payload.roundId).toLowerCase(), time: performance.now() });
+      });
+    }
+    await actor.hub.start();
+    assert.equal((await actor.hub.invoke('TakeOver', room.code, actor.tab)).subscribed, true);
+    actor.heartbeat = setInterval(() => {
+      if (actor.hub.state === HubConnectionState.Connected) void actor.hub.invoke('Heartbeat').catch(() => {});
+    }, 10_000);
+  }
+  async function waitEvent(room, event, roundId, from, measure = true) {
+    await Promise.all(room.actors.map(async actor => {
+      try {
+        const receipt = await poll(() => actor.events.find(e => e.event === event &&
+          e.roundId === String(roundId).toLowerCase() && e.time >= from));
+        if (measure) s.eventLatencyMs.push(receipt.time - from);
+      } catch (error) { s.missingLatency.event++; throw error; }
+    }));
+  }
+  async function recover(room, actor, stop = true) {
+    await recordAttempt(s, 'recoveries', async () => {
+      if (stop) await actor.hub.stop();
+      if (actor.hub.state !== HubConnectionState.Disconnected) await actor.hub.stop();
+      await actor.hub.start();
+      assert.equal((await actor.hub.invoke('Resume', room.code, actor.tab)).subscribed, true);
+      const snapshot = await call(room.path, actor);
+      invariant(s, snapshot.currentPlayerId === actor.id && snapshot.roomId === room.id, 'wrong-personalized-recovery');
+    });
+  }
+  async function setup(index) {
+    const room = { actors: Array.from({length:4}, (_, player) => ({tab:crypto.randomUUID(), events:[], index: index*4+player})) };
+    rooms.push(room);
+    await Promise.all(room.actors.map(actor=>call('/api/profile',actor,'POST',{ nickname:'Load '+String(actor.index).padStart(4,'0'),avatar:'fox' })));
+    const [host,...guests] = room.actors;
+    const started = performance.now();
+    const created = await call('/api/rooms',host,'POST',{...command(),configuration:{playerCapacity:4,roundDurationSeconds:30,columns:[{id:'city',name:'City'}]}});
+    room.code=created.snapshot.roomCode; room.id=created.snapshot.roomId; room.path='/api/rooms/'+room.code;
+    await connect(room,host);
+    for (const guest of guests) {
+      await call(room.path+'/join',guest,'POST',command());
+      await connect(room,guest);
+    }
+    const lobby=await call(room.path,host);
+    invariant(s,lobby.members.length===4 && lobby.members.every(member=>room.actors.some(a=>a.id===member.playerId)),'incorrect-membership');
+    // This measures creation/join/read setup, not browser lobby rendering.
+    report.observed.lobbySetupMs.push(performance.now()-started);
+    s.missingLatency.lobby++;
+    const sent=performance.now();
+    room.snapshot=(await call(room.path+'/start',host,'POST',command())).snapshot;
+    await waitEvent(room,'GameStarted',room.snapshot.round.roundId,sent);
+  }
+  async function playRound(room, deadline, first) {
+    const round=room.snapshot.round, path=room.path+'/rounds/'+round.roundId;
+    await Promise.all(room.actors.map(async (actor,i)=>{
+      const answer=round.letter+'load'+i;
+      const save={...command(), answer};
+      await call(path+'/answers/city',actor,'PUT',save);
+      if (first && cohort.has(actor.index)) await recover(room,actor);
+      const view=await call(room.path,actor);
+      invariant(s,view.round.myAnswers?.length===1 && view.round.myAnswers[0].answer===answer,'lost-or-nonprivate-answer');
+      await call(path+'/answers/city',actor,'PUT',save);
+    }));
+    // Let one round reach the deadline to measure transition lag, rather than label an early submit as a deadline sample.
+    let reviewStart=performance.now();
+    if (!deadline) {
+      for (const actor of room.actors) {
+        reviewStart=performance.now();
+        const body=command();
+        const reply=await call(path+'/submit',actor,'POST',body);
+        assert.deepEqual(await call(path+'/submit',actor,'POST',body),reply);
+      }
+    }
+    await waitEvent(room,'RoundReviewStarted',round.roundId,reviewStart,!deadline);
+    if (deadline) {
+      const observed=Date.now()-Date.parse(round.endsAt);
+      if (observed < 0) s.missingLatency.transition++;
+      else { s.transitionLatencyMs.push(observed); report.observed.deadlineTransitions++; }
+    }
+    let from=performance.now();
+    for(const actor of room.actors) {
+      const view=await call(room.path,actor);
+      invariant(s,view.phase==='reviewing','unexpected-review-phase');
+      for(const answer of view.round.review.answers.filter(a=>a.canVote)) {
+        const body={...command(),columnId:'city',accepted:true};
+        const votePath=path+'/reviews/'+answer.answerId+'/votes';
+        from=performance.now();
+        const reply=await call(votePath,actor,'POST',body);
+        assert.deepEqual(await call(votePath,actor,'POST',body),reply);
+      }
+    }
+    await waitEvent(room,'ResultsReady',round.roundId,from);
+    const results=await call(path+'/results',room.actors[0]);
+    invariant(s,results.players.length===4 && new Set(results.players.map(p=>p.playerId)).size===4 &&
+      results.players.every(p=>room.actors.some(a=>a.id===p.playerId) && p.total===10 && p.cells.length===1 && p.cells[0].points===10),
+      'incorrect-or-duplicate-scores');
+    report.observed.completedRounds++;
+    let nextFrom=performance.now();
+    for(const actor of room.actors) { nextFrom=performance.now(); await call(path+'/continue',actor,'POST',command()); }
+    room.snapshot=await poll(async()=>{
+      const view=await call(room.path,room.actors[0]);
+      return view.phase==='answering' && view.round.number===round.number+1 ? view:null;
+    });
+    await waitEvent(room,'RoundStarted',room.snapshot.round.roundId,nextFrom);
+  }
+  try {
+    // Concurrent launch ramp: each room starts gameplay as soon as its setup completes.
+    const endsAt=performance.now()+configuration.rampMs+configuration.durationMs;
+    let activeRooms=0;
+    const runs=Array.from({length:configuration.rooms},(_,i)=>(async()=>{
+      await sleep(Math.round(i*configuration.rampMs/configuration.rooms));
+      await setup(i);
+      activeRooms++;
+      report.observed.maxConcurrentRooms=Math.max(report.observed.maxConcurrentRooms,activeRooms);
+      const room=rooms.find(r=>r.actors[0].index===i*4);
+      try {
+        await playRound(room,i===0,true);
+        while(performance.now()<endsAt) await playRound(room,false,false);
+      } finally { activeRooms--; }
+    })());
+    const outcomes=await Promise.allSettled(runs);
+    if(outcomes.some(o=>o.status==='rejected')) s.errors.push({kind:'scenario',reason:'one-or-more-rooms-failed'});
+    if (restart && outcomes.every(o=>o.status==='fulfilled')) {
+      const before=rooms.map(room=>({room,snapshot:room.snapshot}));
+      await restart();
+      report.observed.restart='api-restart-after-round';
+      for (const {room,snapshot} of before) {
+        await Promise.all(room.actors.map(a=>recover(room,a)));
+        const view=await call(room.path,room.actors[0]);
+        invariant(s,view.round.roundId===snapshot.round.roundId,'round-changed-after-restart');
+      }
+    }
+    s.complete=outcomes.every(o=>o.status==='fulfilled') && s.integrityViolations.length===0;
+  } catch { s.errors.push({kind:'scenario',reason:'recovery-or-load-failed'}); }
+  finally {
+    for (const room of rooms) {
+      for (const actor of room.actors) clearInterval(actor.heartbeat);
+      await Promise.allSettled(room.actors.map(a=>a.hub?.stop()));
+      if(room.code) {
+        await call(room.path+'/finish',room.actors[0],'POST',command(),false).catch(()=>{});
+        await Promise.allSettled(room.actors.map(a=>call(room.path+'/leave',a,'POST',command(),false)));
+      }
+    }
+    report.complete=s.complete;
+    s.latencySummary=Object.fromEntries(['command','event','transition','lobby'].map(k=>[k,summarizeLatency(s[k+'LatencyMs'])]));
+  }
+  return report;
+}
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const c=parseConfiguration(process.env);
+  if (!/^[0-9a-f]{40}$/.test(process.env.DEPLOY_REVISION || '')) throw new Error('DEPLOY_REVISION required');
+  const report=await runLoad(c,process.env.DEPLOY_REVISION);
+  const output=JSON.stringify(report,null,2);
+  if(process.env.LOAD_REPORT) writeFileSync(process.env.LOAD_REPORT,output+'\n');
+  console.log(output);
+  if(!report.complete) process.exitCode=1;
+}
