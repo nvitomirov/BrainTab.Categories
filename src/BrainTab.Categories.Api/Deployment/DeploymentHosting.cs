@@ -1,4 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Reflection;
+using System.Text.RegularExpressions;
 using System.Text;
 using System.Text.Json;
 using BrainTab.Categories.Api.Contracts;
@@ -42,7 +44,22 @@ internal static class DeploymentHosting
     private static ProbeResponse Probe(string status, DeploymentVersions versions)
         => new(status, versions.Revision, versions.ReleaseVersion, versions.BackendVersion, versions.FrontendVersion);
     internal static string Revision(IConfiguration configuration)
-        => ValidateRevision(configuration["BRAINTAB_BUILD_REVISION"] ?? configuration["RENDER_GIT_COMMIT"]);
+        => ValidateRevision(configuration["BRAINTAB_BUILD_REVISION"] ?? configuration["RENDER_GIT_COMMIT"] ?? CompiledRevision());
+
+    internal static string CompiledRevision()
+    {
+        const string marker = "+sha.";
+        var version = typeof(Program).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        var offset = version?.LastIndexOf(marker, StringComparison.Ordinal) ?? -1;
+        return offset >= 0 ? ValidateRevision(version![(offset + marker.Length)..]) : "unknown";
+    }
+
+    internal static string PublicReleaseVersion()
+    {
+        var release = Versions(new ConfigurationBuilder().Build()).ReleaseVersion;
+        return release is { Length: > 0 and <= 64 } && Regex.IsMatch(release, @"^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$",
+            RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50)) ? release : "unknown";
+    }
 
     internal static bool IsCommitSha([NotNullWhen(true)] string? value)
         => value is { Length: 40 } && value.All(char.IsAsciiHexDigit);
