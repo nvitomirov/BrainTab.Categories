@@ -8,6 +8,7 @@ import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { isReady } from './deploy-render.mjs';
 import { verifySignals } from './smoke-observability.mjs';
+import { probeValue, hasProbeValue } from './monitoring-failure-probe.mjs';
 import { cleanupGame, eventually, smokeGame, verifyPersistedGame } from './smoke-render.mjs';
 
 const project = 'obs16-' + randomBytes(8).toString('hex');
@@ -70,10 +71,10 @@ async function sendTrace(collector) {
   return { traceId, accepted: !!response?.ok && !(Number(reply.partialSuccess?.rejectedSpans) > 0) };
 }
 
-async function sendMetric(collector) {
+async function sendMetric(collector, phase) {
   const now = String(BigInt(Date.now()) * 1_000_000n);
   const body = { resourceMetrics: [{ resource, scopeMetrics: [{ metrics: [{
-    name: 'obs16_scrape_probe', gauge: { dataPoints: [{ timeUnixNano: now, asDouble: 17 }] }
+    name: 'obs16_scrape_probe', gauge: { dataPoints: [{ timeUnixNano: now, asDouble: probeValue(phase) }] }
   }] }] }] };
   const response = await boundedFetch(collector + '/v1/metrics', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
@@ -99,9 +100,9 @@ async function traceStatus(grafana, traceId) {
     [traceId, Buffer.from(traceId, 'hex').toString('base64')].includes(span.traceId)) };
 }
 
-async function metricStatus(grafana) {
+async function metricStatus(grafana, phase) {
   const result = await query(grafana, 'prometheus', '/api/v1/query?query=obs16_scrape_probe');
-  return { status: result.status, retrieved: result.data?.data?.result?.some(row => Number(row.value?.[1]) === 17) ?? false };
+  return { status: result.status, retrieved: hasProbeValue(result.data, probeValue(phase)) };
 }
 
 async function expectUnavailable(read) {
@@ -178,11 +179,11 @@ try {
   started = performance.now();
   compose('stop', 'tempo', 'prometheus');
   const stoppedTrace = await sendTrace(collector);
-  const stoppedMetric = await sendMetric(collector);
+  const stoppedMetric = await sendMetric(collector, 'outage');
   assert.equal(stoppedTrace.accepted, true);
   assert.equal(stoppedMetric, true);
   const traceOutage = await expectUnavailable(() => traceStatus(grafana, stoppedTrace.traceId));
-  const metricsOutage = await expectUnavailable(() => metricStatus(grafana));
+  const metricsOutage = await expectUnavailable(() => metricStatus(grafana, 'outage'));
   assert.equal(traceOutage.retrieved, false);
   assert.equal(metricsOutage.retrieved, false);
 
@@ -212,9 +213,9 @@ try {
   const newTrace = await sendTrace(collector);
   assert.equal(newTrace.accepted, true);
   await eventually(async () => (await traceStatus(grafana, newTrace.traceId)).retrieved, 30_000);
-  const newMetric = await sendMetric(collector);
+  const newMetric = await sendMetric(collector, 'recovery');
   assert.equal(newMetric, true);
-  await eventually(async () => (await metricStatus(grafana)).retrieved, 30_000);
+  await eventually(async () => (await metricStatus(grafana, 'recovery')).retrieved, 30_000);
   const afterFull = await traceStatus(grafana, fullTrace.traceId);
   const afterStopped = await traceStatus(grafana, stoppedTrace.traceId);
   mark('recovered', started, { freshTraceAndMetric: true,

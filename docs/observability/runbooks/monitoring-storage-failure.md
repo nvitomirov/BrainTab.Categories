@@ -36,8 +36,9 @@ The rehearsal verifies:
 5. Release the fill file and restart the stopped services. Verify queryable fresh telemetry,
    then query the two synthetic outage traces and count how many are still absent at the
    recovery read. Absence is a bounded observation, not a permanent data-loss assertion;
-   retried batches may arrive later. A fresh metric sample is verified independently of
-   the earlier sample received while scraping was off.
+   retried batches may arrive later. A distinct recovery metric value is required, independently of
+   the earlier sample received while scraping was off; the regression test rejects
+   the retained outage value.
 6. Record durations for baseline, resource exhaustion, service outage/game/restart and
    recovery, accepted and retrievable test signals, test revision and cleanup. Do not infer
    production loss rates, storage budgets, or RTO from CI. All fixtures, names, accounts

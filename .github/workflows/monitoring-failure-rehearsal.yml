@@ -5,6 +5,8 @@ on:
     paths:
       - '.github/workflows/monitoring-failure-rehearsal.yml'
       - 'scripts/test-monitoring-failures.mjs'
+      - 'scripts/monitoring-failure-probe.mjs'
+      - 'tests/monitoring-failure-probe.test.mjs'
 permissions:
   contents: read
 jobs:
@@ -23,6 +25,7 @@ jobs:
           node-version: '24'
       - run: npm ci --prefix src/BrainTab.Categories.Web
       - run: node --check scripts/test-monitoring-failures.mjs
+      - run: node --test tests/monitoring-failure-probe.test.mjs
       - name: Build isolated candidate
         run: docker build --build-arg "BUILD_REVISION=$DEPLOY_REVISION" -f docker/render/Dockerfile -t "$BRAINTAB_TEST_IMAGE" .
       - name: Exercise bounded storage, store and scrape outage with game recovery
