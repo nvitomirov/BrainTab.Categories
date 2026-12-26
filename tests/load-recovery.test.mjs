@@ -35,3 +35,11 @@ test('selects a bounded reproducible reconnect cohort from unique players', () =
   assert.deepEqual([...chooseReconnects(400, .075)], [...chooseReconnects(400, .075)]);
   assert.throws(() => chooseReconnects(8, .5));
 });
+
+ test('spike is opt-in and bounded to total disposable capacity', () => {
+  const base={LOAD_ORIGIN:'http://127.0.0.1:8080',LOAD_DISPOSABLE:'yes',LOAD_ROOMS:'2'};
+  assert.equal(parseConfiguration(base).spikeRooms,0);
+  assert.equal(parseConfiguration({...base,LOAD_SPIKE_ROOMS:'4',LOAD_DURATION_MS:'120000',LOAD_SPIKE_DURATION_MS:'30000'}).spikeRooms,4);
+  assert.throws(()=>parseConfiguration({...base,LOAD_ROOMS:'60',LOAD_SPIKE_ROOMS:'120'}));
+  assert.throws(()=>parseConfiguration({...base,LOAD_SPIKE_ROOMS:'3'}));
+});
