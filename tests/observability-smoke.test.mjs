@@ -138,7 +138,8 @@ test('CI validates the merged config, interrupts Tempo and always removes its pr
     calls.push(args);
     if (args.includes('port')) return '127.0.0.1:41000';
   };
-  const verify = async () => {
+  const verify = async options => {
+    assert.equal(options.expiry, probes === 0);
     if (++probes === 2) throw new Error('Tempo trace: HTTP 502');
   };
   await runSmoke(run, { ci: true, verify });
@@ -186,4 +187,24 @@ test('measure only the isolated project before and after the probe and still rem
   assert.equal(result.loki.deltaBytes, 0);
   await assert.rejects(runSmoke(run, { verify, sample: () => { throw new Error('unavailable'); } }), /unavailable/);
   assert.equal(steps.at(-1), 'down');
+});
+
+test('CI waits for active gauge expiry and requires a healthy collector scrape', async () => {
+  const { options } = fixture();
+  const original = options.request;
+  let checks = 0;
+  options.request = async (url, init) => {
+    const query = new URL(url).searchParams.get('query');
+    if (query?.startsWith('absent(')) {
+      assert.equal(query, 'absent(braintab_smoke_value) and on() (up{job="collector"} == 1)');
+      checks++;
+      return Response.json({ data: { result: checks === 1 ? [] : [{ value: [1, '1'] }] } });
+    }
+    return original(url, init);
+  };
+  await verifySignals({ ...options, expiry: true });
+  assert.equal(checks, 2, 'expiry must be observed after the original sample');
+  await assert.rejects(verifySignals({ ...options, expiry: true, request: async (url, init) =>
+    new URL(url).searchParams.get('query')?.startsWith('absent(')
+      ? Response.json({ data: { result: [] } }) : original(url, init) }), /Prometheus metric expiry/);
 });

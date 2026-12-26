@@ -44,13 +44,13 @@ function sample() {
   } };
 }
 
-export async function verifySignals({ collector, grafana, password, request = fetch, attempts = 45, delay = 1000 }) {
+export async function verifySignals({ collector, grafana, password, request = fetch, attempts = 45, delay = 1000, expiry = false }) {
   const { traceId, value, line, payloads } = sample();
   const auth = 'Basic ' + Buffer.from('admin:' + password).toString('base64');
-  async function poll(label, url, matches, payload) {
+  async function poll(label, url, matches, payload, limit = attempts, pause = delay) {
     let reason = 'no matching data';
-    for (let i = 0; i < attempts; i++) {
-      if (i) await sleep(delay);
+    for (let i = 0; i < limit; i++) {
+      if (i) await sleep(pause);
       let data;
       try {
         const response = await request(url, {
@@ -108,6 +108,13 @@ export async function verifySignals({ collector, grafana, password, request = fe
     (data.batches ?? data.resourceSpans)?.some(batch => batch.scopeSpans?.some(scope =>
       scope.spans?.some(span => span.name === 'obs-smoke' &&
         [traceId, Buffer.from(traceId, 'hex').toString('base64')].includes(span.traceId)))));
+  if (expiry) {
+    // A missing series alone could mean an outage. Require an active scrape.
+    const query = 'absent(' + metricName + ') and on() (up{job="collector"} == 1)';
+    await poll('Prometheus metric expiry', proxy + 'prometheus/api/v1/query?query=' + encodeURIComponent(query),
+      data => data.data?.result?.some(row => Number(row.value?.[1]) === 1),
+      undefined, delay ? 77 : attempts, delay * 5);
+  }
 }
 
 function docker(args, env) {
@@ -168,7 +175,7 @@ export async function runSmoke(run = docker, { ci = false, verify = verifySignal
     const endpoints = { password, grafana: endpoint('grafana', '3000'), collector: endpoint('collector', '4318') };
     const before = sample?.(project);
     const started = performance.now();
-    await verify(endpoints);
+    await verify({ ...endpoints, expiry: ci });
     if (sample) {
       const after = sample(project);
       const elapsedSeconds = (performance.now() - started) / 1000;
@@ -181,7 +188,7 @@ export async function runSmoke(run = docker, { ci = false, verify = verifySignal
     if (ci) {
       compose('stop', 'tempo');
       try {
-        await verify({ ...endpoints, attempts: 15 });
+        await verify({ ...endpoints, expiry: false, attempts: 15 });
         throw new Error('expected missing Tempo trace');
       } catch (error) {
         if (!/^Tempo trace: (HTTP 5\d\d|unavailable or invalid response)$/.test(error.message)) throw error;
