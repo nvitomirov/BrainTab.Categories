@@ -10,7 +10,12 @@
 4. Review component ownership, compatibility and recovery instructions. Run the complete checks. Merge after approval, then verify the resulting main SHA and publish its annotated tag and GitHub Release.
 5. From main, dispatch Deploy Categories with `release=v0.1.0` and `deploy_service=true` once tag support exists. Check the backup, migration result, Render revision, browser version and a two-player game. Record the result. If this deployment fails, keep the tag and follow [recovery](rollback.md).
 
-## Normal release
+The original v0.1.0 annotated tag and successful SHA-based test deployment
+are reconciled in the [historical evidence appendix](releases/0.1.0.md#historical-evidence-reconciliation).
+Do not repeat the deployment or move the existing tag to fill missing evidence.
+A missing GitHub Release record needs explicit publication approval for the
+same tag; the historical API/FE tuple and rollback compatibility have separate
+unverified boundaries.\n\n## Normal release
 
 ```mermaid
 flowchart TD
