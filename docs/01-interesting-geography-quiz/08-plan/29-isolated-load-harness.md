@@ -1,0 +1,29 @@
+# Isolated load and recovery harness
+
+The BE-08 runner is intentionally separate from hosted smoke tests. Never send its traffic to Render or any shared service. The CLI requires an explicit disposable acknowledgement, an exact revision, and an HTTP loopback origin; redirects are rejected for HTTP commands.
+
+## Run
+
+On a Docker-capable isolated machine, from the repository root:
+
+```sh
+export DEPLOY_REVISION=$(git rev-parse HEAD)
+npm ci --prefix src/BrainTab.Categories.Web
+docker build --build-arg "BUILD_REVISION=$DEPLOY_REVISION" -f docker/render/Dockerfile -t categories-load:test .
+node --test tests/load-recovery.test.mjs
+node scripts/test-load-recovery.mjs
+```
+
+The wrapper creates a random private network, temporary PostgreSQL, a loopback-only port and an API with 512 MiB and one CPU. Only its named containers and network are removed. The default is two four-player rooms for at least 30 seconds. The PR workflow runs this modest smoke, not the full pilot trial. Increase gradually with `LOAD_ROOMS`, `LOAD_DURATION_MS`, and `LOAD_RAMP_MS` if the isolated machine can handle the workload. The proposed baseline is 100 rooms, 4 players, a ten-minute ramp and 30 minutes at steady load:
+
+```sh
+LOAD_ROOMS=100 LOAD_DURATION_MS=1800000 LOAD_RAMP_MS=600000 node scripts/test-load-recovery.mjs
+```
+
+Start smaller and stop if resources are constrained. The upper bound is 100 rooms. A 2–3× spike above 100 requires a reviewed capacity plan; this runner does not silently raise that cap. These trials use synthetic answers and never existing player data.
+
+## Evidence contract
+
+`load-report.json` records schema version 1, exact revision, configuration/limits, scenario counters and raw latency samples, missing sample counts, sanitized errors and integrity failures. Counters represent observed expected-success commands and reconnect attempts: attempted includes timeouts, expected includes missing planned attempts if known. Intentional rejection is separate. An interrupted/incomplete scenario cannot establish the success rate for unattempted traffic. The sample command and event timestamps are monotonic elapsed times on one client process. Event receipt latency is a command-to-SignalR-receipt approximation, not event-to-browser-render latency. Lobby setup time is reported separately and never counts as a browser display sample. The deadline sample is measured after the review event, not a deliberately early submit. For a small cohort rounding selects at least one actor; report the actual cohort size before generalizing its percentage. Numeric latency summaries use nearest rank and empty sets produce null percentiles.
+
+The harness checks personalized saved answers, idempotent submit/vote replay, round advancement, independent membership, cross-room event leakage and four unique ten-point scores. It rehearses an API restart between rounds using the same disposable database. It does not claim an abrupt restart with pending Outbox messages; the test lacks a controlled pending-delivery gate. A real browser, a controlled crash and a monitoring stack for DB/worker resource metrics are separate outstanding evidence. No pilot SLO pass is established by the smoke alone.
