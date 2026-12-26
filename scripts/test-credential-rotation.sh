@@ -10,6 +10,8 @@ db="$prefix-db"
 image="$prefix-backup"
 uid="$(id -u):$(id -g)"
 revision="$(git rev-parse HEAD)"
+: "${DEP09_NPGSQL_PUBLISH:?Publish the Npgsql rehearsal helper first}"
+test -f "$DEP09_NPGSQL_PUBLISH/RotationProbe.dll"
 admin="$(openssl rand -hex 24)"
 old_migrator="$(openssl rand -hex 24)"
 new_migrator="$(openssl rand -hex 24)"
@@ -46,6 +48,7 @@ fi
 echo 'New certificate pin matches; stale pin rejected (SHA-256, not a production Dockerfile build).'
 # Build/pull before making an isolated network; no host ports are published.
 docker pull postgres:17-alpine >/dev/null
+docker pull mcr.microsoft.com/dotnet/runtime:10.0 >/dev/null
 docker build -f docker/backup/Dockerfile -t "$image" . >/dev/null
 docker network create --internal "$prefix" >/dev/null
 docker run -d --name "$db" --network "$prefix" --network-alias dep09-db --network-alias wrong-name \
@@ -59,12 +62,19 @@ sql() {
     docker exec -i -u postgres "$db" psql -U postgres -v ON_ERROR_STOP=1 -q >/dev/null
 }
 sql <<SQL
+CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
 CREATE ROLE categories_migrator LOGIN PASSWORD '$old_migrator';
-CREATE ROLE categories_app LOGIN PASSWORD '$old_runtime';
 CREATE TABLE public.rotation_probe(payload text);
 INSERT INTO rotation_probe VALUES ('synthetic retained result');
-GRANT USAGE ON SCHEMA public TO categories_migrator, categories_app;
-GRANT SELECT ON rotation_probe TO categories_migrator, categories_app;
+CREATE TABLE public."__EFMigrationsHistory" ("MigrationId" text PRIMARY KEY);
+INSERT INTO public."__EFMigrationsHistory" VALUES ('synthetic-migration');
+GRANT USAGE ON SCHEMA public TO categories_migrator;
+GRANT ALL ON rotation_probe TO categories_migrator;
+GRANT SELECT ON public."__EFMigrationsHistory" TO categories_migrator;
+SQL
+sql < deploy/supabase/bootstrap.sql
+sql <<SQL
+ALTER ROLE categories_app PASSWORD '$old_runtime';
 SQL
 docker exec -u root "$db" mkdir -p /run/dep09
 for generation in old new; do
@@ -106,6 +116,22 @@ expect_failure() {
         echo 'Unexpected connection failure class' >&2; exit 1
     fi
 }
+npgsql() {
+    local generation="$1" role="$2" password="$3" host="${4:-dep09-db}"
+    docker run --rm --network "$prefix" --user "$uid" \
+      -v "$root/certs:/trust:ro" -v "$DEP09_NPGSQL_PUBLISH:/probe:ro" \
+      -e "DEP09_PASSWORD=$password" -e "DEP09_CA=/trust/$generation-ca.crt" \
+      -e "DEP09_ROLE=$role" -e "DEP09_HOST=$host" \
+      mcr.microsoft.com/dotnet/runtime:10.0 dotnet /probe/RotationProbe.dll
+}
+expect_npgsql() {
+    local expected="$1"; shift
+    local actual=0
+    npgsql "$@" || actual=$?
+    if [[ "$actual" != "$expected" ]]; then
+        echo "Npgsql expected exit $expected, got $actual" >&2; exit 1
+    fi
+}
 wait_trust() {
     for i in $(seq 1 20); do
         if connect "$@" >/dev/null 2>&1; then return; fi
@@ -117,6 +143,10 @@ wait_trust old categories_migrator "$old_migrator"
 expect_success old categories_app "$old_runtime"
 expect_failure 'does not match host name|hostname mismatch' old categories_app "$old_runtime" wrong-name
 expect_failure 'certificate verify failed|certificate verification failed' new categories_app "$old_runtime"
+expect_npgsql 0 old categories_migrator "$old_migrator"
+expect_npgsql 0 old categories_app "$old_runtime"
+expect_npgsql 11 old categories_app "$old_runtime" wrong-name
+expect_npgsql 11 new categories_app "$old_runtime"
 # The identities stay in a separate directory, never mounted by the backup producer.
 for generation in old new; do
     docker run --rm --network none --user "$uid" -v "$root/keys:/keys" \
@@ -152,6 +182,12 @@ expect_failure 'certificate verify failed|certificate verification failed' old c
 expect_failure 'password authentication failed' new categories_app "$old_runtime"
 expect_failure 'password authentication failed' new categories_migrator "$old_migrator"
 expect_failure 'does not match host name|hostname mismatch' new categories_app "$new_runtime" wrong-name
+expect_npgsql 0 new categories_migrator "$new_migrator"
+expect_npgsql 0 new categories_app "$new_runtime"
+expect_npgsql 11 old categories_app "$new_runtime"
+expect_npgsql 11 new categories_app "$new_runtime" wrong-name
+expect_npgsql 10 new categories_migrator "$old_migrator"
+expect_npgsql 10 new categories_app "$old_runtime"
 backup new "$new_migrator"
 # Verify the previous configuration can actually be re-established in the disposable target.
 rotate_roles "$old_migrator" "$old_runtime"
@@ -160,12 +196,17 @@ echo 'SELECT pg_reload_conf();' | sql
 wait_trust old categories_migrator "$old_migrator"
 expect_success old categories_app "$old_runtime"
 expect_failure 'password authentication failed' old categories_app "$new_runtime"
+expect_npgsql 0 old categories_migrator "$old_migrator"
+expect_npgsql 0 old categories_app "$old_runtime"
+expect_npgsql 10 old categories_app "$new_runtime"
 select_cert new
 rotate_roles "$new_migrator" "$new_runtime"
 echo 'SELECT pg_reload_conf();' | sql
 wait_trust new categories_migrator "$new_migrator"
 expect_success new categories_app "$new_runtime"
-echo 'Both roles, TLS hostname and chain, rotation and return to prior configuration verified.'
+expect_npgsql 0 new categories_migrator "$new_migrator"
+expect_npgsql 0 new categories_app "$new_runtime"
+echo 'Both roles, libpq/Npgsql TLS hostname and chain, runtime write/history-read limits, rotation and return to prior configuration verified.'
 # The old ciphertext and its checksum must survive recipient change byte-for-byte.
 test "$(sha256sum "$root/archives/old/categories.dump.age" | cut -d ' ' -f 1)" = "$old_archive_sha"
 for generation in old new; do
@@ -179,8 +220,9 @@ for generation in old new; do
       'age -d -i "/keys/$1.txt" /archive/categories.dump.age | pg_restore --exit-on-error --no-owner --no-privileges --dbname="host=dep09-db dbname=restored_$1 user=postgres"; psql "host=dep09-db dbname=restored_$1 user=postgres" -Atc "SELECT payload FROM public.rotation_probe"' bash "$generation")"
     test "$restored" = 'synthetic retained result'
 done
-if docker run --rm --network none --user "$uid" -v "$root/keys:/keys:ro" \
-  -v "$root/archives/old:/archive:ro" --entrypoint age "$image" -d -i /keys/new.txt /archive/categories.dump.age >/dev/null 2>&1; then
+if wrong_key_error="$(docker run --rm --network none --user "$uid" -v "$root/keys:/keys:ro" \
+  -v "$root/archives/old:/archive:ro" --entrypoint age "$image" -d -i /keys/new.txt /archive/categories.dump.age 2>&1 >/dev/null)"; then
     echo 'New key unexpectedly opened old archive' >&2; exit 1
 fi
+grep -Eiq 'no identity matched|failed to decrypt' <<< "$wrong_key_error"
 echo 'Old and new encrypted backups restored with corresponding offline identities; old ciphertext unchanged and new key rejected on old archive.'

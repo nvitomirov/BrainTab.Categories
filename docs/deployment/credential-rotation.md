@@ -60,13 +60,15 @@ The owner roles above are responsibilities, not named people or automatic author
 Run from a clean repository checkout on a Linux Docker host with OpenSSL:
 
 ```sh
-bash scripts/test-credential-rotation.sh
+dotnet publish tests/credential-rotation-probe/RotationProbe.csproj -c Release -o /tmp/dep09-probe
+DEP09_NPGSQL_PUBLISH=/tmp/dep09-probe bash scripts/test-credential-rotation.sh
 ```
 
 The dedicated PR workflow builds the actual backup helper, generates two disposable
 CA/server certificates and role passwords, isolates PostgreSQL on a private Docker
-network without host port bindings, and verifies successful and failing libpq
-`verify-full` connections. It verifies the SHA-256 pin separately, changes both
+network without host port bindings, and verifies successful and failing libpq and
+Npgsql full-verification connections plus transactional writes and restricted runtime
+migration-history/DDL access on synthetic tables. It verifies the SHA-256 pin separately, changes both
 passwords and trust, returns to the previous configuration, reapplies the new
 configuration, then decrypts/restores archives with matching synthetic offline
 identities. It checks that the old archive bytes are unchanged and that the new
@@ -74,7 +76,7 @@ identity cannot decrypt the old archive. Cleanup removes only that invocation's
 container, network, image and temporary files.
 
 This does not rotate a live secret, contact Supabase/Render, test the provider CA
-download or prove a production Docker build, Npgsql connection, hook acceptance,
+download or prove a production Docker build, hosted Npgsql connection, hook acceptance,
 or real offline key custody. Those checks are required for the approved deployment
 and are not inferred from CI. Never use the test identities or certificates outside
 the disposable rehearsal.
