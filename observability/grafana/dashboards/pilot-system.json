@@ -65,7 +65,7 @@
         "name": "workload",
         "label": "Traffic",
         "type": "custom",
-        "query": "live,synthetic,mock",
+        "query": "live,synthetic,mock,Unclassified : ^$",
         "multi": false,
         "includeAll": false,
         "current": {
@@ -88,6 +88,11 @@
             "text": "mock",
             "value": "mock",
             "selected": false
+          },
+          {
+            "text": "Unclassified",
+            "value": "^$",
+            "selected": false
           }
         ]
       }
@@ -97,14 +102,14 @@
     {
       "title": "Incident runbook",
       "type": "link",
-      "url": "https://github.com/nvitomirov/BrainTab.Categories/blob/main/docs/observability/runbooks/README.md",
+      "url": "https://github.com/nvitomirov/BrainTab.Categories/blob/main/docs/observability/runbooks/README.md#availability",
       "targetBlank": true
     },
     {
-      "title": "Explore logs and traces",
+      "title": "Explore isolated logs (Loki → Tempo)",
       "type": "link",
-      "url": "/explore",
-      "includeVars": true,
+      "url": "/explore?schemaVersion=1&panes=%7B%22logs%22%3A%7B%22datasource%22%3A%22loki%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22expr%22%3A%22%7Bservice_name%3D%5C%22obs-smoke%5C%22%7D%22%2C%22queryType%22%3A%22range%22%2C%22editorMode%22%3A%22code%22%7D%5D%2C%22range%22%3A%7B%22from%22%3A%22now-1h%22%2C%22to%22%3A%22now%22%7D%7D%7D",
+      "includeVars": false,
       "keepTime": true
     }
   ],
@@ -140,7 +145,14 @@
           }
         },
         "overrides": []
-      }
+      },
+      "links": [
+        {
+          "title": "Relevant incident procedure",
+          "url": "https://github.com/nvitomirov/BrainTab.Categories/blob/main/docs/observability/runbooks/README.md#availability",
+          "targetBlank": true
+        }
+      ]
     },
     {
       "id": 2,
@@ -159,7 +171,7 @@
       },
       "targets": [
         {
-          "expr": "sum((dotnet_process_memory_working_set_bytes{workload=~\"${workload:regex}\"} and on(job,instance) target_info{deployment_environment_name=~\"${environment:regex}\",service_version=~\"${revision:regex}\"}))",
+          "expr": "sum((dotnet_process_memory_working_set_bytes{workload=~\"${workload:raw}\"} and on(job,instance) target_info{deployment_environment_name=~\"${environment:regex}\",service_version=~\"${revision:regex}\"}))",
           "legendFormat": "Working set",
           "refId": "A"
         }
@@ -173,7 +185,14 @@
           }
         },
         "overrides": []
-      }
+      },
+      "links": [
+        {
+          "title": "Relevant incident procedure",
+          "url": "https://github.com/nvitomirov/BrainTab.Categories/blob/main/docs/observability/runbooks/README.md#availability",
+          "targetBlank": true
+        }
+      ]
     },
     {
       "id": 3,
@@ -192,7 +211,7 @@
       },
       "targets": [
         {
-          "expr": "sum((http_server_active_requests{workload=~\"${workload:regex}\"} and on(job,instance) target_info{deployment_environment_name=~\"${environment:regex}\",service_version=~\"${revision:regex}\"}))",
+          "expr": "sum((http_server_active_requests{workload=~\"${workload:raw}\"} and on(job,instance) target_info{deployment_environment_name=~\"${environment:regex}\",service_version=~\"${revision:regex}\"}))",
           "legendFormat": "HTTP active requests",
           "refId": "A"
         }
@@ -206,7 +225,14 @@
           }
         },
         "overrides": []
-      }
+      },
+      "links": [
+        {
+          "title": "Relevant incident procedure",
+          "url": "https://github.com/nvitomirov/BrainTab.Categories/blob/main/docs/observability/runbooks/README.md#availability",
+          "targetBlank": true
+        }
+      ]
     },
     {
       "id": 4,
@@ -225,7 +251,7 @@
       },
       "targets": [
         {
-          "expr": "sum((worker_stalled{workload=~\"${workload:regex}\"} and on(job,instance) target_info{deployment_environment_name=~\"${environment:regex}\",service_version=~\"${revision:regex}\"}))",
+          "expr": "sum((worker_stalled{workload=~\"${workload:raw}\"} and on(job,instance) target_info{deployment_environment_name=~\"${environment:regex}\",service_version=~\"${revision:regex}\"}))",
           "legendFormat": "Worker stalls",
           "refId": "A"
         }
@@ -239,7 +265,14 @@
           }
         },
         "overrides": []
-      }
+      },
+      "links": [
+        {
+          "title": "Relevant incident procedure",
+          "url": "https://github.com/nvitomirov/BrainTab.Categories/blob/main/docs/observability/runbooks/README.md#availability",
+          "targetBlank": true
+        }
+      ]
     },
     {
       "id": 5,
@@ -258,7 +291,7 @@
       },
       "targets": [
         {
-          "expr": "sum((dotnet_thread_pool_queue_length{workload=~\"${workload:regex}\"} and on(job,instance) target_info{deployment_environment_name=~\"${environment:regex}\",service_version=~\"${revision:regex}\"}))",
+          "expr": "sum((dotnet_thread_pool_queue_length{workload=~\"${workload:raw}\"} and on(job,instance) target_info{deployment_environment_name=~\"${environment:regex}\",service_version=~\"${revision:regex}\"}))",
           "legendFormat": "Thread pool queue length",
           "refId": "A"
         }
@@ -272,7 +305,14 @@
           }
         },
         "overrides": []
-      }
+      },
+      "links": [
+        {
+          "title": "Relevant incident procedure",
+          "url": "https://github.com/nvitomirov/BrainTab.Categories/blob/main/docs/observability/runbooks/README.md#availability",
+          "targetBlank": true
+        }
+      ]
     }
   ]
 }

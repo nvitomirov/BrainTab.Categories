@@ -65,7 +65,7 @@
         "name": "workload",
         "label": "Traffic",
         "type": "custom",
-        "query": "live,synthetic,mock",
+        "query": "live,synthetic,mock,Unclassified : ^$",
         "multi": false,
         "includeAll": false,
         "current": {
@@ -88,6 +88,11 @@
             "text": "mock",
             "value": "mock",
             "selected": false
+          },
+          {
+            "text": "Unclassified",
+            "value": "^$",
+            "selected": false
           }
         ]
       }
@@ -97,14 +102,14 @@
     {
       "title": "Incident runbook",
       "type": "link",
-      "url": "https://github.com/nvitomirov/BrainTab.Categories/blob/main/docs/observability/runbooks/README.md",
+      "url": "https://github.com/nvitomirov/BrainTab.Categories/blob/main/docs/observability/runbooks/README.md#live-updates",
       "targetBlank": true
     },
     {
-      "title": "Explore logs and traces",
+      "title": "Explore isolated logs (Loki → Tempo)",
       "type": "link",
-      "url": "/explore",
-      "includeVars": true,
+      "url": "/explore?schemaVersion=1&panes=%7B%22logs%22%3A%7B%22datasource%22%3A%22loki%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22expr%22%3A%22%7Bservice_name%3D%5C%22obs-smoke%5C%22%7D%22%2C%22queryType%22%3A%22range%22%2C%22editorMode%22%3A%22code%22%7D%5D%2C%22range%22%3A%7B%22from%22%3A%22now-1h%22%2C%22to%22%3A%22now%22%7D%7D%7D",
+      "includeVars": false,
       "keepTime": true
     }
   ],
@@ -126,7 +131,7 @@
       },
       "targets": [
         {
-          "expr": "sum((signalr_connections_active{workload=~\"${workload:regex}\"} and on(job,instance) target_info{deployment_environment_name=~\"${environment:regex}\",service_version=~\"${revision:regex}\"}))",
+          "expr": "sum((signalr_connections_active{workload=~\"${workload:raw}\"} and on(job,instance) target_info{deployment_environment_name=~\"${environment:regex}\",service_version=~\"${revision:regex}\"}))",
           "legendFormat": "Active transports",
           "refId": "A"
         }
@@ -140,7 +145,14 @@
           }
         },
         "overrides": []
-      }
+      },
+      "links": [
+        {
+          "title": "Relevant incident procedure",
+          "url": "https://github.com/nvitomirov/BrainTab.Categories/blob/main/docs/observability/runbooks/README.md#live-updates",
+          "targetBlank": true
+        }
+      ]
     },
     {
       "id": 2,
@@ -159,12 +171,12 @@
       },
       "targets": [
         {
-          "expr": "sum((increase(signalr_connections_opened_total{workload=~\"${workload:regex}\"}[$__range]) and on(job,instance) target_info{deployment_environment_name=~\"${environment:regex}\",service_version=~\"${revision:regex}\"}))",
+          "expr": "sum((increase(signalr_connections_opened_total{workload=~\"${workload:raw}\"}[$__range]) and on(job,instance) target_info{deployment_environment_name=~\"${environment:regex}\",service_version=~\"${revision:regex}\"}))",
           "legendFormat": "opened",
           "refId": "A"
         },
         {
-          "expr": "sum((increase(signalr_connections_closed_total{workload=~\"${workload:regex}\"}[$__range]) and on(job,instance) target_info{deployment_environment_name=~\"${environment:regex}\",service_version=~\"${revision:regex}\"}))",
+          "expr": "sum((increase(signalr_connections_closed_total{workload=~\"${workload:raw}\"}[$__range]) and on(job,instance) target_info{deployment_environment_name=~\"${environment:regex}\",service_version=~\"${revision:regex}\"}))",
           "legendFormat": "closed",
           "refId": "B"
         }
@@ -178,12 +190,19 @@
           }
         },
         "overrides": []
-      }
+      },
+      "links": [
+        {
+          "title": "Relevant incident procedure",
+          "url": "https://github.com/nvitomirov/BrainTab.Categories/blob/main/docs/observability/runbooks/README.md#live-updates",
+          "targetBlank": true
+        }
+      ]
     },
     {
       "id": 3,
       "title": "Registration duration",
-      "description": "No data when the selected exporter or dimensions are unavailable. Zero is a real observed sample.",
+      "description": "Percentile and sample count use the same Grafana rate interval. Missing samples remain gaps.",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -197,22 +216,22 @@
       },
       "targets": [
         {
-          "expr": "histogram_quantile(0.50, sum by (le) ((rate(signalr_registration_duration_seconds_bucket{workload=~\"${workload:regex}\"}[$__rate_interval]) and on(job,instance) target_info{deployment_environment_name=~\"${environment:regex}\",service_version=~\"${revision:regex}\"})))",
+          "expr": "histogram_quantile(0.50, sum by (le) ((rate(signalr_registration_duration_seconds_bucket{workload=~\"${workload:raw}\"}[$__rate_interval]) and on(job,instance) target_info{deployment_environment_name=~\"${environment:regex}\",service_version=~\"${revision:regex}\"})))",
           "legendFormat": "p50",
           "refId": "A"
         },
         {
-          "expr": "histogram_quantile(0.95, sum by (le) ((rate(signalr_registration_duration_seconds_bucket{workload=~\"${workload:regex}\"}[$__rate_interval]) and on(job,instance) target_info{deployment_environment_name=~\"${environment:regex}\",service_version=~\"${revision:regex}\"})))",
+          "expr": "histogram_quantile(0.95, sum by (le) ((rate(signalr_registration_duration_seconds_bucket{workload=~\"${workload:raw}\"}[$__rate_interval]) and on(job,instance) target_info{deployment_environment_name=~\"${environment:regex}\",service_version=~\"${revision:regex}\"})))",
           "legendFormat": "p95",
           "refId": "B"
         },
         {
-          "expr": "histogram_quantile(0.99, sum by (le) ((rate(signalr_registration_duration_seconds_bucket{workload=~\"${workload:regex}\"}[$__rate_interval]) and on(job,instance) target_info{deployment_environment_name=~\"${environment:regex}\",service_version=~\"${revision:regex}\"})))",
+          "expr": "histogram_quantile(0.99, sum by (le) ((rate(signalr_registration_duration_seconds_bucket{workload=~\"${workload:raw}\"}[$__rate_interval]) and on(job,instance) target_info{deployment_environment_name=~\"${environment:regex}\",service_version=~\"${revision:regex}\"})))",
           "legendFormat": "p99",
           "refId": "C"
         },
         {
-          "expr": "sum((increase(signalr_registration_duration_seconds_count{workload=~\"${workload:regex}\"}[$__range]) and on(job,instance) target_info{deployment_environment_name=~\"${environment:regex}\",service_version=~\"${revision:regex}\"}))",
+          "expr": "sum((increase(signalr_registration_duration_seconds_count{workload=~\"${workload:raw}\"}[$__rate_interval]) and on(job,instance) target_info{deployment_environment_name=~\"${environment:regex}\",service_version=~\"${revision:regex}\"}))",
           "legendFormat": "samples",
           "refId": "D"
         }
@@ -243,7 +262,14 @@
             ]
           }
         ]
-      }
+      },
+      "links": [
+        {
+          "title": "Relevant incident procedure",
+          "url": "https://github.com/nvitomirov/BrainTab.Categories/blob/main/docs/observability/runbooks/README.md#live-updates",
+          "targetBlank": true
+        }
+      ]
     },
     {
       "id": 4,
@@ -262,22 +288,22 @@
       },
       "targets": [
         {
-          "expr": "sum((increase(client_events_total{workload=~\"${workload:regex}\",event=\"signalr.recovery_succeeded\"}[$__range]) and on(job,instance) target_info{deployment_environment_name=~\"${environment:regex}\",service_version=~\"${revision:regex}\"}))",
+          "expr": "sum((increase(client_events_total{workload=~\"${workload:raw}\",event=\"signalr.recovery_succeeded\"}[$__range]) and on(job,instance) target_info{deployment_environment_name=~\"${environment:regex}\",service_version=~\"${revision:regex}\"}))",
           "legendFormat": "succeeded",
           "refId": "A"
         },
         {
-          "expr": "sum((increase(client_events_total{workload=~\"${workload:regex}\",event=\"signalr.recovery_failed\"}[$__range]) and on(job,instance) target_info{deployment_environment_name=~\"${environment:regex}\",service_version=~\"${revision:regex}\"}))",
+          "expr": "sum((increase(client_events_total{workload=~\"${workload:raw}\",event=\"signalr.recovery_failed\"}[$__range]) and on(job,instance) target_info{deployment_environment_name=~\"${environment:regex}\",service_version=~\"${revision:regex}\"}))",
           "legendFormat": "failed",
           "refId": "B"
         },
         {
-          "expr": "sum((increase(client_events_total{workload=~\"${workload:regex}\",event=\"signalr.recovery_replaced\"}[$__range]) and on(job,instance) target_info{deployment_environment_name=~\"${environment:regex}\",service_version=~\"${revision:regex}\"}))",
+          "expr": "sum((increase(client_events_total{workload=~\"${workload:raw}\",event=\"signalr.recovery_replaced\"}[$__range]) and on(job,instance) target_info{deployment_environment_name=~\"${environment:regex}\",service_version=~\"${revision:regex}\"}))",
           "legendFormat": "replaced",
           "refId": "C"
         },
         {
-          "expr": "sum((increase(client_events_total{workload=~\"${workload:regex}\",event=\"signalr.recovery_cancelled\"}[$__range]) and on(job,instance) target_info{deployment_environment_name=~\"${environment:regex}\",service_version=~\"${revision:regex}\"}))",
+          "expr": "sum((increase(client_events_total{workload=~\"${workload:raw}\",event=\"signalr.recovery_cancelled\"}[$__range]) and on(job,instance) target_info{deployment_environment_name=~\"${environment:regex}\",service_version=~\"${revision:regex}\"}))",
           "legendFormat": "cancelled",
           "refId": "D"
         }
@@ -291,7 +317,14 @@
           }
         },
         "overrides": []
-      }
+      },
+      "links": [
+        {
+          "title": "Relevant incident procedure",
+          "url": "https://github.com/nvitomirov/BrainTab.Categories/blob/main/docs/observability/runbooks/README.md#live-updates",
+          "targetBlank": true
+        }
+      ]
     },
     {
       "id": 5,
@@ -310,12 +343,12 @@
       },
       "targets": [
         {
-          "expr": "sum((increase(client_events_total{workload=~\"${workload:regex}\",event=\"signalr.delivery_received\"}[$__range]) and on(job,instance) target_info{deployment_environment_name=~\"${environment:regex}\",service_version=~\"${revision:regex}\"}))",
+          "expr": "sum((increase(client_events_total{workload=~\"${workload:raw}\",event=\"signalr.delivery_received\"}[$__range]) and on(job,instance) target_info{deployment_environment_name=~\"${environment:regex}\",service_version=~\"${revision:regex}\"}))",
           "legendFormat": "received",
           "refId": "A"
         },
         {
-          "expr": "sum((increase(client_events_total{workload=~\"${workload:regex}\",event=\"signalr.delivery_displayed\"}[$__range]) and on(job,instance) target_info{deployment_environment_name=~\"${environment:regex}\",service_version=~\"${revision:regex}\"}))",
+          "expr": "sum((increase(client_events_total{workload=~\"${workload:raw}\",event=\"signalr.delivery_displayed\"}[$__range]) and on(job,instance) target_info{deployment_environment_name=~\"${environment:regex}\",service_version=~\"${revision:regex}\"}))",
           "legendFormat": "displayed",
           "refId": "B"
         }
@@ -329,7 +362,54 @@
           }
         },
         "overrides": []
-      }
+      },
+      "links": [
+        {
+          "title": "Relevant incident procedure",
+          "url": "https://github.com/nvitomirov/BrainTab.Categories/blob/main/docs/observability/runbooks/README.md#live-updates",
+          "targetBlank": true
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "Client pilot event totals (isolated synthetic only)",
+      "description": "Client-pilot Collector exports only event and revision. Environment and traffic filters do not apply to this explicitly separate fixture panel; no hosted coverage is implied.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 16
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (event) (client_events_total{revision=~\"${revision:regex}\",revision=~\"[0-9a-f]{40}\"})",
+          "legendFormat": "{{event}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "No data",
+          "custom": {
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "links": [
+        {
+          "title": "Relevant incident procedure",
+          "url": "https://github.com/nvitomirov/BrainTab.Categories/blob/main/docs/observability/runbooks/README.md#live-updates",
+          "targetBlank": true
+        }
+      ]
     }
   ]
 }

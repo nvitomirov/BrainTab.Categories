@@ -10,17 +10,20 @@ environment, build revision, and a single bounded workload (`live`,
 `synthetic` or `mock`); the time picker controls the windows. The environment
 and revision filters join against the Prometheus exporter’s `target_info`
 resource labels on `job,instance`. The workload filter is a point-label filter.
-Metrics without that dimension are intentionally absent instead of silently
-being classified as live. The Collector scrape panel is an explicitly
+Metrics without that point dimension can be viewed via the explicit
+Unclassified option (empty workload label); they are never classified as live.
+The synthetic-only local exporter currently strips the application's resource
+traffic field; this means real app measurements cannot be classified until
+a separately approved exporter contract exists. The Collector scrape panel is an explicitly
 unscoped infrastructure indicator, not a test of API readiness.
 
-The dashboard title and runbook link identify the area under investigation.
-The Explore link opens Grafana for choosing Loki or Tempo, retaining the
-time range; the provisioned Loki datasource links existing trace IDs to Tempo.
+The dashboard and panel links lead to the area-specific runbook.
+The Explore link opens a bounded synthetic Loki query (adjust its time range
+as needed); the provisioned Loki datasource links existing trace IDs to Tempo.
 Never paste player data, raw SQL or private identifiers into diagnostics.
 
 Quantiles aggregate histogram buckets before computing p50/p95/p99. A sample
-count over the selected time range has a separate axis; interpret it as
+count over the same rate interval has a separate axis; interpret it as
 coverage, not a latency measurement. Rate panels use the Grafana rate interval.
 The database-backed room, player and pending gauges use max instead of adding
 identical replicas. Unavailable PostgreSQL statistics are gated by the
@@ -32,7 +35,11 @@ by this change. Some instrument names are normalized by exporters; do not
 interpret a blank panel as zero traffic or claim production coverage until the
 actual environment confirms its series and dimensions. In particular, the
 local Collector does not yet preserve phase, method, route, outcome or command
-attributes and the client pilot exporter has a different limited label set.
+attributes and the client pilot exporter has a different limited label set. The Real-time dashboard
+includes a separately marked isolated client-pilot total by revision and event;
+it cannot be filtered by environment or workload. The local overview room
+query deliberately excludes phase-labelled samples until phase-aware
+aggregation is available.
 This change deliberately does not widen the allowed attributes or turn
 network export on. The overview uses aggregate measurements where the bounded
 breakdown is unavailable.
