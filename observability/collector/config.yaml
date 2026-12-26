@@ -17,6 +17,9 @@ processors:
       - keep_keys(resource.attributes, ["service.name", "service.version", "deployment.environment.name", "service.instance.id"])
       - keep_keys(log.attributes, ["workload"])
       - 'delete_key(log.attributes, "workload") where log.attributes["workload"] != "synthetic" and log.attributes["workload"] != "mock" and log.attributes["workload"] != "live"'
+      # This local receiver accepts synthetic traffic only. Arbitrary log
+      # text must never reach storage, even if every attribute is safe.
+      - 'set(log.body, "[redacted]") where not IsMatch(log.body, "^Synthetic request [a-f0-9]{32}$")'
     metric_statements:
       - keep_keys(resource.attributes, ["service.name", "service.version", "deployment.environment.name", "service.instance.id"])
       - keep_keys(datapoint.attributes, ["workload", "worker"])
