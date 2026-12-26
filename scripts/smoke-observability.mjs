@@ -32,8 +32,28 @@ function sample() {
   } };
 }
 
-export async function verifySignals({ collector, grafana, password, request = fetch, attempts = 45, delay = 1000 }) {
+export async function verifySignals({ collector, grafana, password, request = fetch, attempts = 45, delay = 1000, postgres = false }) {
   const { traceId, value, line, payloads } = sample();
+  if (postgres) {
+    const timeUnixNano = String(BigInt(Date.now()) * 1_000_000n);
+    const gauge = (name, asDouble) => ({ name, gauge: { dataPoints: [{ timeUnixNano, asDouble }] } });
+    const resources = payloads.metrics.resourceMetrics;
+    const metrics = resources[0].scopeMetrics[0].metrics;
+    metrics.push(gauge('postgres_statistics_available', 1), gauge('postgres_lock_waiters', 0),
+      gauge('db.client.connection.max', 4),
+      { name: 'db.client.connection.count', gauge: { dataPoints: ['used', 'idle'].map((state, i) => ({
+        timeUnixNano, asDouble: i ? 1 : 3, attributes: [attribute('db.client.connection.state', state),
+          attribute('db.client.connection.pool.name', marker)],
+      })) } },
+      { name: 'database_connection_acquisition_seconds', unit: 's', histogram: {
+        aggregationTemporality: 2, dataPoints: [{ timeUnixNano, startTimeUnixNano: String(BigInt(timeUnixNano) - 1000000000n),
+          count: '2', sum: 0.5, explicitBounds: [1], bucketCounts: ['2', '0'] }],
+      } });
+    // The unavailable exporter must suppress a stale reading without hiding a genuine zero.
+    resources.push({ resource: { attributes: [attribute('service.name', 'obs-smoke'),
+      attribute('service.instance.id', 'smoke-unavailable')] },
+    scopeMetrics: [{ metrics: [gauge('postgres_statistics_available', 0), gauge('postgres_lock_waiters', 7)] }] });
+  }
   const auth = 'Basic ' + Buffer.from('admin:' + password).toString('base64');
   async function poll(label, url, matches, payload) {
     let reason = 'no matching data';
@@ -81,6 +101,22 @@ export async function verifySignals({ collector, grafana, password, request = fe
   await poll('Prometheus metric', proxy + 'prometheus/api/v1/query?query=' + metricName,
     data => data.data?.result?.some(row => Number(row.value?.[1]) === value &&
       row.metric?.instance === 'smoke-instance' && row.metric.worker === 'OutboxWorker'));
+  if (postgres) {
+    let panels;
+    await poll('Grafana data sources dashboard', grafana + '/api/dashboards/uid/braintab-postgres', data => {
+      panels = data.dashboard?.panels;
+      return panels?.length >= 3;
+    });
+    for (const [i, title] of ['utilization', 'acquisition', 'locks'].entries()) {
+      const expr = panels[i].targets[0].expr;
+      await poll('Prometheus metric ' + title, proxy + 'prometheus/api/v1/query?query=' + encodeURIComponent(expr),
+        data => {
+          const rows = data.data?.result;
+          return rows?.length === 1 && rows[0].metric.instance === 'smoke-instance' &&
+            Number(rows[0].value[1]) === [75, 0.25, 0][i];
+        });
+    }
+  }
   await poll('Loki log', proxy + 'loki/loki/api/v1/query_range?query=' + encodeURIComponent(logs),
     data => data.data?.result?.some(row => row.values?.some(entry => entry[1] === line)));
   await poll('Tempo trace', proxy + 'tempo/api/traces/' + traceId, data =>
@@ -116,7 +152,7 @@ export async function runSmoke(run = docker, { ci = false, verify = verifySignal
     }
     compose('up', '-d');
     const endpoints = { password, grafana: endpoint('grafana', '3000'), collector: endpoint('collector', '4318') };
-    await verify(endpoints);
+    await verify({ ...endpoints, postgres: ci });
     if (ci) {
       compose('stop', 'tempo');
       try {

@@ -11,6 +11,20 @@ namespace BrainTab.Categories.Infrastructure.Persistence;
 
 public sealed class CategoriesDbContext(DbContextOptions<CategoriesDbContext> options) : DbContext(options)
 {
+    private readonly GameCommitObserver gameCommits = new();
+
+    protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+    {
+        base.OnConfiguring(optionsBuilder);
+        optionsBuilder.AddInterceptors(gameCommits);
+    }
+
+    internal void OnGameCommit(Action record)
+    {
+        if (Database.CurrentTransaction is { } transaction)
+            gameCommits.Track(transaction.TransactionId, record);
+    }
+
     internal DbSet<Room> Rooms => Set<Room>();
     internal DbSet<RoomCommandReceipt> RoomCommandReceipts => Set<RoomCommandReceipt>();
     internal DbSet<Round> Rounds => Set<Round>();

@@ -86,5 +86,8 @@
   "synchronizing": "Osvežavamo stanje igre…",
   "loading": "Učitavanje sobe…",
   "started": "Igra je već počela.",
-  "offline": "Veza je prekinuta. Pokušavamo ponovo…"
+  "offline": "Veza je prekinuta. Pokušavamo ponovo…",
+  "lostConnectionAnnouncement": "Veza sa igračem {{name}} je prekinuta.",
+  "connectionRestored": "{{name}} je ponovo povezan/a.",
+  "phaseChanged": "Faza igre je promenjena."
 }
