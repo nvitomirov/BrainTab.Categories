@@ -139,3 +139,24 @@ test('separate missing receipts from the nearest rank percentile at two seconds'
   assert.deepEqual(receiptSummary([null, null]), { missing: 2, p95Ms: null, belowTarget: null });
   assert.deepEqual(receiptSummary([...Array(19).fill(1999), 2150]), { missing: 0, p95Ms: 1999, belowTarget: true });
 });
+
+test('invalid observation times cannot count towards the two second target', async () => {
+  const { receiptSummary } = await import('../src/BrainTab.Categories.Web/e2e/helpers/events.ts');
+  for (const value of [-1, NaN, Infinity]) assert.throws(() => receiptSummary([value]), /clock/);
+});
+
+test('summarize individual recipients across games without counting missing values as zero', async () => {
+  const { deliverySummary } = await import('../src/BrainTab.Categories.Web/e2e/helpers/events.ts');
+  const games = [
+    [{ receiptMs: null, visibleMs: null }, { receiptMs: 1, visibleMs: 10 }],
+    ...Array.from({ length: 9 }, () => [
+      { receiptMs: 100, visibleMs: 110 }, { receiptMs: 1999, visibleMs: 2200 },
+    ]),
+    [{ receiptMs: 2000, visibleMs: 2300 }, { receiptMs: 2100, visibleMs: 2500 }],
+  ];
+  assert.deepEqual(deliverySummary(games), {
+    expected: 22, missing: 1, notDisplayed: 1, receiptP95Ms: 2000,
+    visibleP95Ms: 2300, atOrAboveTarget: 2, belowTarget: false,
+  });
+  assert.throws(() => deliverySummary([[{ receiptMs: 5, visibleMs: 4 }]]), /clock/);
+});

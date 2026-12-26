@@ -1,9 +1,10 @@
 import { expect, test } from '../fixtures/players';
 import type { Room } from '../../src/api/rooms';
-import { firstStartReceipt, observedDelivery, receiptSummary, roundEventOrigin } from '../helpers/events';
+import { type Delivery, deliverySummary, firstStartReceipt, observedDelivery, receiptSummary, roundEventOrigin } from '../helpers/events';
 
 // Only expand the isolated PR trial. Each game gets three fresh contexts.
 const trials = process.env.GITHUB_EVENT_NAME === 'pull_request' ? 10 : 1;
+const games: Delivery[][] = [];
 for (let trial = 1; trial <= trials; trial++) {
   test('OBS-09 two subscribers receive and display the committed start #' + trial, async ({ host, guest, third }, info) => {
     const room = await host.createRoom();
@@ -31,9 +32,9 @@ for (let trial = 1; trial <= trials; trial++) {
       await expect(player.page.getByText('Runda 1', { exact: true })).toBeVisible();
       await expect(player.page.getByText(snapshot.round.letter, { exact: true })).toBeVisible();
       await expect(player.button('Završi moj unos')).toBeEnabled();
+      // Timestamp the visible committed version, not an earlier enabled control.
+      await expect(player.page.locator('[data-room-version="' + target.roomVersion + '"]')).toBeVisible();
       const visibleMs = performance.now() - before;
-      await expect.soft(player.page.locator('[data-room-version]')).toHaveAttribute(
-        'data-room-version', String(target.roomVersion));
       const receipt = () => firstStartReceipt(player.timedFrames, target);
       await expect.soft.poll(receipt).toBeDefined();
       const at = receipt();
@@ -45,6 +46,16 @@ for (let trial = 1; trial <= trials; trial++) {
       commandWindowMs: commandEnd - commandStart, ...receiptSummary(observations.map(x => x.receiptMs)), observations };
     await info.attach('delivery.json', { body: JSON.stringify(report), contentType: 'application/json' });
     console.log('OBS-09 synthetic delivery', JSON.stringify(report));
+    games.push(observations);
+    // Never label a partial or filtered run as the complete sample.
+    if (games.length === trials) {
+      const aggregate = deliverySummary(games);
+      await info.attach('delivery-summary.json', { body: JSON.stringify(aggregate), contentType: 'application/json' });
+      console.log('OBS-09 recipient summary', JSON.stringify(aggregate));
+      expect(aggregate.expected).toBe(2 * trials);
+      expect(aggregate.missing).toBe(0);
+      expect(aggregate.notDisplayed).toBe(0);
+    }
     expect(report.missing).toBe(0);
   });
 }

@@ -50,6 +50,26 @@ export function roundEventOrigin(endsAt: string, seconds: number, epoch: number,
 
 export function receiptSummary(receipts: (number | null)[]) {
   const samples = receipts.filter((ms): ms is number => ms !== null).sort((a, b) => a - b);
+  if (samples.some(ms => !Number.isFinite(ms) || ms < 0)) throw new Error('Invalid observation clock');
   const p95Ms = samples.length ? samples[Math.ceil(samples.length * 0.95) - 1] : null;
   return { missing: receipts.length - samples.length, p95Ms, belowTarget: p95Ms === null ? null : p95Ms < 2000 };
+}
+
+export type Delivery = { receiptMs: number | null; visibleMs: number | null };
+
+export function deliverySummary(games: Delivery[][]) {
+  const observations = games.flat();
+  for (const { receiptMs, visibleMs } of observations) {
+    if (receiptMs !== null && visibleMs !== null && visibleMs < receiptMs) {
+      throw new Error('Invalid observation clock');
+    }
+  }
+  const receipts = receiptSummary(observations.map(item => item.receiptMs));
+  const displays = receiptSummary(observations.map(item => item.visibleMs));
+  return {
+    expected: observations.length, missing: receipts.missing, notDisplayed: displays.missing,
+    receiptP95Ms: receipts.p95Ms, visibleP95Ms: displays.p95Ms,
+    atOrAboveTarget: observations.filter(item => item.receiptMs !== null && item.receiptMs >= 2000).length,
+    belowTarget: receipts.belowTarget,
+  };
 }
