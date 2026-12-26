@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {simulateReleaseDeployment, DEPLOYMENT_LOCK_GROUP} from '../scripts/release-deploy-plan.mjs';
+import {simulateReleaseDeployment, DEPLOYMENT_LOCK_GROUP, createFixtureLock} from '../scripts/release-deploy-plan.mjs';
 const a='a'.repeat(40), b='b'.repeat(40), manifest={release:'0.1.1',backend:'0.1.0',frontend:'0.1.1'}, previous={revision:a,versions:{release:'0.1.0',backend:'0.1.0',frontend:'0.1.0'}};
 function fixture(overrides={}) {
   const calls=[];
@@ -73,4 +73,30 @@ test('timeout reconciliation mismatch never repeats hook or begins readiness che
   const f=fixture({hook:async()=>({status:'ambiguous'}),inspectDeployment:async()=>({status:'live',revision:a,id:'old'})});
   const result=await simulateReleaseDeployment({tag:'v0.1.1'},f.adapters);
   assert.equal(result.status,'needs-reconciliation');assert.equal(result.hookCalls,1);assert.ok(!f.calls.includes('readiness'));assert.ok(f.calls.includes('release'));
+});
+
+test('deployment and simulated recovery contend on one shared fixture lease',async()=>{
+  const lock=createFixtureLock();
+  const recovery=await lock.acquire(DEPLOYMENT_LOCK_GROUP);
+  const f=fixture({acquireLock:group=>lock.acquire(group)});
+  assert.equal((await simulateReleaseDeployment({tag:'v0.1.1'},f.adapters)).stage,'lock');
+  assert.ok(!f.calls.includes('backup'));
+  await recovery.release();
+  assert.equal((await simulateReleaseDeployment({tag:'v0.1.1'},f.adapters)).status,'simulated-success');
+  const next=await lock.acquire(DEPLOYMENT_LOCK_GROUP);
+  assert.ok(next);await next.release();
+});
+test('contradictory or malformed accepted hook response is reconciled exactly once',async()=>{
+  for(const response of [{status:'accepted',id:'valid',revision:a},{status:'accepted',id:'invalid/secret',revision:b}]){
+    const f=fixture({hook:async()=>response});
+    const result=await simulateReleaseDeployment({tag:'v0.1.1'},f.adapters);
+    assert.equal(result.status,'simulated-success');assert.equal(result.hookCalls,1);
+    assert.equal(f.calls.filter(c=>c==='inspectDeployment').length,1);
+  }
+});
+test('untrusted clock and lease getter failures remain bounded',async()=>{
+  const f=fixture({now:()=>{throw Error('secret clock');},acquireLock:async()=>({group:DEPLOYMENT_LOCK_GROUP,get release(){throw Error('secret release');}})});
+  const result=await simulateReleaseDeployment({tag:'v0.1.1'},f.adapters);
+  assert.equal(result.status,'failed');assert.equal(result.startedAtMs,null);assert.equal(result.finishedAtMs,null);
+  assert.doesNotMatch(JSON.stringify(result),/secret/);assert.equal(result.hookCalls,0);
 });

@@ -39,7 +39,7 @@ function activeIdentity(value,input){
   return Object.freeze({revision:sha(value.revision),versions:versions(value.versions)});
 }
 function receipt(value){check(typeof value==='string'&&safeId.test(value));return value;}
-function time(adapter){const value=adapter?.now?.();return Number.isSafeInteger(value)&&value>=0?value:null;}
+function time(adapter){try{const value=adapter?.now?.();return Number.isSafeInteger(value)&&value>=0?value:null;}catch{return null;}}
 function sameTarget(a,b){return a.tag===b.tag&&a.revision===b.revision&&sameVersions(a.versions,b.versions);}
 function requireExact(evidence,target){check(evidence&&sha(evidence.revision)===target.revision&&sameVersions(versions(evidence.versions),target.versions));}
 export async function simulateReleaseDeployment(rawInput,adapters){
@@ -78,11 +78,13 @@ export async function simulateReleaseDeployment(rawInput,adapters){
     report.hookCalls++;
     let hookResult;
     try{hookResult=await adapters.hook(pair);}catch{hookResult={status:'ambiguous'};}
+    if(hookResult?.status==='rejected')check(false);
+    let accepted=false;
     if(hookResult?.status==='accepted'){
-      check(sha(hookResult.revision)===pair.targetRevision);
-      report.deploymentId=receipt(hookResult.id);
-    }else if(hookResult?.status==='rejected'){check(false);}
-    else{
+      try {check(sha(hookResult.revision)===pair.targetRevision);report.deploymentId=receipt(hookResult.id);accepted=true;}
+      catch { /* Accepted but contradictory/malformed metadata is ambiguous, not a confirmed rejection. */ }
+    }
+    if(!accepted){
       // Never retry: provider reconciliation must identify the selected revision without repeating the hook.
       report.stage='reconciliation';
       report.status='needs-reconciliation';
@@ -102,11 +104,19 @@ export async function simulateReleaseDeployment(rawInput,adapters){
     report.status='simulated-success';
   }catch{/* Fixed stage names only; untrusted exception strings and adapter payloads are never returned. */}
   finally{
-    if(typeof lease?.release==='function') {
-      try{await lease.release();}
-      catch{report.stage='lock-release';report.status='failed';}
-    }
+    try {if(typeof lease?.release==='function') await lease.release();}
+    catch{report.stage='lock-release';report.status='failed';}
     report.finishedAtMs=time(adapters);
   }
   return report;
+}
+
+// In-memory deterministic fixture only. Real deployment and recovery must use an external shared lock.
+export function createFixtureLock() {
+  let owner=null;
+  return Object.freeze({async acquire(group) {
+    if(group!==DEPLOYMENT_LOCK_GROUP||owner!==null)return null;
+    const token=Symbol('fixture-lease');owner=token;
+    return Object.freeze({group,async release(){if(owner===token)owner=null;}});
+  }});
 }
