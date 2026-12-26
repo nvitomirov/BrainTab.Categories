@@ -1,6 +1,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { startPilotTls } from './pilot-tls.mjs';
+import { rmSync } from 'node:fs';
+import { browserArguments, createPilotCertificates } from './pilot-tls.mjs';
 import { randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { composeFiles } from './e2e-compose.mjs';
@@ -20,7 +21,7 @@ const env = {
 };
 
 function compose(command, ...args) {
-  const capture = command === 'port' || command === 'logs';
+  const capture = command === 'port' || command === 'logs' || command === 'ps';
   const result = spawnSync('docker', ['compose', '-p', project, ...composeFiles(process.env.E2E_APP_ROOT),
     command, ...args], { env, encoding: 'utf8', stdio: capture ? 'pipe' : 'inherit' });
   if (result.error) throw result.error;
@@ -48,18 +49,20 @@ try {
   if (!/^127\.0\.0\.1:\d+$/.test(address)) throw new Error('Unexpected Web binding');
   const url = 'http://' + address;
   await waitForProfile(url);
-  const relay = process.env.PILOT_BROWSERS === 'true' ? await startPilotTls(Number(address.split(':')[1])) : null;
+  const pilot = process.env.PILOT_BROWSERS === 'true';
+  const directory = pilot ? createPilotCertificates() : undefined;
   try {
-    const child = spawn(process.execPath, [cli, 'test', ...process.argv.slice(2)], {
-      stdio: 'inherit',
-      env: { ...process.env, E2E_URL: url, ...(relay ? {
-        PILOT_HTTPS: relay.url, PILOT_CERT: relay.cert, NODE_EXTRA_CA_CERTS: relay.cert,
-      } : {}) },
-    });
+    const args = process.argv.slice(2);
+    const child = directory
+      ? spawn('docker', browserArguments(compose('ps', '-q', 'web'), process.cwd(), directory,
+        createRequire(import.meta.url)('@playwright/test/package.json').version, args), { stdio: 'inherit' })
+      : spawn(process.execPath, [cli, 'test', ...args], {
+        stdio: 'inherit', env: { ...process.env, E2E_URL: url },
+      });
     const [status] = await once(child, 'exit');
     process.exitCode = status ?? 1;
   } finally {
-    relay?.close();
+    if (directory) rmSync(directory, { recursive: true, force: true });
   }
 } catch (error) {
   process.exitCode = 1;

@@ -119,6 +119,9 @@ test('WebKit loopback uses a verified HTTPS origin and forwards application traf
   t.after(() => upstream.close());
   const relay = await startPilotTls(upstream.address().port);
   t.after(() => relay.close());
+  const { X509Certificate } = await import('node:crypto');
+  const anchor = new X509Certificate(readFileSync(relay.cert));
+  assert.equal(anchor.ca, true, 'WebKit requires an isolated issuer trust anchor');
   assert.match(relay.url, /^https:\/\/127\.0\.0\.1:\d+$/);
   const text = await new Promise((resolve, reject) => {
     get(relay.url + '/api/profile', { ca: readFileSync(relay.cert), agent: false }, response => {
@@ -128,4 +131,15 @@ test('WebKit loopback uses a verified HTTPS origin and forwards application traf
     }).on('error', reject);
   });
   assert.equal(text, '/api/profile');
+});
+
+test('pilot browsers trust only the disposable issuer inside the web test network', async () => {
+  const { browserArguments } = await import('../src/BrainTab.Categories.Web/scripts/pilot-tls.mjs');
+  const args = browserArguments('a'.repeat(64), '/project/web', '/tmp/issuer', '1.66.0', ['--grep', 'layout']);
+  assert.ok(args.includes('--network=container:' + 'a'.repeat(64)));
+  assert.ok(args.includes('/tmp/issuer/ca.pem:/etc/ssl/certs/ca-certificates.crt:ro'));
+  assert.ok(args.includes('mcr.microsoft.com/playwright:v1.66.0-noble'));
+  assert.ok(args.includes('--rm'));
+  assert.deepEqual(args.slice(-2), ['--grep', 'layout']);
+  assert.doesNotMatch(args.join(' '), /docker\.sock|privileged|--network=host|ignoreHTTPSErrors/);
 });

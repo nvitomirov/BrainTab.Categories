@@ -28,8 +28,6 @@ export default defineConfig({
         use: {
           ...devices['Desktop Safari'], browserName: 'webkit' as const,
           baseURL: process.env.PILOT_HTTPS,
-          launchOptions: { env: { ...process.env, SSL_CERT_FILE: process.env.PILOT_CERT,
-            CURL_CA_BUNDLE: process.env.PILOT_CERT } },
         },
       },
     ] : []),
