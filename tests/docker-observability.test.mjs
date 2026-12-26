@@ -126,6 +126,14 @@ history_probe 2 ${stamps[1]}
 history_probe 3 ${stamps[2]}
 # EOF
 EOF
+    # The tiny mount must fail specifically during allocation. A larger,
+    # independent scratch mount must then import the identical input.
+    if TMPDIR=/bounded /bin/promtool tsdb create-blocks-from openmetrics samples /bounded/db >limit.log 2>&1; then
+      echo 'Unexpected import on tiny mount' >&2
+      exit 14
+    fi
+    grep -q 'no space left on device' limit.log || { cat limit.log >&2; exit 15; }
+    echo capacity-verified
     /bin/promtool tsdb create-blocks-from openmetrics samples db
     block() {
       grep -lE '"minTime"[[:space:]]*:[[:space:]]*'"$1"'000([,[:space:]]|$)' db/*/meta.json
@@ -157,8 +165,10 @@ EOF
     echo size-verified
   `;
   const result = execFileSync('docker', ['run', '--rm', '--network=none', '--read-only',
-    '--security-opt=no-new-privileges', '--tmpfs', '/prometheus:rw,size=256m,mode=1777',
+    '--security-opt=no-new-privileges', '--tmpfs', '/prometheus:rw,size=1024m,mode=1777',
+    '--tmpfs', '/bounded:rw,size=8m,mode=1777',
     '--entrypoint', '/bin/sh', image, '-ec', probe], { encoding: 'utf8', timeout: 120000 });
+  assert.match(result, /capacity-verified/);
   assert.match(result, /age-verified/);
   assert.match(result, /size-verified/);
 });

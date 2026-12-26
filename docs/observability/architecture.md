@@ -120,7 +120,8 @@ no marker anywhere in the response. This restricted synthetic profile does
 not define the identities or permissions of a hosted application.
 
 The historical block test starts the pinned Prometheus image without networking
-and writes three synthetic samples to a fresh, bounded tmpfs. It checks the
+and imports three synthetic samples. A separate 8 MiB tmpfs must report an
+allocation failure. The same import must work on a fresh 1 GiB tmpfs. It checks the
 actual block metadata before and after a restart with the local 24-hour
 policy. The 48-hour-old block must disappear and the 12-hour-old and recent
 blocks must remain. A second restart uses a test-only one-byte retention
