@@ -122,3 +122,20 @@ test('delivery requires both the committed snapshot and display after receipt', 
   assert.equal(observation(960, 1200, { ...view, round: { roundId: 'other' } }), false);
   assert.equal(observation(960, 1200), true);
 });
+
+test('derive event origin from the persisted round and reject clock drift outside the command', async () => {
+  const { roundEventOrigin } = await import('../src/BrainTab.Categories.Web/e2e/helpers/events.ts');
+  const epoch = Date.parse('2026-12-26T00:00:00Z');
+  const endsAt = '2026-12-26T00:01:30.250Z';
+  assert.equal(roundEventOrigin(endsAt, 90, epoch, 120, 310), 250);
+  assert.throws(() => roundEventOrigin(endsAt, 90, epoch, 251, 310), /clock/);
+  assert.throws(() => roundEventOrigin(endsAt, 90, epoch, 120, 249), /clock/);
+  assert.throws(() => roundEventOrigin('invalid', 90, epoch, 120, 310), /clock/);
+});
+
+test('separate missing receipts from the nearest rank percentile at two seconds', async () => {
+  const { receiptSummary } = await import('../src/BrainTab.Categories.Web/e2e/helpers/events.ts');
+  assert.deepEqual(receiptSummary([null, 2000, 100]), { missing: 1, p95Ms: 2000, belowTarget: false });
+  assert.deepEqual(receiptSummary([null, null]), { missing: 2, p95Ms: null, belowTarget: null });
+  assert.deepEqual(receiptSummary([...Array(19).fill(1999), 2150]), { missing: 0, p95Ms: 1999, belowTarget: true });
+});

@@ -1,6 +1,6 @@
 import { expect, test } from '../fixtures/players';
 import type { Room } from '../../src/api/rooms';
-import { firstStartReceipt, observedDelivery } from '../helpers/events';
+import { firstStartReceipt, observedDelivery, receiptSummary, roundEventOrigin } from '../helpers/events';
 
 test('OBS-09 two subscribers receive and display the committed start', async ({ host, guest, third }, info) => {
   const room = await host.createRoom();
@@ -17,11 +17,12 @@ test('OBS-09 two subscribers receive and display the committed start', async ({ 
     return view.roomId === room.roomId && view.phase === 'answering';
   }));
   const started = host.response('POST', '/api/rooms/' + room.roomCode + '/start');
-  // All timestamps come from the Node runner. Starting before the command
-  // includes the write and request, an upper bound on event transit time.
-  const before = performance.now();
+  const commandStart = performance.now();
   const [response] = await Promise.all([started, host.button('Pokreni rundu').click()]);
   const { snapshot } = await response.json();
+  const commandEnd = performance.now();
+  const before = roundEventOrigin(snapshot.round.endsAt, snapshot.configuration.roundDurationSeconds,
+    performance.timeOrigin, commandStart, commandEnd);
   const target = { roomId: room.roomId, roundId: snapshot.round.roundId, roomVersion: snapshot.stateVersion };
   const observations = await Promise.all(recipients.map(async (player, index) => {
     await expect(player.page.getByText('Runda 1', { exact: true })).toBeVisible();
@@ -35,8 +36,8 @@ test('OBS-09 two subscribers receive and display the committed start', async ({ 
     expect.soft(observedDelivery(target, view, at, before + visibleMs)).toBe(true);
     return { receiptMs: at === undefined ? null : at - before, visibleMs };
   }));
-  const report = { clock: 'runner', origin: 'before command', expected: 2,
-    missing: observations.filter(x => x.receiptMs === null).length, observations };
+  const report = { clock: 'shared host', origin: 'round start', expected: recipients.length,
+    commandWindowMs: commandEnd - commandStart, ...receiptSummary(observations.map(x => x.receiptMs)), observations };
   await info.attach('delivery.json', { body: JSON.stringify(report), contentType: 'application/json' });
   console.log('OBS-09 synthetic delivery', JSON.stringify(report));
   expect(report.missing).toBe(0);
