@@ -82,13 +82,23 @@ test('FE-15 accepts Chromium interaction and layout shift measurements on page b
   await page.locator('#vitals-probe').click();
   await expect(page.locator('#vitals-probe')).toHaveText('Measured');
   await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 500)));
+  const transitions = await page.evaluateHandle(() => {
+    const states: string[] = [];
+    document.addEventListener('visibilitychange', () => states.push(document.visibilityState));
+    return states;
+  });
   const session = await page.context().newCDPSession(page);
   try {
+    // Playwright keeps the page focused even when the target is frozen.
+    await session.send('Emulation.setFocusEmulationEnabled', { enabled: false });
     await session.send('Page.setWebLifecycleState', { state: 'frozen' });
   } finally {
     await session.send('Page.setWebLifecycleState', { state: 'active' });
+    await session.send('Emulation.setFocusEmulationEnabled', { enabled: true });
     await session.detach();
   }
+  expect(await transitions.jsonValue(), 'Chromium must actually background the page').toContain('hidden');
+  await transitions.dispose();
   for (const name of ['performance.inp', 'performance.cls']) {
     await expect.poll(() => received.get(name) ?? 0, { message: 'Missing accepted ' + name }).toBeGreaterThan(0);
   }
