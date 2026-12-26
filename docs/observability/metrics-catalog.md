@@ -120,3 +120,21 @@ maximum for the connected-player gauge. Do not attach identifiers to either.
 ### Committed game outcomes
 
 An explicit host finish from InGame counts one completion. Closing an InGame room when the final member leaves or expires counts one abandonment. A host transfer, an empty lobby and the closure of an already finished game do not count as game outcomes. Finalizing the score for a round counts one scored round, independently of the later game outcome. Emit these counters only after the owning database transaction commits. Replayed receipts, rejected commands and rolled-back writes contribute nothing. These process counters are operational signals and cannot replace a durable ledger.
+
+### Optional PostgreSQL statistics
+
+Leave `Observability__StatisticsConnection` unset to disable the exporter.
+Use an existing, separately managed monitoring connection on one reporter.
+No role is created or granted. This version checks whether the caller already
+has full statistics visibility, because PostgreSQL otherwise hides other
+sessions. Do not grant broader access just to enable the exporter. The fixed
+query reads only database size, deadlock and rollback totals, active client
+sessions and lock waiters for the current database, excluding itself.
+The interval defaults to 30 seconds and the per-sample timeout is 5 seconds.
+
+Gate results on `postgres_statistics_available == 1`. An access or collection
+failure removes the current sample. Treat a missing, stale or zero availability
+indicator as no data. A successful sample with zero lock waiters is a real zero.
+Database totals may reset after a statistics reset. Use rates that handle resets.
+The separate EF acquisition histogram includes opening overhead as well as pool
+waiting. Compare with Npgsql pending requests, timeouts, used and maximum slots.
