@@ -339,3 +339,5 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   console.log(output);
   if(!report.complete) process.exitCode=1;
 }
+
+export const pendingGateSql = "CREATE FUNCTION isolated_hold_submit() RETURNS trigger AS $hold$ BEGIN IF NEW.event_type = 'AnswersSubmitted' THEN NEW.next_attempt_at = now() + interval '10 minutes'; END IF; RETURN NEW; END; $hold$ LANGUAGE plpgsql; CREATE TRIGGER isolated_hold_submit BEFORE INSERT ON outbox_messages FOR EACH ROW EXECUTE FUNCTION isolated_hold_submit();";

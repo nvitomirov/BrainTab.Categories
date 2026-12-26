@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { eventually } from './smoke-render.mjs';
 import { isReady } from './deploy-render.mjs';
-import { parseConfiguration, runLoad } from './load-recovery.mjs';
+import { parseConfiguration, runLoad, pendingGateSql } from './load-recovery.mjs';
 
 const revision = process.env.DEPLOY_REVISION;
 assert.match(revision || '', /^[0-9a-f]{40}$/);
@@ -32,7 +32,7 @@ try {
   const report=await runLoad(cfg,revision,{
     holdPending: async()=>{
       // This trigger exists only in the disposable database. Hold the next submit event regardless of dispatcher polling speed.
-      sql("CREATE FUNCTION isolated_hold_submit() RETURNS trigger AS $ BEGIN IF NEW.event_type = 'AnswersSubmitted' THEN NEW.next_attempt_at = now() + interval '10 minutes'; END IF; RETURN NEW; END; $ LANGUAGE plpgsql; CREATE TRIGGER isolated_hold_submit BEFORE INSERT ON outbox_messages FOR EACH ROW EXECUTE FUNCTION isolated_hold_submit();");
+      sql(pendingGateSql);
     },
     restart:async pending=>{
       assert.match(pending.roomId,/^[0-9a-f-]{36}$/i);

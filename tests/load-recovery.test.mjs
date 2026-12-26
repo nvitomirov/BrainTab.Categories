@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseConfiguration, createScenario, recordAttempt, summarizeLatency, chooseReconnects, hasExpectedMembership } from '../scripts/load-recovery.mjs';
+import { parseConfiguration, createScenario, recordAttempt, summarizeLatency, chooseReconnects, hasExpectedMembership, pendingGateSql } from '../scripts/load-recovery.mjs';
 
 test('only an explicitly acknowledged loopback origin is accepted', () => {
   assert.throws(() => parseConfiguration({ LOAD_ORIGIN: 'https://categories-test.onrender.com', LOAD_DISPOSABLE: 'yes' }), /loopback/);
@@ -57,4 +57,10 @@ test('room members use room-specific IDs rather than anonymous profile IDs', () 
   assert.equal(hasExpectedMembership({members:[{playerId:'room-member-1'},{playerId:'room-member-2'}]},actors),true);
   assert.equal(hasExpectedMembership({members:[{playerId:'profile-1'},{playerId:'profile-2'}]},actors),false);
   assert.equal(hasExpectedMembership({members:[{playerId:'room-member-1'},{playerId:'room-member-1'}]},actors),false);
+});
+
+test('pending gate is valid tagged PostgreSQL function text and scoped to submit',()=>{
+  assert.match(pendingGateSql,/AS \$hold\$ BEGIN IF NEW\.event_type = 'AnswersSubmitted'/);
+  assert.match(pendingGateSql,/END; \$hold\$ LANGUAGE plpgsql/);
+  assert.match(pendingGateSql,/BEFORE INSERT ON outbox_messages/);
 });
