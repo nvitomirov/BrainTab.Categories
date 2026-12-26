@@ -189,15 +189,23 @@ try {
     60000, 'retention services restarted');
   const retentionStart = performance.now();
   let after, evidence;
-  await waitFor(async () => {
-    after = await readings(loki, tempo);
-    evidence = { logs: classifyRetention(before.logs, after.logs), traces: classifyRetention(before.traces, after.traces) };
-    return evidence.logs.verified && evidence.traces.verified && !blockFor(cohorts[0].timeMs) &&
-      !blockFor(cohorts[1].timeMs) && blockFor(cohorts[2].timeMs);
-  }, 180000, 'retention boundary and retained cohort');
+  let retentionVerified = false, blockPresent, retentionError;
+  try {
+    await waitFor(async () => {
+      after = await readings(loki, tempo);
+      evidence = { logs: classifyRetention(before.logs, after.logs), traces: classifyRetention(before.traces, after.traces) };
+      blockPresent = cohorts.map(c => blockFor(c.timeMs));
+      return evidence.logs.verified && evidence.traces.verified &&
+        !blockPresent[0] && !blockPresent[1] && blockPresent[2];
+    }, 180000, 'retention boundary and retained cohort');
+    retentionVerified = true;
+  } catch (error) {
+    if (error.message !== 'Timed out: retention boundary and retained cohort') throw error;
+    retentionError = error;
+  }
   const compacted = measure();
   console.log(JSON.stringify({ policyHours: 24, boundaryAtSeed: 'nominally 24h; elapsed during compaction',
-    observedRetentionMs: Math.round(performance.now() - retentionStart), after, evidence, compacted,
+    observedRetentionMs: Math.round(performance.now() - retentionStart), after, evidence, blockPresent, retentionVerified, compacted,
     growthSinceEmpty: { logBytes: seeded.lokiBytes - empty.lokiBytes, traceBytes: seeded.tempoBytes - empty.tempoBytes },
     changeAfterCompaction: { logBytes: compacted.lokiBytes - seeded.lokiBytes, traceBytes: compacted.tempoBytes - seeded.tempoBytes }
   }));
@@ -235,6 +243,7 @@ try {
   stage('collector privacy and bounded dimensions');
   await verifySignals({ collector, grafana, password, expiry: false, postgres: false });
   console.log('BE-29 synthetic collector privacy, label and counter probes passed.');
+  if (retentionError) { stage('retention acceptance remains unverified'); throw retentionError; }
 } catch (error) {
   failure = error;
 } finally {
