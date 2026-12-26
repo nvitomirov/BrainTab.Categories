@@ -1,0 +1,35 @@
+name: Pilot result evaluator
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'scripts/evaluate-pilot.mjs'
+      - 'tests/evaluate-pilot.test.mjs'
+      - 'tests/fixtures/pilot-*.json'
+      - '.github/workflows/pilot-evaluator.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  evaluator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+      - run: node --test tests/evaluate-pilot.test.mjs
+      - name: Check exact CLI exit codes
+        run: |
+          node scripts/evaluate-pilot.mjs tests/fixtures/pilot-pass.json > /tmp/pilot-pass.json
+          fail=0
+          node scripts/evaluate-pilot.mjs tests/fixtures/pilot-fail.json > /tmp/pilot-fail.json || fail=$?
+          test "$fail" = 2
+          insufficient=0
+          node scripts/evaluate-pilot.mjs tests/fixtures/pilot-insufficient.json > /tmp/pilot-insufficient.json || insufficient=$?
+          test "$insufficient" = 3
