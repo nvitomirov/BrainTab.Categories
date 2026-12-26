@@ -91,5 +91,73 @@ public sealed partial class AnonymousSessionTests
         Assert.That((await Sample()).Select(s => (s.Kind, s.Rows)), Is.EqualTo(live.Select(s => (s.Kind, s.Rows))));
     }
 
+    [Test]
+    public async Task RestartBetweenCommittedBatchesKeepsReplayPrivateAndPreservesScheduledRetry()
+    {
+        await using var postgres = new PostgreSqlBuilder("postgres:17-alpine").Build();
+        await postgres.StartAsync();
+        var connection = postgres.GetConnectionString();
+        var options = new DbContextOptionsBuilder<CategoriesDbContext>().UseNpgsql(connection).Options;
+        var clock = new TestClock(DateTimeOffset.UtcNow);
+        var cutoff = DateTimeOffset.FromUnixTimeSeconds(clock.Now.AddDays(-1).ToUnixTimeSeconds());
+        var retryId = Guid.NewGuid();
+        var retryAt = cutoff.AddDays(2);
+        var original = new { commandId = Guid.NewGuid(), answer = "Niš" };
+        string owner, other, receipt;
+        Game game;
+        await using (var db = new CategoriesDbContext(options))
+        {
+            await db.Database.MigrateAsync();
+            using var first = new SessionApp(connection, clock);
+            using var anon = CreateClient(first);
+            owner = (await CreateProfileAsync(anon, "Host")).Token;
+            other = (await CreateProfileAsync(anon, "Guest")).Token;
+            using var host = CreateClient(first, owner);
+            using var guest = CreateClient(first, other);
+            game = await StartForAnswersAsync(host, guest);
+            using var saved = await host.PutAsJsonAsync(game.Answers + "/city", original);
+            saved.EnsureSuccessStatusCode();
+            receipt = await saved.Content.ReadAsStringAsync();
+            using var newer = await host.PutAsJsonAsync(game.Answers + "/city",
+                new { commandId = Guid.NewGuid(), answer = "Rim" });
+            newer.EnsureSuccessStatusCode();
+
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO outbox_messages (id, event_type, payload, occurred_at, processed_at, attempt_count, next_attempt_at)
+                VALUES
+                  (gen_random_uuid(), 'GameStarted', jsonb_build_object(), {cutoff.AddHours(-1)}, {cutoff.AddSeconds(-2)}, 1, NULL),
+                  (gen_random_uuid(), 'GameStarted', jsonb_build_object(), {cutoff.AddHours(-1)}, {cutoff.AddSeconds(-1)}, 1, NULL),
+                  ({retryId}, 'GameStarted', jsonb_build_object(), {cutoff.AddHours(-1)}, NULL, 1, {retryAt})
+                """);
+            Assert.That(await OutboxRetention.PreviewAsync(db, cutoff, CancellationToken.None), Is.EqualTo(2));
+            var batch = await OutboxRetention.ProcessBatchAsync(db, cutoff, 1, CancellationToken.None);
+            Assert.That(batch.Rows, Is.EqualTo(1));
+            TestContext.Progress.WriteLine($"Before restart rows={batch.Rows} durationMs={batch.Duration.TotalMilliseconds}");
+        }
+
+        using var restarted = new SessionApp(connection, clock);
+        using var player = CreateClient(restarted, owner);
+        using var peer = CreateClient(restarted, other);
+        await using var resumed = new CategoriesDbContext(options);
+        Assert.That(await OutboxRetention.PreviewAsync(resumed, cutoff, CancellationToken.None), Is.EqualTo(1));
+        var last = await OutboxRetention.ProcessBatchAsync(resumed, cutoff, 1, CancellationToken.None);
+        Assert.That(last.Rows, Is.EqualTo(1));
+        TestContext.Progress.WriteLine($"After restart rows={last.Rows} durationMs={last.Duration.TotalMilliseconds}");
+        Assert.That(await OutboxRetention.PreviewAsync(resumed, cutoff, CancellationToken.None), Is.Zero);
+        using var replay = await player.PutAsJsonAsync(game.Answers + "/city", original);
+        replay.EnsureSuccessStatusCode();
+        Assert.That(await replay.Content.ReadAsStringAsync(), Is.EqualTo(receipt));
+        var mine = await player.GetFromJsonAsync<JsonElement>(game.Room);
+        var theirs = await peer.GetFromJsonAsync<JsonElement>(game.Room);
+        Assert.That(mine.GetProperty("phase").GetString(), Is.EqualTo("answering"));
+        Assert.That(mine.GetProperty("round").GetProperty("myAnswers")[0].GetProperty("answer").GetString(), Is.EqualTo("Rim"));
+        Assert.That(theirs.GetProperty("round").GetProperty("myAnswers").GetArrayLength(), Is.Zero);
+        var protectedRows = await resumed.Database.SqlQuery<long>($"""
+            SELECT count(*) AS "Value" FROM outbox_messages
+            WHERE id = {retryId} AND processed_at IS NULL AND next_attempt_at = {retryAt} AND attempt_count = 1
+            """).SingleAsync();
+        Assert.That(protectedRows, Is.EqualTo(1));
+    }
+
     private sealed record TableSample(string Kind, long Rows, long Bytes);
 }
