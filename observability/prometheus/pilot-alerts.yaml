@@ -1,0 +1,81 @@
+groups:
+  - name: braintab-pilot-incidents
+    interval: 5s
+    rules:
+      - alert: BrainTabApiUnavailable
+        expr: >-
+          (braintab_probe_success{dependency="api"} == 0 and on(environment, service, dependency) (time() - timestamp(braintab_probe_success{dependency="api"}) < 15)) and on(environment, service) (braintab_expected_awake == 1 and on(environment, service) (time() - timestamp(braintab_expected_awake) < 15))
+        for: 1m
+        labels:
+          severity: critical
+          incident: availability
+          owner_role: designated-responder
+        annotations:
+          summary: Independent API probe unavailable
+          runbook: /docs/observability/runbooks/README.md#availability
+      - alert: BrainTabDatabaseUnavailable
+        expr: >-
+          (braintab_probe_success{dependency="database"} == 0 and on(environment, service, dependency) (time() - timestamp(braintab_probe_success{dependency="database"}) < 15)) and on(environment, service) (braintab_expected_awake == 1 and on(environment, service) (time() - timestamp(braintab_expected_awake) < 15))
+        for: 1m
+        labels:
+          severity: critical
+          incident: availability
+          owner_role: designated-responder
+        annotations:
+          summary: Independent database probe unavailable
+          runbook: /docs/observability/runbooks/README.md#availability
+      - alert: BrainTabHighServerErrorRate
+        expr: >-
+          (100 * sum by (environment, service) (increase(braintab_http_requests_total{probe="false",status_class="5xx"}[5m])) / (sum by (environment, service) (increase(braintab_http_requests_total{probe="false"}[5m])) > 0) > 2) and on(environment, service) (sum by (environment, service) (increase(braintab_http_requests_total{probe="false"}[5m])) >= 100) and on(environment, service) (braintab_expected_awake == 1 and on(environment, service) (time() - timestamp(braintab_expected_awake) < 15))
+        for: 0m
+        labels:
+          severity: high
+          incident: availability
+          owner_role: service-owner
+        annotations:
+          summary: Non-probe 5xx above 2 percent with at least 100 requests in five minutes
+          runbook: /docs/observability/runbooks/README.md#api-and-database
+      - alert: BrainTabPoolSaturation
+        expr: >-
+          (100 * sum by (environment, service) (db_client_connection_count{db_client_connection_state="used"}) / (sum by (environment, service) (db_client_connection_max) > 0) > 85) and on(environment, service) (braintab_expected_awake == 1 and on(environment, service) (time() - timestamp(braintab_expected_awake) < 15))
+        for: 5m
+        labels:
+          severity: warning
+          incident: availability
+          owner_role: review-queue
+        annotations:
+          summary: Pool utilization above 85 percent
+          runbook: /docs/observability/runbooks/README.md#api-and-database
+      - alert: BrainTabReconnectFailures
+        expr: >-
+          (100 * sum by (environment, service) (increase(client_events_total{event=~"signalr.recovery_failed"}[10m])) / (sum by (environment, service) (increase(client_events_total{event=~"signalr.recovery_succeeded|signalr.recovery_failed"}[10m])) > 0) > 1) and on(environment, service) (sum by (environment, service) (increase(client_events_total{event=~"signalr.recovery_succeeded|signalr.recovery_failed"}[10m])) >= 100) and on(environment, service) (braintab_expected_awake == 1 and on(environment, service) (time() - timestamp(braintab_expected_awake) < 15))
+        for: 0m
+        labels:
+          severity: warning
+          incident: availability
+          owner_role: review-queue
+        annotations:
+          summary: Reconnect failures above 1 percent with at least 100 outcomes in ten minutes
+          runbook: /docs/observability/runbooks/README.md#live-updates
+      - alert: BrainTabTelemetryMissing
+        expr: >-
+          (braintab_expected_awake == 1 and on(environment, service) (time() - timestamp(braintab_expected_awake) < 15)) unless on(environment, service) present_over_time(braintab_telemetry_heartbeat[15s])
+        for: 2m
+        labels:
+          severity: high
+          incident: telemetry
+          owner_role: service-owner
+        annotations:
+          summary: Expected-awake telemetry heartbeat missing
+          runbook: /docs/observability/runbooks/README.md#telemetry
+      - alert: BrainTabWorkerStalled
+        expr: >-
+          (worker_stalled == 1 and on(environment, service, instance, worker) (time() - timestamp(worker_stalled) < 15)) and on(environment, service, instance, worker) (worker_enabled == 1 and on(environment, service, instance, worker) (time() - timestamp(worker_enabled) < 15)) and on(environment, service) (braintab_expected_awake == 1 and on(environment, service) (time() - timestamp(braintab_expected_awake) < 15))
+        for: 0m
+        labels:
+          severity: critical
+          incident: workers
+          owner_role: designated-responder
+        annotations:
+          summary: Enabled worker reports a stall
+          runbook: /docs/observability/runbooks/README.md#workers

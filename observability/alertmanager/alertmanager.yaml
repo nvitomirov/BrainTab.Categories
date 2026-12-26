@@ -1,0 +1,17 @@
+route:
+  receiver: local-capture
+  group_by: [environment, service, incident]
+  group_wait: 2s
+  group_interval: 2s
+  repeat_interval: 5m
+inhibit_rules:
+  - source_matchers:
+      - alertname="BrainTabDatabaseUnavailable"
+    target_matchers:
+      - alertname=~"BrainTabHighServerErrorRate|BrainTabPoolSaturation|BrainTabReconnectFailures"
+    equal: [environment, service, incident]
+receivers:
+  - name: local-capture
+    webhook_configs:
+      - url: http://alert-receiver:8080/alerts
+        send_resolved: true
