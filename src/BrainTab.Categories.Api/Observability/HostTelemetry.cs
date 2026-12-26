@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Diagnostics.Metrics;
 using BrainTab.Categories.Api.Deployment;
 using BrainTab.Categories.Api.Observability.Logging;
 using BrainTab.Categories.Application.Diagnostics;
@@ -13,6 +14,11 @@ namespace BrainTab.Categories.Api.Observability;
 
 internal static class HostTelemetry
 {
+    private const string ConnectionMeterName = "BrainTab.Categories.Postgres";
+    private static readonly Meter ConnectionMeter = new(ConnectionMeterName);
+    private static readonly Histogram<double> Acquisition =
+        ConnectionMeter.CreateHistogram<double>("database_connection_acquisition_seconds", "s");
+
     private static readonly ActivitySource Database = new("BrainTab.Categories.PostgreSQL");
 
     public static void AddHostTelemetry(this WebApplicationBuilder builder, bool databaseConfigured)
@@ -30,7 +36,8 @@ internal static class HostTelemetry
                     ["braintab.traffic"] = traffic
                 }))
             .WithMetrics(metrics => metrics
-                .AddMeter("System.Runtime", "Microsoft.AspNetCore.Hosting", "Npgsql", GameTelemetry.MeterName, WorkerHealthTracker.MeterName)
+                .AddMeter("System.Runtime", "Microsoft.AspNetCore.Hosting", "Npgsql", GameTelemetry.MeterName, WorkerHealthTracker.MeterName,
+                    ConnectionMeterName)
                 .AddView(instrument => instrument.Meter.Name switch
                 {
                     "Microsoft.AspNetCore.Hosting" => new MetricStreamConfiguration
@@ -39,6 +46,12 @@ internal static class HostTelemetry
                     },
                     "Npgsql" when instrument.Name == "db.client.operation.duration" =>
                         new MetricStreamConfiguration { TagKeys = ["db.system.name"] },
+                    ConnectionMeterName when instrument.Name == "database_connection_acquisition_seconds" =>
+                        new ExplicitBucketHistogramConfiguration
+                        {
+                            Boundaries = [0.001, 0.005, 0.01, 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10],
+                            TagKeys = []
+                        },
                     "Npgsql" when instrument.Name == "db.client.connection.wait_time" =>
                         new ExplicitBucketHistogramConfiguration
                         {
@@ -100,9 +113,16 @@ internal static class HostTelemetry
 
     // Read only the terminal EF event. Driver spans can include SQL text and exception details.
     public static void TracePostgresCommands(this DbContextOptionsBuilder options)
-        => options.LogTo((id, _) => id == RelationalEventId.CommandExecuted ||
+        => options.LogTo((id, _) => id == RelationalEventId.ConnectionOpened ||
+            id == RelationalEventId.CommandExecuted ||
             id == RelationalEventId.CommandError || id == RelationalEventId.CommandCanceled, data =>
         {
+            if (data is ConnectionEndEventData opened && data.EventId == RelationalEventId.ConnectionOpened)
+            {
+                // Includes pool contention and opening overhead. Never read connection details.
+                Acquisition.Record(opened.Duration.TotalSeconds);
+                return;
+            }
             if (data is not CommandEndEventData command) return;
             using var span = Database.StartActivity("PostgreSQL", ActivityKind.Client,
                 Activity.Current?.Context ?? default, startTime: command.StartTime);
