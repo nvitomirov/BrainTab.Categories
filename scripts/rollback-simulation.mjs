@@ -4,6 +4,30 @@ const sha = v => typeof v === 'string' && /^[0-9a-f]{40}$/.test(v);
 const stable = v => typeof v === 'string' && /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(v);
 const tuple = v => !!v && sha(v.revision) && stable(v.releaseVersion) &&
   stable(v.backendVersion) && stable(v.frontendVersion);
+const isEarlierRelease = (a, b) => {
+  const left = a.split('.').map(BigInt), right = b.split('.').map(BigInt);
+  for (let i = 0; i < 3; i++) {
+    if (left[i] !== right[i]) return left[i] < right[i];
+  }
+  return false;
+};
+const knownGood = target => target.verified === true && target.published === true &&
+  target.immutable === true && target.mainReachable === true && target.priorTestedRelease === true &&
+  target.priorTestedRevision === target.revision &&
+  typeof target.evidenceReference === 'string' && target.evidenceReference.trim().length > 0;
+
+// A single in-memory lease fixture shared by both simulated actors. No cross-process guarantee.
+export function createSimulatedDeploymentLease() {
+  let owner;
+  return {
+    acquire: async key => {
+      if (key !== deploymentLockKey || owner !== undefined) return null;
+      const token = Symbol('lease');
+      owner = token;
+      return async () => { if (owner === token) owner = undefined; };
+    }
+  };
+}
 const sameTuple = (a, b) => tuple(a) && tuple(b) &&
   ['revision','releaseVersion','backendVersion','frontendVersion'].every(key => a[key] === b[key]);
 const ordered = list => Array.isArray(list) && list.length > 0 && list.every((v, i) =>
@@ -21,6 +45,7 @@ export async function simulateRollback(request, adapter, { pollLimit = 30 } = {}
         !ordered(request.expectedActive.appliedMigrations) || !tuple(request.target) ||
         request.target.tag !== 'v' + request.target.releaseVersion ||
         request.target.revision === request.expectedActive.revision ||
+        !isEarlierRelease(request.target.releaseVersion, request.expectedActive.releaseVersion) ||
         !Number.isInteger(pollLimit) || pollLimit < 1 || pollLimit > 60 || start === null ||
         ['acquire', 'readActive', 'resolveTag', 'triggerSimulated', 'readReadiness', 'verifySyntheticGame', 'sleep'].some(k => typeof adapter[k] !== 'function'))
       return 'invalid-invocation';
@@ -32,7 +57,7 @@ export async function simulateRollback(request, adapter, { pollLimit = 30 } = {}
         !sameList(current.appliedMigrations, request.expectedActive.appliedMigrations))
       return 'active-pair-mismatch';
     const target = await adapter.resolveTag(request.target.tag);
-    if (target?.verified !== true || target.tag !== request.target.tag || !sameTuple(target, request.target))
+    if (!sameTuple(target, request.target) || target.tag !== request.target.tag || !knownGood(target))
       return 'target-pair-unverified';
     if (!ordered(target.migrations) || target.migrations.length > current.appliedMigrations.length ||
         !target.migrations.every((id, i) => id === current.appliedMigrations[i]))

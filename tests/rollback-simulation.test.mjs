@@ -1,10 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { simulateRollback, deploymentLockKey } from '../scripts/rollback-simulation.mjs';
+import * as simulation from '../scripts/rollback-simulation.mjs';
+const { simulateRollback, deploymentLockKey, createSimulatedDeploymentLease } = simulation;
 
 const active = { revision: 'a'.repeat(40), releaseVersion: '0.2.0', backendVersion: '0.2.0', frontendVersion: '0.2.0' };
 const previous = { revision: 'b'.repeat(40), releaseVersion: '0.1.0', backendVersion: '0.1.0', frontendVersion: '0.1.0' };
 const migrations = ['20261218000000_First', '20261221100341_Second', '20261221133312_Third'];
+const knownGood = { verified: true, published: true, immutable: true, mainReachable: true,
+  priorTestedRelease: true, priorTestedRevision: previous.revision, evidenceReference: 'synthetic-prior-release-review' };
 const request = {
   simulation: true, sourceRef: 'refs/heads/main', environment: 'categories-test',
   expectedActive: { ...active, appliedMigrations: migrations },
@@ -23,7 +26,7 @@ function fixture(overrides = {}) {
     sleep: async () => { tick += 100; },
     acquire: async key => { calls.push(['lock', key]); return async () => calls.push(['release']); },
     readActive: async () => { calls.push(['active']); return structuredClone(request.expectedActive); },
-    resolveTag: async tag => { calls.push(['tag', tag]); return { ...previous, tag, migrations: migrations.slice(0, 1), verified: true }; },
+    resolveTag: async tag => { calls.push(['tag', tag]); return { ...previous, tag, migrations: migrations.slice(0, 1), ...knownGood }; },
     triggerSimulated: async sha => { calls.push(['hook', sha]); return { accepted: true }; },
     readReadiness: async () => { calls.push(['ready']); return readiness.shift() ?? { status: 'ready', ...previous }; },
     verifySyntheticGame: async sha => { calls.push(['game', sha]); return { revision: sha, roomCreated: true,
@@ -51,7 +54,7 @@ test('rejects non-main, non-simulation, non-stable or wrong pair before hook', a
     assert.equal(calls.some(c => c[0] === 'hook'), false);
   }
   const { adapter, calls } = fixture({ resolveTag: async () => ({ ...previous, tag: 'v0.1.0', frontendVersion: '0.1.1',
-    migrations: migrations.slice(0,1), verified: true }) });
+    migrations: migrations.slice(0,1), ...knownGood }) });
   assert.equal((await simulateRollback(request, adapter)).reason, 'target-pair-unverified');
   assert.equal(calls.some(c => c[0] === 'hook'), false);
   assert.deepEqual(calls.at(-1), ['release']);
@@ -70,7 +73,7 @@ test('fails closed on contention, active revision mismatch or unverified newer m
     assert.equal(calls.some(c => c[0] === 'hook'), false);
     assert.deepEqual(calls.at(-1), ['release']);
   }
-  const diverged = fixture({ resolveTag: async () => ({ ...previous, tag: 'v0.1.0', verified: true,
+  const diverged = fixture({ resolveTag: async () => ({ ...previous, tag: 'v0.1.0', ...knownGood,
     migrations: ['20261218000000_Other'] }) });
   assert.equal((await simulateRollback(request, diverged.adapter)).reason, 'migration-history-mismatch');
 });
@@ -115,4 +118,33 @@ test('release failure is not falsely completed and adapter errors are sanitized'
   assert.equal(result.reason, 'lock-release-failed');
   assert.equal(result.status, 'blocked');
   assert.equal(JSON.stringify(result).includes('private details'), false);
+});
+
+test('a single lease is shared with simulated competing deployment and stale owner cannot release newer lease', async () => {
+  const lease = createSimulatedDeploymentLease();
+  const deployRelease = await lease.acquire(deploymentLockKey);
+  const competing = fixture({ acquire: lease.acquire });
+  assert.equal((await simulateRollback(request, competing.adapter)).reason, 'lock-unavailable');
+  assert.equal(competing.calls.some(c => c[0] === 'hook'), false);
+  await deployRelease();
+  const newerRelease = await lease.acquire(deploymentLockKey);
+  await deployRelease();
+  assert.equal(await lease.acquire(deploymentLockKey), null);
+  await newerRelease();
+  assert.equal((await simulateRollback(request, competing.adapter)).status, 'completed');
+  assert.equal(competing.calls.filter(c => c[0] === 'hook').length, 1);
+});
+test('target must be an immutable published known-good ancestor with prior test evidence and lower release version', async () => {
+  for (const patch of [{ published: false }, { immutable: false }, { mainReachable: false },
+    { priorTestedRelease: false }, { priorTestedRevision: active.revision }, { evidenceReference: '' }]) {
+    const { adapter, calls } = fixture({ resolveTag: async tag => ({ ...previous, tag, migrations: migrations.slice(0,1), ...knownGood, ...patch }) });
+    assert.equal((await simulateRollback(request, adapter)).reason, 'target-pair-unverified');
+    assert.equal(calls.some(c => c[0] === 'hook'), false);
+  }
+  for (const releaseVersion of ['0.2.0','0.10.0']) {
+    const target = { ...request.target, releaseVersion, tag: 'v' + releaseVersion };
+    const { adapter, calls } = fixture({ resolveTag: async tag => ({ ...target, tag, migrations: migrations.slice(0,1), ...knownGood }) });
+    assert.equal((await simulateRollback({ ...request, target }, adapter)).reason, 'invalid-invocation');
+    assert.equal(calls.some(c => c[0] === 'hook'), false);
+  }
 });
