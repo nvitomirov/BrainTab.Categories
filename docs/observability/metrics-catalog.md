@@ -109,3 +109,7 @@ until a fresh database read succeeds. Restarting does not increment counters.
 If reporters overlap during handover, take the maximum per database and phase
 within one environment, never the sum of replica snapshots. Use a separate
 maximum for the connected-player gauge. Do not attach identifiers to either.
+
+### Committed game outcomes
+
+An explicit host finish from InGame counts one completion. Closing an InGame room when the final member leaves or expires counts one abandonment. A host transfer, an empty lobby and the closure of an already finished game do not count as game outcomes. Finalizing the score for a round counts one scored round, independently of the later game outcome. Emit these counters only after the owning database transaction commits. Replayed receipts, rejected commands and rolled-back writes contribute nothing. These process counters are operational signals and cannot replace a durable ledger.
