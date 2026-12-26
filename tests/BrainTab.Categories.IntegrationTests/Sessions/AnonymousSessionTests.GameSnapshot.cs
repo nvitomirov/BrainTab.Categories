@@ -61,7 +61,9 @@ public sealed partial class AnonymousSessionTests
         var code = room.GetProperty("roomCode").GetString()!;
         await using var hub = GameConnection(writer, token);
         await hub.StartAsync();
-        await hub.InvokeAsync("TakeOver", code, Guid.NewGuid());
+        var tab = Guid.NewGuid();
+        await hub.InvokeAsync("TakeOver", code, tab);
+        owner.DefaultRequestHeaders.Add("X-Game-Tab", tab.ToString());
         Assert.That(IsSnapshot(1, 0, 1), Is.False, "an ordinary writer must not report the shared database");
 
         using var reporter = new SessionApp(connection, clock);
