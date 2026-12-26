@@ -7,7 +7,7 @@ The backend generates one validated informational-version SHA suffix after SDK s
 ## Acceptance checks
 
 - `node --test tests/build-diagnostics.test.mjs` tests the local/archive identity helper, invalid values and mismatched actual bundle markers. Frontend localized disclosure tests, typecheck, lint and build run in normal CI.
-- The dedicated phase-two local job builds from the clean checked-out Git tree without a supplied SHA, verifies the actual JS and JSON against checkout SHA, and runs focused backend revision/logging tests.
+- The dedicated phase-two local job builds from the clean checked-out Git tree without a supplied SHA, verifies the actual JS and JSON against checkout SHA, and runs focused backend revision/logging tests. It also tests an exact no-Git source archive with **no** explicit SHA and requires unknown rather than a fabricated identity.
 - The separate phase-two image job builds from an exact source archive (no Git metadata) with the explicit checkout revision, builds a separate stale JS candidate without changing version inputs, then verifies the stale bundle is rejected despite the expected tuple. A disposable PostgreSQL and 512 MiB API container prove actual liveness/startup/readiness, packaged JS marker, JSON tuple, browser-visible product/FE version, and structured release-version/revision logs before and after restart. The image never contacts hosted Render/Supabase.
 - The PR checks remain the existing full application and deployment acceptance gates. A successful isolated test is not publication, deployment, or pilot approval.
 

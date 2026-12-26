@@ -47,6 +47,16 @@ jobs:
           dotnet test tests/BrainTab.Categories.ApiTests --configuration Release
           --filter "FullyQualifiedName~DeploymentHostingTests.UntaggedLocalBuildReportsItsCompiledRevision|FullyQualifiedName~LoggingTests.HostWritesOneStructuredEventPerOperation"
 
+      - name: Archive without Git metadata or an explicit revision must stay unknown
+        env:
+          EXPECTED_BUILD_REVISION: unknown
+        run: |
+          mkdir "$RUNNER_TEMP/categories-build-unknown"
+          git archive "$GITHUB_SHA" | tar -x -C "$RUNNER_TEMP/categories-build-unknown"
+          test ! -e "$RUNNER_TEMP/categories-build-unknown/.git"
+          cd "$RUNNER_TEMP/categories-build-unknown"
+          dotnet test tests/BrainTab.Categories.ApiTests --configuration Release --filter "FullyQualifiedName~DeploymentHostingTests.UntaggedLocalBuildReportsItsCompiledRevision"
+
   phase-two-image:
     runs-on: ubuntu-latest
     timeout-minutes: 20
