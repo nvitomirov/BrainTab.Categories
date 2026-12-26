@@ -1,0 +1,384 @@
+{
+  "rule_files": [
+    "pilot-alerts.yaml"
+  ],
+  "evaluation_interval": "5s",
+  "tests": [
+    {
+      "name": "availability awake pending firing then recovery",
+      "interval": "5s",
+      "input_series": [
+        {
+          "series": "braintab_expected_awake{environment=\"local-fixture\",service=\"categories\"}",
+          "values": "1x200"
+        },
+        {
+          "series": "braintab_probe_success{environment=\"local-fixture\",service=\"categories\",dependency=\"api\"}",
+          "values": "0x12 1x5"
+        },
+        {
+          "series": "braintab_probe_success{environment=\"local-fixture\",service=\"categories\",dependency=\"database\"}",
+          "values": "0x12 1x5"
+        }
+      ],
+      "alert_rule_test": [
+        {
+          "eval_time": "55s",
+          "alertname": "BrainTabApiUnavailable",
+          "exp_alerts": []
+        },
+        {
+          "eval_time": "1m",
+          "alertname": "BrainTabApiUnavailable",
+          "exp_alerts": [
+            {
+              "exp_labels": {
+                "environment": "local-fixture",
+                "service": "categories",
+                "dependency": "api",
+                "severity": "critical",
+                "incident": "availability",
+                "owner_role": "designated-responder"
+              },
+              "exp_annotations": {
+                "summary": "Independent API probe unavailable",
+                "runbook": "/docs/observability/runbooks/README.md#availability"
+              }
+            }
+          ]
+        },
+        {
+          "eval_time": "1m",
+          "alertname": "BrainTabDatabaseUnavailable",
+          "exp_alerts": [
+            {
+              "exp_labels": {
+                "environment": "local-fixture",
+                "service": "categories",
+                "dependency": "database",
+                "severity": "critical",
+                "incident": "availability",
+                "owner_role": "designated-responder"
+              },
+              "exp_annotations": {
+                "summary": "Independent database probe unavailable",
+                "runbook": "/docs/observability/runbooks/README.md#availability"
+              }
+            }
+          ]
+        },
+        {
+          "eval_time": "1m10s",
+          "alertname": "BrainTabApiUnavailable",
+          "exp_alerts": []
+        },
+        {
+          "eval_time": "1m10s",
+          "alertname": "BrainTabDatabaseUnavailable",
+          "exp_alerts": []
+        }
+      ]
+    },
+    {
+      "name": "sleep or unknown expectation stays silent",
+      "interval": "5s",
+      "input_series": [
+        {
+          "series": "braintab_expected_awake{environment=\"local-fixture\",service=\"categories\"}",
+          "values": "0x200"
+        },
+        {
+          "series": "braintab_probe_success{environment=\"local-fixture\",service=\"categories\",dependency=\"api\"}",
+          "values": "0x200"
+        },
+        {
+          "series": "worker_enabled{environment=\"local-fixture\",service=\"categories\",instance=\"one\",worker=\"OutboxWorker\"}",
+          "values": "1x200"
+        },
+        {
+          "series": "worker_stalled{environment=\"local-fixture\",service=\"categories\",instance=\"one\",worker=\"OutboxWorker\"}",
+          "values": "1x200"
+        }
+      ],
+      "alert_rule_test": [
+        {
+          "eval_time": "3m",
+          "alertname": "BrainTabApiUnavailable",
+          "exp_alerts": []
+        },
+        {
+          "eval_time": "3m",
+          "alertname": "BrainTabTelemetryMissing",
+          "exp_alerts": []
+        },
+        {
+          "eval_time": "3m",
+          "alertname": "BrainTabWorkerStalled",
+          "exp_alerts": []
+        }
+      ]
+    },
+    {
+      "name": "pool sustained and recovery",
+      "interval": "5s",
+      "input_series": [
+        {
+          "series": "braintab_expected_awake{environment=\"local-fixture\",service=\"categories\"}",
+          "values": "1x200"
+        },
+        {
+          "series": "db_client_connection_max{environment=\"local-fixture\",service=\"categories\"}",
+          "values": "100x100"
+        },
+        {
+          "series": "db_client_connection_count{environment=\"local-fixture\",service=\"categories\",db_client_connection_state=\"used\"}",
+          "values": "86x60 40x10"
+        }
+      ],
+      "alert_rule_test": [
+        {
+          "eval_time": "4m55s",
+          "alertname": "BrainTabPoolSaturation",
+          "exp_alerts": []
+        },
+        {
+          "eval_time": "5m",
+          "alertname": "BrainTabPoolSaturation",
+          "exp_alerts": [
+            {
+              "exp_labels": {
+                "environment": "local-fixture",
+                "service": "categories",
+                "severity": "warning",
+                "incident": "availability",
+                "owner_role": "review-queue"
+              },
+              "exp_annotations": {
+                "summary": "Pool utilization above 85 percent",
+                "runbook": "/docs/observability/runbooks/README.md#api-and-database"
+              }
+            }
+          ]
+        },
+        {
+          "eval_time": "5m10s",
+          "alertname": "BrainTabPoolSaturation",
+          "exp_alerts": []
+        }
+      ]
+    },
+    {
+      "name": "server error excludes probes and requires adequate sample",
+      "interval": "5s",
+      "input_series": [
+        {
+          "series": "braintab_expected_awake{environment=\"local-fixture\",service=\"categories\"}",
+          "values": "1x200"
+        },
+        {
+          "series": "braintab_http_requests_total{environment=\"local-fixture\",service=\"categories\",probe=\"false\",status_class=\"2xx\"}",
+          "values": "0+5x80"
+        },
+        {
+          "series": "braintab_http_requests_total{environment=\"local-fixture\",service=\"categories\",probe=\"false\",status_class=\"5xx\"}",
+          "values": "0+1x80"
+        },
+        {
+          "series": "braintab_http_requests_total{environment=\"local-fixture\",service=\"categories\",probe=\"true\",status_class=\"2xx\"}",
+          "values": "0+100x80"
+        }
+      ],
+      "alert_rule_test": [
+        {
+          "eval_time": "5s",
+          "alertname": "BrainTabHighServerErrorRate",
+          "exp_alerts": []
+        },
+        {
+          "eval_time": "5m",
+          "alertname": "BrainTabHighServerErrorRate",
+          "exp_alerts": [
+            {
+              "exp_labels": {
+                "environment": "local-fixture",
+                "service": "categories",
+                "severity": "high",
+                "incident": "availability",
+                "owner_role": "service-owner"
+              },
+              "exp_annotations": {
+                "summary": "Non-probe 5xx above 2 percent with at least 100 requests in five minutes",
+                "runbook": "/docs/observability/runbooks/README.md#api-and-database"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "low volume suppresses 5xx",
+      "interval": "5s",
+      "input_series": [
+        {
+          "series": "braintab_expected_awake{environment=\"local-fixture\",service=\"categories\"}",
+          "values": "1x200"
+        },
+        {
+          "series": "braintab_http_requests_total{environment=\"local-fixture\",service=\"categories\",probe=\"false\",status_class=\"5xx\"}",
+          "values": "0+1x60"
+        }
+      ],
+      "alert_rule_test": [
+        {
+          "eval_time": "5m",
+          "alertname": "BrainTabHighServerErrorRate",
+          "exp_alerts": []
+        }
+      ]
+    },
+    {
+      "name": "reconnect failed outcomes ratio with sufficient completed episodes",
+      "interval": "5s",
+      "input_series": [
+        {
+          "series": "braintab_expected_awake{environment=\"local-fixture\",service=\"categories\"}",
+          "values": "1x200"
+        },
+        {
+          "series": "client_events_total{environment=\"local-fixture\",service=\"categories\",event=\"signalr.recovery_succeeded\"}",
+          "values": "0+5x120"
+        },
+        {
+          "series": "client_events_total{environment=\"local-fixture\",service=\"categories\",event=\"signalr.recovery_failed\"}",
+          "values": "0+1x120"
+        },
+        {
+          "series": "client_events_total{environment=\"local-fixture\",service=\"categories\",event=\"signalr.recovery_replaced\"}",
+          "values": "0+100x120"
+        }
+      ],
+      "alert_rule_test": [
+        {
+          "eval_time": "5s",
+          "alertname": "BrainTabReconnectFailures",
+          "exp_alerts": []
+        },
+        {
+          "eval_time": "10m",
+          "alertname": "BrainTabReconnectFailures",
+          "exp_alerts": [
+            {
+              "exp_labels": {
+                "environment": "local-fixture",
+                "service": "categories",
+                "severity": "warning",
+                "incident": "availability",
+                "owner_role": "review-queue"
+              },
+              "exp_annotations": {
+                "summary": "Reconnect failures above 1 percent with at least 100 outcomes in ten minutes",
+                "runbook": "/docs/observability/runbooks/README.md#live-updates"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "heartbeat absence and recovery",
+      "interval": "5s",
+      "input_series": [
+        {
+          "series": "braintab_expected_awake{environment=\"local-fixture\",service=\"categories\"}",
+          "values": "1x200"
+        },
+        {
+          "series": "braintab_telemetry_heartbeat{environment=\"local-fixture\",service=\"categories\"}",
+          "values": "_x24 1x5"
+        }
+      ],
+      "alert_rule_test": [
+        {
+          "eval_time": "1m55s",
+          "alertname": "BrainTabTelemetryMissing",
+          "exp_alerts": []
+        },
+        {
+          "eval_time": "2m",
+          "alertname": "BrainTabTelemetryMissing",
+          "exp_alerts": [
+            {
+              "exp_labels": {
+                "environment": "local-fixture",
+                "service": "categories",
+                "severity": "high",
+                "incident": "telemetry",
+                "owner_role": "service-owner"
+              },
+              "exp_annotations": {
+                "summary": "Expected-awake telemetry heartbeat missing",
+                "runbook": "/docs/observability/runbooks/README.md#telemetry"
+              }
+            }
+          ]
+        },
+        {
+          "eval_time": "2m10s",
+          "alertname": "BrainTabTelemetryMissing",
+          "exp_alerts": []
+        }
+      ]
+    },
+    {
+      "name": "enabled fresh worker stalls and clears",
+      "interval": "5s",
+      "input_series": [
+        {
+          "series": "braintab_expected_awake{environment=\"local-fixture\",service=\"categories\"}",
+          "values": "1x200"
+        },
+        {
+          "series": "worker_enabled{environment=\"local-fixture\",service=\"categories\",instance=\"one\",worker=\"OutboxWorker\"}",
+          "values": "1x3"
+        },
+        {
+          "series": "worker_stalled{environment=\"local-fixture\",service=\"categories\",instance=\"one\",worker=\"OutboxWorker\"}",
+          "values": "0 1 0 0"
+        }
+      ],
+      "alert_rule_test": [
+        {
+          "eval_time": "0s",
+          "alertname": "BrainTabWorkerStalled",
+          "exp_alerts": []
+        },
+        {
+          "eval_time": "5s",
+          "alertname": "BrainTabWorkerStalled",
+          "exp_alerts": [
+            {
+              "exp_labels": {
+                "environment": "local-fixture",
+                "service": "categories",
+                "instance": "one",
+                "worker": "OutboxWorker",
+                "severity": "critical",
+                "incident": "workers",
+                "owner_role": "designated-responder"
+              },
+              "exp_annotations": {
+                "summary": "Enabled worker reports a stall",
+                "runbook": "/docs/observability/runbooks/README.md#workers"
+              }
+            }
+          ]
+        },
+        {
+          "eval_time": "10s",
+          "alertname": "BrainTabWorkerStalled",
+          "exp_alerts": []
+        }
+      ]
+    }
+  ]
+}
