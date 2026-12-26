@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync, accessSync, readFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync, existsSync, accessSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { tmpdir } from 'node:os';
@@ -208,9 +208,13 @@ test('Collector trace sampling preserves aggregate counters and strips free text
       // the final exports in a private directory unique to this container.
       const prefix = source.split('\nexporters:')[0].replace('sampling_percentage: 100',
         'sampling_percentage: ' + percentage);
-      const pipelines = source.slice(source.indexOf('\nservice:')).replace(/exporters: \[.+\]/g, 'exporters: [file]');
-      writeFileSync(join(dir, 'config.yaml'), prefix +
-        '\nexporters:\n  file:\n    path: /probe/signals.json\n' + pipelines);
+      const pipelines = source.slice(source.indexOf('\nservice:'))
+        .replace('exporters: [otlphttp/loki]', 'exporters: [file/logs]')
+        .replace('exporters: [prometheus]', 'exporters: [file/metrics]')
+        .replace('exporters: [otlp/tempo]', 'exporters: [file/traces]');
+      const outputs = Object.keys(inputs).map(signal =>
+        '  file/' + signal + ':\n    path: /probe/' + signal + '.json').join('\n');
+      writeFileSync(join(dir, 'config.yaml'), prefix + '\nexporters:\n' + outputs + '\n' + pipelines);
       id = docker('run', '-d', '--rm', '--read-only', '--security-opt=no-new-privileges',
         '--user', process.getuid() + ':' + process.getgid(), '--mount', 'type=bind,src=' + dir + ',dst=/probe',
         '-p', '127.0.0.1::4318', image, '--config=/probe/config.yaml');
@@ -231,9 +235,14 @@ test('Collector trace sampling preserves aggregate counters and strips free text
         assert.ok(!Object.entries(reply.partialSuccess ?? {}).some(([k, v]) => k.startsWith('rejected') && Number(v)));
       }
       // Graceful shutdown flushes the batch processor before inspecting zero spans.
+      await sleep(1800);
       docker('stop', id);
       id = undefined;
-      const raw = readFileSync(join(dir, 'signals.json'), 'utf8');
+      const raw = Object.keys(inputs).map(signal => {
+        const path = join(dir, signal + '.json');
+        if (signal === 'traces' && !percentage && !existsSync(path)) return '';
+        return readFileSync(path, 'utf8').trim();
+      }).filter(Boolean).join('\n');
       const batches = raw.trim().split('\n').map(line => JSON.parse(line));
       const records = batches.flatMap(b => b.resourceLogs ?? []).flatMap(r => r.scopeLogs).flatMap(s => s.logRecords);
       const exported = batches.flatMap(b => b.resourceSpans ?? []).flatMap(r => r.scopeSpans).flatMap(s => s.spans);
@@ -251,4 +260,32 @@ test('Collector trace sampling preserves aggregate counters and strips free text
     }
   }
   assert.deepEqual(observations, [{ spans: 8, count: 8, leaks: [] }, { spans: 0, count: 8, leaks: [] }]);
+});
+
+test('two full synthetic days report separate Prometheus block growth before compaction', () => {
+  const overlayConfig = readFileSync(new URL('../docker/compose.observability.yaml', import.meta.url), 'utf8');
+  const image = overlayConfig.match(/image: (prom\/prometheus:v[\d.]+)/)[1];
+  const start = Math.floor(Date.now() / 86400000) * 86400 - 2 * 86400;
+  const probe = `
+    cd /prometheus
+    export TMPDIR=/prometheus
+    for day in 0 1; do
+      awk -v start=${start} -v day="$day" 'BEGIN {
+        print "# TYPE daily_probe gauge"
+        for (i=0; i<1440; i++) printf "daily_probe %d %.0f\\n", i%60, start+day*86400+i*60
+        print "# EOF"
+      }' > samples
+      /bin/promtool tsdb create-blocks-from openmetrics samples db >/dev/null
+      echo measured "$(du -sk db | cut -f1)" "$(ls db/*/meta.json | wc -l)"
+    done
+  `;
+  const output = execFileSync('docker', ['run', '--rm', '--network=none', '--read-only',
+    '--security-opt=no-new-privileges', '--tmpfs', '/prometheus:rw,size=1024m,mode=1777',
+    '--entrypoint', '/bin/sh', image, '-ec', probe], { encoding: 'utf8', timeout: 120000 });
+  const days = Array.from(output.matchAll(/^measured (\d+)\s+(\d+)$/gm),
+    ([, size, blocks]) => ({ bytes: Number(size) * 1024, blocks: Number(blocks) }));
+  assert.deepEqual(days.map(day => day.blocks), [12, 24]);
+  assert.ok(days[0].bytes > 0 && days[1].bytes > days[0].bytes);
+  console.log('Synthetic 1440 samples/day, allocated byte deltas %d and %d',
+    days[0].bytes, days[1].bytes - days[0].bytes);
 });
