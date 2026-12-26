@@ -95,3 +95,21 @@ Show traffic volume alongside percentiles. Annotate releases. Display missing sa
 The `BrainTab.Categories.Game` meter records command duration by bounded command and outcome, committed round-transition delay without identifiers, and Outbox dispatch duration by outcome. Observable gauges publish pending counts and oldest ages; empty queues report zero, while failed polls retain the last successful snapshot rather than inventing a zero.
 
 The provisioned **BrainTab worker latency** dashboard shows p50, p95 and p99 next to traffic and backlog state. Prometheus rules compare command p95 with 500 ms, overdue rounds with 5 seconds and pending Outbox age with 30 seconds. Aggregate identical database snapshots with `max`, not `sum`, when multiple API instances report them.
+
+### Optional PostgreSQL statistics
+
+Leave `Observability__StatisticsConnection` unset to disable the exporter.
+Use an existing, separately managed monitoring connection on one reporter.
+No role is created or granted. This version checks whether the caller already
+has full statistics visibility, because PostgreSQL otherwise hides other
+sessions. Do not grant broader access just to enable the exporter. The fixed
+query reads only database size, deadlock and rollback totals, active client
+sessions and lock waiters for the current database, excluding itself.
+The interval defaults to 30 seconds and the per-sample timeout is 5 seconds.
+
+Gate results on `postgres_statistics_available == 1`. An access or collection
+failure removes the current sample. Treat a missing, stale or zero availability
+indicator as no data. A successful sample with zero lock waiters is a real zero.
+Database totals may reset after a statistics reset. Use rates that handle resets.
+The separate EF acquisition histogram includes opening overhead as well as pool
+waiting. Compare with Npgsql pending requests, timeouts, used and maximum slots.

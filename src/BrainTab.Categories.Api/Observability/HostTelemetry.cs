@@ -27,6 +27,9 @@ internal static class HostTelemetry
         var traffic = !databaseConfigured ? "mock" :
             builder.Configuration["Observability:Traffic"] == "synthetic" ? "synthetic" : "live";
 
+        if (!string.IsNullOrWhiteSpace(builder.Configuration["Observability:StatisticsConnection"]))
+            builder.Services.AddHostedService<PostgresStatistics>();
+
         builder.Services.AddOpenTelemetry()
             .ConfigureResource(resource => resource
                 .AddService(HostLogging.ServiceName, serviceVersion: revision, serviceInstanceId: HostLogging.InstanceId)
