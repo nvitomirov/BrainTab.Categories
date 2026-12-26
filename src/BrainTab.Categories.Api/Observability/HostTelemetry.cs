@@ -21,6 +21,9 @@ internal static class HostTelemetry
         var traffic = !databaseConfigured ? "mock" :
             builder.Configuration["Observability:Traffic"] == "synthetic" ? "synthetic" : "live";
 
+        if (databaseConfigured && builder.Configuration.GetValue<bool>("Observability:GameSnapshotReporter"))
+            builder.Services.AddHostedService<GameSnapshotReporter>();
+
         builder.Services.AddOpenTelemetry()
             .ConfigureResource(resource => resource
                 .AddService(HostLogging.ServiceName, serviceVersion: revision, serviceInstanceId: HostLogging.InstanceId)
@@ -30,9 +33,11 @@ internal static class HostTelemetry
                     ["braintab.traffic"] = traffic
                 }))
             .WithMetrics(metrics => metrics
-                .AddMeter("System.Runtime", "Microsoft.AspNetCore.Hosting", "Npgsql", GameTelemetry.MeterName, WorkerHealthTracker.MeterName)
+                .AddMeter("System.Runtime", "Microsoft.AspNetCore.Hosting", "Npgsql", GameTelemetry.MeterName, WorkerHealthTracker.MeterName,
+                    GameSnapshotReporter.MeterName)
                 .AddView(instrument => instrument.Meter.Name switch
                 {
+                    GameSnapshotReporter.MeterName => new MetricStreamConfiguration { TagKeys = ["phase"] },
                     "Microsoft.AspNetCore.Hosting" => new MetricStreamConfiguration
                     {
                         TagKeys = ["http.request.method", "http.route", "http.response.status_code"]

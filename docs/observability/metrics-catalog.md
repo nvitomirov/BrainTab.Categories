@@ -95,3 +95,17 @@ Show traffic volume alongside percentiles. Annotate releases. Display missing sa
 The `BrainTab.Categories.Game` meter records command duration by bounded command and outcome, committed round-transition delay without identifiers, and Outbox dispatch duration by outcome. Observable gauges publish pending counts and oldest ages; empty queues report zero, while failed polls retain the last successful snapshot rather than inventing a zero.
 
 The provisioned **BrainTab worker latency** dashboard shows p50, p95 and p99 next to traffic and backlog state. Prometheus rules compare command p95 with 500 ms, overdue rounds with 5 seconds and pending Outbox age with 30 seconds. Aggregate identical database snapshots with `max`, not `sum`, when multiple API instances report them.
+
+### Shared game snapshots
+
+Turn on `Observability__GameSnapshotReporter` on one designated process per
+database only. The default is off. Polling defaults to 30 seconds. Every poll
+reads the latest persisted round in each open room and counts distinct
+participants with a live connection lease and current membership. Lobby,
+answering, reviewing and results series include explicit zeros. Closed and
+finished rooms do not count as active. An unsuccessful poll suppresses samples
+until a fresh database read succeeds. Restarting does not increment counters.
+
+If reporters overlap during handover, take the maximum per database and phase
+within one environment, never the sum of replica snapshots. Use a separate
+maximum for the connected-player gauge. Do not attach identifiers to either.
