@@ -1,0 +1,86 @@
+name: Isolated load smoke
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'scripts/load-recovery.mjs'
+      - 'scripts/test-load-recovery.mjs'
+      - 'tests/load-recovery.test.mjs'
+      - '.github/workflows/load-smoke.yml'
+
+  workflow_dispatch:
+    inputs:
+      rooms:
+        description: Baseline rooms (2–100)
+        type: number
+        default: 10
+      duration_ms:
+        description: Steady duration in milliseconds (30000–1800000)
+        type: number
+        default: 120000
+      ramp_ms:
+        description: Ramp in milliseconds (0–600000)
+        type: number
+        default: 30000
+      spike_rooms:
+        description: Opt-in total peak rooms (0 or 2–3x baseline, maximum 100)
+        type: number
+        default: 0
+      spike_duration_ms:
+        description: Spike duration, shorter than half steady duration
+        type: number
+        default: 30000
+
+permissions:
+  contents: read
+
+jobs:
+  isolated-load:
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 60 || 15 }}
+    env:
+      DEPLOY_REVISION: ${{ github.sha }}
+      LOAD_ROOMS: '2'
+      LOAD_DURATION_MS: '30000'
+      LOAD_RAMP_MS: '1000'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+      - run: node --test tests/load-recovery.test.mjs
+      - run: npm ci --prefix src/BrainTab.Categories.Web
+      - run: docker build --build-arg "BUILD_REVISION=$DEPLOY_REVISION" -f docker/render/Dockerfile -t categories-load:test .
+      - name: Isolated smoke (2 rooms)
+        if: github.event_name == 'pull_request'
+        env:
+          LOAD_REPORT: load-report-smoke.json
+        run: node scripts/test-load-recovery.mjs
+      - name: Bounded progression (10 rooms, 2 minutes)
+        if: github.event_name == 'pull_request'
+        env:
+          LOAD_ROOMS: '10'
+          LOAD_DURATION_MS: '120000'
+          LOAD_RAMP_MS: '30000'
+          LOAD_REPORT: load-report-bounded.json
+        run: node scripts/test-load-recovery.mjs
+      - name: Manual isolated workload (explicit inputs)
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          LOAD_ROOMS: ${{ inputs.rooms }}
+          LOAD_DURATION_MS: ${{ inputs.duration_ms }}
+          LOAD_RAMP_MS: ${{ inputs.ramp_ms }}
+          LOAD_SPIKE_ROOMS: ${{ inputs.spike_rooms }}
+          LOAD_SPIKE_DURATION_MS: ${{ inputs.spike_duration_ms }}
+          LOAD_REPORT: load-report-manual.json
+        run: node scripts/test-load-recovery.mjs
+      - if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: isolated-load-report
+          path: load-report-*.json
+          if-no-files-found: warn
+          retention-days: 7
