@@ -18,7 +18,8 @@ processors:
       - keep_keys(log.attributes, ["workload"])
     metric_statements:
       - keep_keys(resource.attributes, ["service.name", "service.version", "deployment.environment.name", "service.instance.id"])
-      - keep_keys(datapoint.attributes, ["workload", "worker"])
+      - keep_keys(datapoint.attributes, ["workload", "worker", "db.client.connection.state"])
+      - 'delete_key(datapoint.attributes, "db.client.connection.state") where metric.name != "db.client.connection.count" or (datapoint.attributes["db.client.connection.state"] != "used" and datapoint.attributes["db.client.connection.state"] != "idle")'
     trace_statements:
       - keep_keys(resource.attributes, ["service.name", "service.version", "deployment.environment.name", "service.instance.id"])
       - keep_keys(span.attributes, ["workload"])
