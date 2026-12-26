@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using BrainTab.Categories.Api.Deployment;
 using BrainTab.Categories.Api.Realtime;
+using BrainTab.Categories.Api.Endpoints;
 using BrainTab.Categories.Api.Observability.Logging;
 using BrainTab.Categories.Application.Diagnostics;
 using BrainTab.Categories.Infrastructure.Diagnostics;
@@ -44,7 +45,7 @@ internal static class HostTelemetry
                 }))
             .WithMetrics(metrics => metrics
                 .AddMeter("System.Runtime", "Microsoft.AspNetCore.Hosting", "Npgsql", GameTelemetry.MeterName, WorkerHealthTracker.MeterName,
-                    GameSnapshotReporter.MeterName, ConnectionMeterName, GameHub.MeterName)
+                    GameSnapshotReporter.MeterName, ConnectionMeterName, ClientDiagnostics.MeterName, GameHub.MeterName)
                 .AddView(instrument => instrument.Meter.Name switch
                 {
                     GameSnapshotReporter.MeterName => new MetricStreamConfiguration { TagKeys = ["phase"] },

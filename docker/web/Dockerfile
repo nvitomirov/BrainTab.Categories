@@ -4,6 +4,8 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .
+ARG VITE_CLIENT_DIAGNOSTICS=false
+ARG VITE_BUILD_REVISION=unknown
 RUN npm run build
 
 FROM nginx:1.29-alpine
