@@ -15,8 +15,13 @@ export function parseConfiguration(env) {
   const origin = new URL(env.LOAD_ORIGIN || 'http://127.0.0.1:8080');
   if (!['localhost', '127.0.0.1', '[::1]'].includes(origin.hostname)) throw new Error('Load must use loopback');
   if (origin.protocol !== 'http:' || origin.pathname !== '/' || origin.search || origin.hash || origin.username || origin.password) throw new Error('Expected an HTTP loopback origin');
-  return { origin: origin.origin, rooms: integer(env.LOAD_ROOMS, 2, 2, 100), playersPerRoom: 4,
-    durationMs: integer(env.LOAD_DURATION_MS, 30_000, 30_000, 1_800_000),
+  const rooms = integer(env.LOAD_ROOMS, 2, 2, 100);
+  const durationMs = integer(env.LOAD_DURATION_MS, 30_000, 30_000, 1_800_000);
+  const spikeRooms = integer(env.LOAD_SPIKE_ROOMS, 0, 0, 100);
+  const spikeDurationMs = integer(env.LOAD_SPIKE_DURATION_MS, 30_000, 30_000, 300_000);
+  if (spikeRooms && (spikeRooms < rooms * 2 || spikeRooms > rooms * 3 || spikeDurationMs * 2 >= durationMs)) throw new Error('Spike requires 2–3x rooms and duration shorter than half the steady window');
+  return { origin: origin.origin, rooms, playersPerRoom: 4, spikeRooms, spikeDurationMs,
+    durationMs,
     rampMs: integer(env.LOAD_RAMP_MS, 1000, 0, 600_000),
     reconnectFraction: .075, scope: 'disposable-loopback-node-http-signalr' };
 }
@@ -88,7 +93,10 @@ export async function runLoad(configuration, revision, { restart } = {}) {
   const { HubConnectionBuilder, HubConnectionState, LogLevel } = createRequire(
     new URL('../src/BrainTab.Categories.Web/package.json', import.meta.url))('@microsoft/signalr');
   const rooms = [];
-  const cohort = chooseReconnects(configuration.rooms * 4, configuration.reconnectFraction);
+  const totalRooms = configuration.spikeRooms || configuration.rooms;
+  const cohort = chooseReconnects(totalRooms * 4, configuration.reconnectFraction);
+  report.observed.reconnectCohortSize = cohort.size;
+  report.observed.reconnectCohortFraction = cohort.size / (totalRooms * 4);
   async function call(path, actor, method = 'GET', body, count = method !== 'GET') {
     const action = async () => {
       const headers = { 'Content-Type': 'application/json' };
@@ -219,25 +227,38 @@ export async function runLoad(configuration, revision, { restart } = {}) {
     });
     await waitEvent(room,'RoundStarted',room.snapshot.round.roundId,nextFrom);
   }
+  async function cleanup(room) {
+    if (room.cleaned) return;
+    room.cleaned=true;
+    for (const actor of room.actors) clearInterval(actor.heartbeat);
+    await Promise.allSettled(room.actors.map(a=>a.hub?.stop()));
+    if(room.code) {
+      await call(room.path+'/finish',room.actors[0],'POST',command(),false).catch(()=>{});
+      await Promise.allSettled(room.actors.map(a=>call(room.path+'/leave',a,'POST',command(),false)));
+    }
+  }
   try {
     // Concurrent launch ramp: each room starts gameplay as soon as its setup completes.
     const endsAt=performance.now()+configuration.rampMs+configuration.durationMs;
     let activeRooms=0;
-    const runs=Array.from({length:configuration.rooms},(_,i)=>(async()=>{
-      await sleep(Math.round(i*configuration.rampMs/configuration.rooms));
+    const runs=Array.from({length:totalRooms},(_,i)=>(async()=>{
+      const spike = i >= configuration.rooms;
+      const spikeStart = configuration.rampMs + Math.floor(configuration.durationMs / 3);
+      const phaseEnd = spike ? endsAt - configuration.durationMs + Math.floor(configuration.durationMs / 3) + configuration.spikeDurationMs : endsAt;
+      await sleep(spike ? spikeStart : Math.round(i*configuration.rampMs/configuration.rooms));
       await setup(i);
       activeRooms++;
       report.observed.maxConcurrentRooms=Math.max(report.observed.maxConcurrentRooms,activeRooms);
       const room=rooms.find(r=>r.actors[0].index===i*4);
       try {
         await playRound(room,i===0,true);
-        while(performance.now()<endsAt) await playRound(room,false,false);
-      } finally { activeRooms--; }
+        while(performance.now()<phaseEnd) await playRound(room,false,false);
+      } finally { activeRooms--; if (spike) await cleanup(room); }
     })());
     const outcomes=await Promise.allSettled(runs);
     if(outcomes.some(o=>o.status==='rejected')) s.errors.push({kind:'scenario',reason:'one-or-more-rooms-failed'});
     if (restart && outcomes.every(o=>o.status==='fulfilled')) {
-      const before=rooms.map(room=>({room,snapshot:room.snapshot}));
+      const before=rooms.filter(room=>!room.cleaned).map(room=>({room,snapshot:room.snapshot}));
       await restart();
       report.observed.restart='api-restart-after-round';
       for (const {room,snapshot} of before) {
@@ -249,14 +270,7 @@ export async function runLoad(configuration, revision, { restart } = {}) {
     s.complete=outcomes.every(o=>o.status==='fulfilled') && s.integrityViolations.length===0;
   } catch { s.errors.push({kind:'scenario',reason:'recovery-or-load-failed'}); }
   finally {
-    for (const room of rooms) {
-      for (const actor of room.actors) clearInterval(actor.heartbeat);
-      await Promise.allSettled(room.actors.map(a=>a.hub?.stop()));
-      if(room.code) {
-        await call(room.path+'/finish',room.actors[0],'POST',command(),false).catch(()=>{});
-        await Promise.allSettled(room.actors.map(a=>call(room.path+'/leave',a,'POST',command(),false)));
-      }
-    }
+    for (const room of rooms) await cleanup(room);
     report.complete=s.complete;
     s.latencySummary=Object.fromEntries(['command','event','transition','lobby'].map(k=>[k,summarizeLatency(s[k+'LatencyMs'])]));
   }
