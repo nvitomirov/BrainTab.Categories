@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { identityMarker, resolveBuildIdentity } from './build-identity.mjs';
 import { configDefaults, defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
@@ -10,13 +11,7 @@ const manifestPath = resolve(process.cwd(), '../../release-manifest.json');
 const releaseManifest = existsSync(manifestPath)
   ? JSON.parse(readFileSync(manifestPath, 'utf8'))
   : { release: process.env.VITE_RELEASE_VERSION || webPackage.version };
-const buildRevision = process.env.VITE_BUILD_REVISION || process.env.RENDER_GIT_COMMIT || 'unknown';
-const buildInfo = {
-  revision: buildRevision,
-  releaseVersion: releaseManifest.release,
-  backendVersion: releaseManifest.backend ?? 'unknown',
-  frontendVersion: webPackage.version,
-};
+const buildInfo = resolveBuildIdentity({ manifest: releaseManifest, frontendVersion: webPackage.version });
 
 export default defineConfig({
   plugins: [{
@@ -26,9 +21,10 @@ export default defineConfig({
     },
   }, react(), tailwindcss()],
   define: {
-    'import.meta.env.VITE_APP_VERSION': JSON.stringify(webPackage.version),
-    'import.meta.env.VITE_RELEASE_VERSION': JSON.stringify(releaseManifest.release),
-    'import.meta.env.VITE_BUILD_REVISION': JSON.stringify(buildRevision),
+    'import.meta.env.VITE_APP_VERSION': JSON.stringify(buildInfo.frontendVersion),
+    'import.meta.env.VITE_RELEASE_VERSION': JSON.stringify(buildInfo.releaseVersion),
+    'import.meta.env.VITE_BUILD_REVISION': JSON.stringify(buildInfo.revision),
+    'import.meta.env.VITE_BUILD_IDENTITY': JSON.stringify(identityMarker(buildInfo)),
   },
   server: {
     host: '127.0.0.1',

@@ -88,6 +88,8 @@ public class LoggingTests
             Assert.That(entry.GetProperty("serviceName").GetString(), Is.EqualTo("braintab-categories-api"));
             Assert.That(entry.GetProperty("environment").GetString(), Is.Not.Empty);
             Assert.That(entry.GetProperty("serviceVersion").GetString(), Is.Not.Empty);
+            Assert.That(entry.GetProperty("releaseVersion").GetString(), Is.EqualTo("0.1.0"));
+            Assert.That(entry.GetProperty("revision").GetString(), Is.Not.Empty);
             Assert.That(entry.GetProperty("processRole").GetString(), Is.EqualTo("api"));
         }
         foreach (var name in new[] { "HostStarted", "ProviderProbe", "HostStopped" })

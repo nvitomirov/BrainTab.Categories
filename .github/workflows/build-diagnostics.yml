@@ -1,0 +1,48 @@
+name: Build diagnostics phase two
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'scripts/build-diagnostics.mjs'
+      - 'scripts/test-build-diagnostics.mjs'
+      - 'tests/build-diagnostics.test.mjs'
+      - 'src/BrainTab.Categories.Web/build-identity.*'
+      - 'src/BrainTab.Categories.Web/vite.config.ts'
+      - 'src/BrainTab.Categories.Web/src/components/BuildAbout*'
+      - 'src/BrainTab.Categories.Api/Deployment/DeploymentHosting.cs'
+      - 'src/BrainTab.Categories.Api/Observability/Logging/HostLogging.cs'
+      - 'tests/BrainTab.Categories.ApiTests/LoggingTests.cs'
+      - 'tests/BrainTab.Categories.ApiTests/DeploymentHostingTests.cs'
+      - 'src/Directory.Build.props'
+      - '.github/workflows/build-diagnostics.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  phase-two-local:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        with:
+          dotnet-version: '10.0.x'
+      - run: node --test tests/build-diagnostics.test.mjs
+      - run: npm ci --prefix src/BrainTab.Categories.Web
+      - run: npm run build --prefix src/BrainTab.Categories.Web
+      - name: Confirm local frontend build revision and embedded JS
+        run: |
+          node --input-type=module -e 'import assert from "node:assert/strict"; import fs from "node:fs";import {verifyEmbeddedIdentity} from "./scripts/build-diagnostics.mjs"; const d="src/BrainTab.Categories.Web/dist/";const info=JSON.parse(fs.readFileSync(d+"build-info.json"));assert.equal(info.revision,process.env.GITHUB_SHA);assert.equal(info.buildKind,"development");const js=fs.readdirSync(d+"assets").filter(f=>f.endsWith(".js")).map(f=>fs.readFileSync(d+"assets/"+f,"utf8")).join("\n");verifyEmbeddedIdentity(js,info);'
+      - name: Confirm clean local backend build revision and safe release logging
+        env:
+          EXPECTED_BUILD_REVISION: ${{ github.sha }}
+        run: >-
+          dotnet test tests/BrainTab.Categories.ApiTests --configuration Release
+          --filter "FullyQualifiedName~DeploymentHostingTests.UntaggedLocalBuildReportsItsCompiledRevision|FullyQualifiedName~LoggingTests.HostWritesOneStructuredEventPerOperation"
