@@ -45,6 +45,11 @@ internal static class HostTelemetry
                             Boundaries = [0.001, 0.005, 0.01, 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10],
                             TagKeys = []
                         },
+                    "Npgsql" when instrument.Name == "db.client.connection.count" =>
+                        new MetricStreamConfiguration { TagKeys = ["db.client.connection.state"] },
+                    "Npgsql" when instrument.Name is "db.client.connection.max"
+                        or "db.client.connection.npgsql.pending_requests" or "db.client.connection.npgsql.timeouts" =>
+                        new MetricStreamConfiguration { TagKeys = [] },
                     "Npgsql" => MetricStreamConfiguration.Drop,
                     GameTelemetry.MeterName when instrument.Name is "game_command_duration_seconds"
                         or "outbox_dispatch_duration_seconds" => new ExplicitBucketHistogramConfiguration

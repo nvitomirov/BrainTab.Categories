@@ -62,6 +62,49 @@ public sealed class PostgresTelemetryTests
                     Assert.That(tag.Key, Is.AnyOf("db.client.connection.state", "db.system.name"));
     }
 
+    [Test]
+    public async Task ConnectionAcquisitionIncludesTheWaitForAnOccupiedSlot()
+    {
+        await using var postgres = new PostgreSqlBuilder("postgres:17-alpine").Build();
+        await postgres.StartAsync();
+        var connection = new Npgsql.NpgsqlConnectionStringBuilder(postgres.GetConnectionString())
+            { MaxPoolSize = 1, ApplicationName = "private-acquisition-test" };
+        var exported = new List<Metric>();
+        using var host = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("BRAINTAB_POSTGRESQL", connection.ConnectionString);
+            builder.ConfigureServices(services =>
+            {
+                foreach (var worker in services.Where(d => d.ServiceType == typeof(IHostedService)
+                    && d.ImplementationType?.Namespace?.StartsWith("BrainTab.") == true).ToArray())
+                    services.Remove(worker);
+                services.AddOpenTelemetry().WithMetrics(m => m.AddInMemoryExporter(exported));
+            });
+        });
+        var provider = host.Services.GetRequiredService<MeterProvider>();
+        using var holder = host.Services.CreateScope();
+        using var borrower = host.Services.CreateScope();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var first = holder.ServiceProvider.GetRequiredService<CategoriesDbContext>().Database;
+        var second = borrower.ServiceProvider.GetRequiredService<CategoriesDbContext>().Database;
+        await first.OpenConnectionAsync(timeout.Token);
+        var waiting = second.OpenConnectionAsync(timeout.Token);
+        await Task.Delay(150, timeout.Token);
+        Assert.That(waiting.IsCompleted, Is.False);
+        await first.CloseConnectionAsync();
+        await waiting;
+        await second.CloseConnectionAsync();
+        Assert.That(provider.ForceFlush(), Is.True);
+        var metric = exported.SingleOrDefault(m => m.Name == "database_connection_acquisition_seconds");
+        Assert.That(metric, Is.Not.Null, "No EF acquisition duration for the blocked borrower");
+        foreach (var point in metric!.GetMetricPoints())
+        {
+            Assert.That(point.Tags.Count, Is.Zero);
+            Assert.That(point.GetHistogramCount(), Is.EqualTo(2));
+            Assert.That(point.GetHistogramSum(), Is.GreaterThanOrEqualTo(0.1));
+        }
+    }
+
     [TestCase(false)]
     [TestCase(true)]
     public async Task OneParameterizedCommandProducesOneSafeChildSpanAndMeasurement(bool fail)
