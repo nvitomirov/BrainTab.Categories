@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
+import { promisify } from 'node:util';
 import { writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { eventually } from './smoke-render.mjs';
 import { isReady } from './deploy-render.mjs';
-import { parseConfiguration, runLoad, pendingGateSql, pendingGateEnableSql, pendingGateReleaseSql, loopbackBinding } from './load-recovery.mjs';
+import { parseConfiguration, runLoad, pendingGateSql, pendingGateEnableSql, pendingGateReleaseSql, loopbackBinding, parseDockerSample, parseDatabaseSample } from './load-recovery.mjs';
 
 const revision = process.env.DEPLOY_REVISION;
 assert.match(revision || '', /^[0-9a-f]{40}$/);
@@ -13,6 +14,32 @@ const prefix = 'categories-load-' + crypto.randomUUID().slice(0,12);
 const db = prefix + '-db', api = prefix + '-api';
 const password = crypto.randomUUID(), connection = 'Host=postgres;Database=postgres;Username=postgres;Maximum Pool Size=30';
 const docker = (...args) => execFileSync('docker', args, {encoding:'utf8', timeout:120_000});
+const execAsync=promisify(execFile);
+const dockerAsync=async(...args)=>(await execAsync('docker',args,{encoding:'utf8',timeout:4000,maxBuffer:65536})).stdout;
+function resourceSampler() {
+  const samples=[],started=performance.now();
+  let timer, active=true, current=Promise.resolve();
+  const sample=async()=>{
+    const observation={elapsedMs:performance.now()-started,harnessRssBytes:process.memoryUsage().rss,api:null,database:null,databaseActivity:null};
+    const results=await Promise.allSettled([dockerAsync('stats','--no-stream','--format','{{json .}}',api,db),
+      dockerAsync('exec',db,'psql','-U','postgres','-Atc',"SELECT count(*),count(*) FILTER (WHERE wait_event_type='Lock') FROM pg_stat_activity WHERE datname=current_database() AND backend_type='client backend' AND pid<>pg_backend_pid()")]);
+    if(results[0].status==='fulfilled') {
+      try {
+        const rows=results[0].value.trim().split(/\r?\n/).map(line=>JSON.parse(line));
+        for(const [name,key] of [[api,'api'],[db,'database']]) {
+          const row=rows.find(candidate=>candidate.Name===name);
+          if(row) {try {observation[key]=parseDockerSample(row);} catch { /* unavailable */ }}
+        }
+      } catch { /* unavailable */ }
+    }
+    if(results[1].status==='fulfilled') {try {observation.databaseActivity=parseDatabaseSample(results[1].value);} catch { /* unavailable */ }}
+    samples.push(observation);
+    if(active) timer=setTimeout(tick,5000);
+  };
+  function tick(){current=sample();}
+  tick();
+  return async()=>{active=false;clearTimeout(timer);await current;const missing=Object.fromEntries(['api','database','databaseActivity'].map(k=>[k,samples.filter(s=>s[k]===null).length]));return {intervalAfterSampleMs:5000,samples,missing};};
+}
 const staged=(stage,action)=>Promise.resolve().then(action).catch(error=>{
   const sqlState=String(error.stderr??'').match(/(?:ERROR|FATAL):\s+([0-9A-Z]{5}):/)?.[1];
   throw Object.assign(new Error('Isolated step failed: '+stage),{stage,sqlState,exitCode:Number.isInteger(error.status)?error.status:undefined});
@@ -45,7 +72,9 @@ try {
   cfg.apiMemoryLimitBytes=512*1024*1024;
   cfg.apiCpuLimit=1;
   cfg.database='postgres:17-alpine; disposable';
-  const report=await runLoad(cfg,revision,{
+  const stopSampling=resourceSampler();
+  let report;
+  try { report=await runLoad(cfg,revision,{
     holdPending: async()=>{
       // This trigger exists only in the disposable database. Hold the next submit event regardless of dispatcher polling speed.
       await staged('pending-gate-enable',()=>sql(pendingGateEnableSql));
@@ -65,8 +94,11 @@ try {
       await staged('pending-delivery',()=>eventually(()=>sql("SELECT (processed_at IS NOT NULL AND invalid_at IS NULL)::int FROM outbox_messages WHERE id='"+ids+"'")==='1'));
       return {pendingCount:1,processed:true,readinessMs,deliveryMs:performance.now()-started};
     }
-  });
-  writeFileSync('load-report.json',JSON.stringify(report,null,2)+'\n');
+  }); } finally {
+    const resources=await stopSampling();
+    if(report) report.resources=resources;
+  }
+  writeFileSync(process.env.LOAD_REPORT||'load-report.json',JSON.stringify(report,null,2)+'\n');
   console.log(JSON.stringify(report,null,2));
   assert.ok(report.complete,'One or more load/recovery invariants failed or measurement incomplete');
 } finally {

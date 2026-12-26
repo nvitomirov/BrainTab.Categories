@@ -365,3 +365,20 @@ export function scenarioFailure(stage,error) {
     ...(/^[0-9A-Z]{5}$/.test(error?.sqlState??'')?{sqlState:error.sqlState}:{}),
     ...(Number.isInteger(error?.exitCode)?{exitCode:error.exitCode}:{})};
 }
+
+export function parseDockerSample(value) {
+  const cpu=String(value.CPUPerc??'').match(/^([0-9]+(?:\.[0-9]+)?)%$/);
+  const mem=String(value.MemUsage??'').match(/^([0-9]+(?:\.[0-9]+)?)\s*(B|kB|KB|MB|GB|KiB|MiB|GiB)\s*\/\s*([0-9]+(?:\.[0-9]+)?)\s*(B|kB|KB|MB|GB|KiB|MiB|GiB)$/);
+  if(!cpu||!mem) throw new Error('Docker resource sample unavailable');
+  const units={B:1,kB:1000,KB:1000,MB:1000**2,GB:1000**3,KiB:1024,MiB:1024**2,GiB:1024**3};
+  const sample={cpuPercent:Number(cpu[1]),memoryBytes:Math.round(Number(mem[1])*units[mem[2]]),memoryLimitBytes:Math.round(Number(mem[3])*units[mem[4]])};
+  if(Object.values(sample).some(n=>!Number.isFinite(n)||n<0)) throw new Error('Docker resource sample invalid');
+  return sample;
+}
+export function parseDatabaseSample(value) {
+  const match=String(value).trim().match(/^(\d+)\|(\d+)$/);
+  if(!match) throw new Error('Database resource sample unavailable');
+  const connections=Number(match[1]),lockWaiters=Number(match[2]);
+  if(!Number.isSafeInteger(connections)||!Number.isSafeInteger(lockWaiters)||lockWaiters>connections) throw new Error('Database resource sample invalid');
+  return {connections,lockWaiters};
+}

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseConfiguration, createScenario, recordAttempt, summarizeLatency, chooseReconnects, hasExpectedMembership, pendingGateSql, commandFailure, roundPacingDelay, scenarioFailure, pendingGateEnableSql, pendingGateReleaseSql, loopbackBinding } from '../scripts/load-recovery.mjs';
+import { parseConfiguration, createScenario, recordAttempt, summarizeLatency, chooseReconnects, hasExpectedMembership, pendingGateSql, commandFailure, roundPacingDelay, scenarioFailure, pendingGateEnableSql, pendingGateReleaseSql, loopbackBinding, parseDockerSample, parseDatabaseSample } from '../scripts/load-recovery.mjs';
 
 test('only an explicitly acknowledged loopback origin is accepted', () => {
   assert.throws(() => parseConfiguration({ LOAD_ORIGIN: 'https://categories-test.onrender.com', LOAD_DISPOSABLE: 'yes' }), /loopback/);
@@ -94,4 +94,11 @@ test('restart binding requires a concrete valid loopback port',()=>{
   assert.equal(loopbackBinding(32789),'127.0.0.1:32789:8080');
   assert.throws(()=>loopbackBinding(0));
   assert.throws(()=>loopbackBinding(65536));
+});
+
+test('Docker and database samples expose only bounded numeric telemetry',()=>{
+  assert.deepEqual(parseDockerSample({CPUPerc:'15.42%',MemUsage:'42MiB / 512MiB',Name:'synthetic'}),{cpuPercent:15.42,memoryBytes:44040192,memoryLimitBytes:536870912});
+  assert.throws(()=>parseDockerSample({CPUPerc:'--',MemUsage:'--'}));
+  assert.deepEqual(parseDatabaseSample('12|2'),{connections:12,lockWaiters:2});
+  assert.throws(()=>parseDatabaseSample('1|2|private'));
 });
