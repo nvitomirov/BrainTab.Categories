@@ -46,7 +46,8 @@ public sealed partial class RoomStore
             var language = languages.SingleOrDefault(item => item.Locale == selection.Locale)
                 ?? throw new ApplicationRequestException(ApplicationRequestFailure.Invalid, "Choose a supported game language.");
             return await CreateRoomAsync(participantId, RoomConfiguration.Create(language, selection), cancellationToken);
-        }, cancellationToken, receipt => LegacyCreateRequestAsync(selection, receipt, cancellationToken));
+        }, cancellationToken, receipt => LegacyCreateRequestAsync(selection, receipt, cancellationToken),
+            createsRoom: true);
     }
 
     private async Task<object?> LegacyCreateRequestAsync(RoomSelection selection, RoomView receipt, CancellationToken token)

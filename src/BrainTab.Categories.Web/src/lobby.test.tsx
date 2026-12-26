@@ -1741,3 +1741,34 @@ it('shows an empty question for three seconds without voting controls', async ()
   expect(screen.getByText('Glasanje (3s)')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Prihvati' })).toBeNull();
 });
+
+
+it('wraps Tab and Shift+Tab inside the lifecycle dialog', async () => {
+  visit('/room/ABC123', Response.json(active));
+  fireEvent.click(await screen.findByRole('button', { name: 'Kraj igre' }));
+  const dialog = screen.getByRole('alertdialog');
+  const cancel = screen.getByRole('button', { name: 'Odustani' });
+  const confirm = screen.getByRole('button', { name: 'Potvrdi' });
+
+  cancel.focus();
+  fireEvent.keyDown(dialog, { key: 'Tab', shiftKey: true });
+  expect(document.activeElement).toBe(confirm);
+
+  confirm.focus();
+  fireEvent.keyDown(dialog, { key: 'Tab' });
+  expect(document.activeElement).toBe(cancel);
+});
+
+
+it('keeps the reconnect countdown out of the polite live announcement', async () => {
+  vi.spyOn(Date, 'now').mockReturnValue(localTime);
+  const members = [host, {
+    ...guest,
+    status: 'disconnected',
+    reconnectDeadline: new Date(localTime + 27000),
+  }];
+  visit('/room/ABC123', Response.json({ ...active, members }, serverHeaders(localTime)));
+  await screen.findByText(/Iva nema vezu/);
+  const live = document.querySelector('[aria-live="polite"]');
+  expect(live?.textContent).not.toMatch(/\d+\s*s/);
+});

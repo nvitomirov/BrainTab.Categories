@@ -24,7 +24,7 @@ public sealed class CommandExecutor(CategoriesDbContext database, OperationConte
 
     internal async Task<T> ExecuteAsync<T>(Guid participantId, Guid commandId, object request,
         Func<Task<T>> execute, CancellationToken cancellationToken, Func<T, Task<object?>>? legacyRequest = null,
-        bool startsGame = false)
+        bool startsGame = false, bool createsRoom = false)
     {
         await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
 
@@ -72,9 +72,13 @@ public sealed class CommandExecutor(CategoriesDbContext database, OperationConte
             await database.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             operation?.RecordReceipt(replayed: false);
+            if (createsRoom) GameTelemetry.RecordRoomCreated();
             if (startsGame && resultWithReceipt is RoomView { Round: { } round } game)
+            {
+                GameTelemetry.RecordGameStarted();
                 logger?.LogInformation("{eventName} {commandId} {roomId} {roundId}",
                     "GameStarted", commandId, game.Id, round.Id);
+            }
             else
                 logger?.LogInformation("{eventName} {commandId}", "CommandCommitted", commandId);
             return resultWithReceipt;

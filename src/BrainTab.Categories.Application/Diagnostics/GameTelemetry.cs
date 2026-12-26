@@ -6,6 +6,11 @@ public static class GameTelemetry
 {
     public const string MeterName = "BrainTab.Categories.Game";
     private static readonly Meter TelemetryMeter = new(MeterName);
+    private static readonly Counter<long> RoomsCreated = TelemetryMeter.CreateCounter<long>("game_rooms_created_total");
+    private static readonly Counter<long> GameStarts = TelemetryMeter.CreateCounter<long>("game_games_started_total");
+    private static readonly Counter<long> Completions = TelemetryMeter.CreateCounter<long>("game_games_completed_total");
+    private static readonly Counter<long> Abandonments = TelemetryMeter.CreateCounter<long>("game_games_abandoned_total");
+    private static readonly Counter<long> ScoredRounds = TelemetryMeter.CreateCounter<long>("game_rounds_completed_total");
     private static readonly Histogram<double> CommandDuration =
         TelemetryMeter.CreateHistogram<double>("game_command_duration_seconds", "s");
     private static readonly Histogram<double> RoundTransitionDelay =
@@ -29,6 +34,13 @@ public static class GameTelemetry
         TelemetryMeter.CreateObservableGauge("outbox_oldest_message_age_seconds",
             () => new Measurement<double>(Volatile.Read(ref outboxOldestAge)), "s");
     }
+
+    public static void RecordRoomCreated() => RoomsCreated.Add(1);
+
+    public static void RecordGameCompleted() => Completions.Add(1);
+    public static void RecordGameAbandoned() => Abandonments.Add(1);
+    public static void RecordRoundCompleted() => ScoredRounds.Add(1);
+    public static void RecordGameStarted() => GameStarts.Add(1);
 
     public static void RecordCommand(string command, string outcome, TimeSpan duration)
         => CommandDuration.Record(Seconds(duration),
