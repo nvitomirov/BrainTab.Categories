@@ -106,3 +106,59 @@ test('synthetic identity dimensions and operation names have bounded values', ()
   }
   assert.ok(config.includes('set(span.name, "redacted") where span.name != "obs-smoke"'));
 });
+
+test('Prometheus expires historical blocks and sheds old data under a separate size target', () => {
+  // Use the pinned image with an empty in-memory data directory. A running
+  // application, an existing volume or a published port must never be needed.
+  const overlayConfig = readFileSync(new URL('../docker/compose.observability.yaml', import.meta.url), 'utf8');
+  const image = overlayConfig.match(/image: (prom\/prometheus:v[\d.]+)/)[1];
+  const retention = overlayConfig.match(/--storage.tsdb.retention.time=(\d+h)/)[1];
+  const now = Math.floor(Date.now() / 1000);
+  const stamps = [now - 48 * 3600, now - 12 * 3600, now - 60];
+  const probe = `
+    cd /prometheus
+    export TMPDIR=/prometheus
+    echo 'scrape_configs: []' > config.yml
+    cat > samples <<'EOF'
+# TYPE history_probe gauge
+history_probe 1 ${stamps[0]}
+history_probe 2 ${stamps[1]}
+history_probe 3 ${stamps[2]}
+# EOF
+EOF
+    /bin/promtool tsdb create-blocks-from openmetrics samples db
+    block() {
+      grep -lE '"minTime"[[:space:]]*:[[:space:]]*'"$1"'000([,[:space:]]|$)' db/*/meta.json
+    }
+    old=$(block ${stamps[0]})
+    middle=$(block ${stamps[1]})
+    recent=$(block ${stamps[2]})
+    test -f "$old" && test -f "$middle" && test -f "$recent" || exit 10
+    run_store() {
+      /bin/prometheus --config.file=config.yml --storage.tsdb.path=db \\
+        --web.listen-address=127.0.0.1:9090 "$@" >server.log 2>&1 &
+      pid=$!
+      for i in $(seq 1 20); do
+        if wget -q -O /dev/null http://127.0.0.1:9090/-/ready; then
+          kill -TERM "$pid"
+          wait "$pid"
+          return
+        fi
+        sleep 1
+      done
+      cat server.log >&2
+      exit 11
+    }
+    run_store --storage.tsdb.retention.time=${retention}
+    test ! -f "$old" && test -f "$middle" && test -f "$recent" || exit 12
+    echo age-verified
+    run_store --storage.tsdb.retention.time=${retention} --storage.tsdb.retention.size=1B
+    test ! -f "$middle" || exit 13
+    echo size-verified
+  `;
+  const result = execFileSync('docker', ['run', '--rm', '--network=none', '--read-only',
+    '--security-opt=no-new-privileges', '--tmpfs', '/prometheus:rw,size=256m,mode=1777',
+    '--entrypoint', '/bin/sh', image, '-ec', probe], { encoding: 'utf8', timeout: 120000 });
+  assert.match(result, /age-verified/);
+  assert.match(result, /size-verified/);
+});

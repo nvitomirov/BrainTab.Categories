@@ -118,3 +118,11 @@ resource values and an arbitrary operation name. The Tempo response must
 contain the same trace ID with the operation replaced by `redacted` and
 no marker anywhere in the response. This restricted synthetic profile does
 not define the identities or permissions of a hosted application.
+
+The historical block test starts the pinned Prometheus image without networking
+and writes three synthetic samples to a fresh, bounded tmpfs. It checks the
+actual block metadata before and after a restart with the local 24-hour
+policy. The 48-hour-old block must disappear and the 12-hour-old and recent
+blocks must remain. A second restart uses a test-only one-byte retention
+target to check removal under size pressure. This does not simulate a full
+host disk, measure daily production growth or change the Compose limits.
