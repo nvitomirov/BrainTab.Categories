@@ -26,10 +26,19 @@ function sample() {
   const privateRecord = { ...record, timeUnixNano: String(now - 1n), body: { stringValue: marker + '-log' } };
   const metricAttributes = [...attributes, attribute('worker', 'OutboxWorker')];
   const metric = { name: metricName, gauge: { dataPoints: [{ attributes: metricAttributes, timeUnixNano, asDouble: value }] } };
+  // Fixed totals are independent of the number of retained spans. Only a
+  // bounded client event may survive as a dimension on the counter.
+  const counter = { name: 'client_events_total', sum: {
+    aggregationTemporality: 2, isMonotonic: true,
+    dataPoints: [['round.answer_save_failed', '3'], [marker + '-event', '2']].map(([event, asInt]) => ({
+      startTimeUnixNano: String(now - 1_000_000n), timeUnixNano,
+      attributes: [...attributes, attribute('event', event)], asInt,
+    })),
+  } };
   return { traceId, value, line, payloads: {
     traces: { resourceSpans: [{ resource, scopeSpans: [{ spans: [span] }] }] },
     logs: { resourceLogs: [{ resource, scopeLogs: [{ logRecords: [record, privateRecord] }] }] },
-    metrics: { resourceMetrics: [{ resource, scopeMetrics: [{ metrics: [metric] }] }] },
+    metrics: { resourceMetrics: [{ resource, scopeMetrics: [{ metrics: [metric, counter] }] }] },
   } };
 }
 
@@ -82,6 +91,12 @@ export async function verifySignals({ collector, grafana, password, request = fe
   await poll('Prometheus metric', proxy + 'prometheus/api/v1/query?query=' + metricName,
     data => data.data?.result?.some(row => Number(row.value?.[1]) === value &&
       row.metric?.instance === 'smoke-instance' && row.metric.worker === 'OutboxWorker'));
+  await poll('Prometheus metric', proxy + 'prometheus/api/v1/query?query=client_events_total', data => {
+    const rows = data.data?.result ?? [];
+    return rows.length === 2 &&
+      rows.some(row => row.metric?.event === 'round.answer_save_failed' && Number(row.value?.[1]) === 3) &&
+      rows.some(row => row.metric?.event === undefined && Number(row.value?.[1]) === 2);
+  });
   await poll('Loki log', proxy + 'loki/loki/api/v1/query_range?query=' + encodeURIComponent(logs),
     data => {
       const lines = data.data?.result?.flatMap(row => row.values?.map(entry => entry[1]) ?? []) ?? [];

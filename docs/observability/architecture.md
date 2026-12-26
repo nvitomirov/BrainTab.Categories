@@ -102,3 +102,11 @@ Record volume usage before and after a fixed interval. Report elapsed seconds an
 Staging and production have no approved quotas, access assignments or trace percentage in this overlay. Keep hosted export disabled until the operator has sized each signal, assigned access and validated the loss and recovery probes. These telemetry controls never determine business record or Outbox retention.
 
 The local synthetic log probe emits two lines sharing a trace ID. Only the fixed synthetic request template with a 32-character lowercase hexadecimal trace ID is retained verbatim. Other bodies become `[redacted]`. The Loki query must retrieve both the expected template and the redacted companion. A missing record is a failed check. The policy belongs to this disposable probe and must not be used as a production log schema.
+
+The local metric pipeline retains the event dimension only on `client_events_total`.
+Allowed values are `round.answer_save_failed`, `signalr.resync_failed`,
+`signalr.reconnected`, `signalr.resync_completed`, `performance.lcp`,
+`performance.inp` and `performance.cls`. Unknown names contribute to the
+unlabelled total. The isolated probe queries Prometheus through Grafana and
+expects three known events and two unlabelled events. It checks dimension
+filtering, not end-to-end browser ingestion or a production capacity limit.

@@ -10,7 +10,9 @@ const monitoring = ['collector', 'grafana', 'loki', 'prometheus', 'tempo'];
 
 test('Collector retains the worker metric dimension without expanding log or trace labels', () => {
   const config = readFileSync(new URL('../observability/collector/config.yaml', import.meta.url), 'utf8');
-  assert.ok(config.includes('keep_keys(datapoint.attributes, ["workload", "worker"])'));
+  assert.ok(config.includes('keep_keys(datapoint.attributes, ["workload", "worker", "event"])'));
+  assert.ok(config.includes('delete_key(datapoint.attributes, "event") where metric.name != "client_events_total"'));
+  assert.ok(config.includes('datapoint.attributes["event"] != "round.answer_save_failed"'));
   for (const signal of ['log', 'span']) assert.ok(config.includes(`keep_keys(${signal}.attributes, ["workload"])`));
 });
 

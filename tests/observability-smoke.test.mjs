@@ -29,6 +29,20 @@ function fixture(fault) {
       const query = searchParams.get('query');
       const prefix = '/api/datasources/proxy/uid/';
       if (pathname === prefix + 'prometheus/api/v1/query') {
+        if (query === 'client_events_total') {
+          const counter = posts['/v1/metrics'].resourceMetrics[0].scopeMetrics[0].metrics[1];
+          assert.equal(counter.name, query);
+          assert.equal(counter.sum.isMonotonic, true);
+          const [known, privateEvent] = counter.sum.dataPoints;
+          assert.equal(known.attributes.find(a => a.key === 'event').value.stringValue, 'round.answer_save_failed');
+          assert.match(privateEvent.attributes.find(a => a.key === 'event').value.stringValue, /obs-forbidden-marker/);
+          const result = [
+            { metric: { event: fault === 'missingEvent' ? '' : 'round.answer_save_failed' }, value: [1, known.asInt] },
+            { metric: fault === 'eventLeak' ? { event: 'obs-forbidden-marker' } : {},
+              value: [1, fault === 'wrongCount' ? '0' : privateEvent.asInt] },
+          ];
+          return Response.json({ data: { result } });
+        }
         assert.ok(query.includes(metric.name));
         const value = fault === 'metric' ? -1 : metric.gauge.dataPoints[0].asDouble;
         const resource = posts['/v1/metrics'].resourceMetrics[0].resource.attributes;
@@ -62,6 +76,7 @@ test('sends all three OTLP signals, queries private stores through Grafana and i
   const { options, posts, queries } = fixture();
   await verifySignals(options);
   const records = posts['/v1/logs'].resourceLogs[0].scopeLogs[0].logRecords;
+  assert.equal(posts['/v1/metrics'].resourceMetrics[0].scopeMetrics[0].metrics.length, 2);
   assert.equal(records.length, 2);
   assert.match(records[1].body.stringValue, /obs-forbidden-marker/);
   const first = posts['/v1/traces'].resourceSpans[0].scopeSpans[0].spans[0].traceId;
@@ -72,6 +87,7 @@ test('sends all three OTLP signals, queries private stores through Grafana and i
 });
 
 for (const [fault, error] of Object.entries({
+  missingEvent: /Prometheus/, eventLeak: /forbidden/, wrongCount: /Prometheus/,
   grafana: /Grafana/, reject: /rejected/, metric: /Prometheus/, log: /Loki/,
   missingRedaction: /Loki/, body: /forbidden/, trace: /Tempo/, privacy: /forbidden/, worker: /Prometheus/, instance: /Prometheus/,
 })) {
