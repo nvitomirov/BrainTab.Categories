@@ -88,7 +88,12 @@ public sealed class GameHub(IRoomLifecycle lifecycle, LifecycleSettings settings
         Context.Items[code] = group;
         await Groups.AddToGroupAsync(Context.ConnectionId, group, Context.ConnectionAborted);
         complete("success");
-        return new { roomCode = code, subscribed = true, mock = false, heartbeatSeconds = settings.ConnectionHeartbeatSeconds };
+        return new
+        {
+            roomCode = code, subscribed = true, mock = false,
+            heartbeatSeconds = settings.ConnectionHeartbeatSeconds,
+            recoveryGraceSeconds = settings.ReconnectGracePeriodSeconds
+        };
     }
 
     public async Task Unsubscribe(string roomCode)
