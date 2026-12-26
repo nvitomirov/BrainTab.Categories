@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using BrainTab.Categories.Api.Realtime;
 using BrainTab.Categories.Api.Deployment;
 using BrainTab.Categories.Api.Observability.Logging;
 using BrainTab.Categories.Application.Diagnostics;
@@ -30,7 +31,7 @@ internal static class HostTelemetry
                     ["braintab.traffic"] = traffic
                 }))
             .WithMetrics(metrics => metrics
-                .AddMeter("System.Runtime", "Microsoft.AspNetCore.Hosting", "Npgsql", GameTelemetry.MeterName, WorkerHealthTracker.MeterName)
+                .AddMeter("System.Runtime", "Microsoft.AspNetCore.Hosting", "Npgsql", GameTelemetry.MeterName, WorkerHealthTracker.MeterName, GameHub.MeterName)
                 .AddView(instrument => instrument.Meter.Name switch
                 {
                     "Microsoft.AspNetCore.Hosting" => new MetricStreamConfiguration
@@ -40,6 +41,7 @@ internal static class HostTelemetry
                     "Npgsql" when instrument.Name == "db.client.operation.duration" =>
                         new MetricStreamConfiguration { TagKeys = ["db.system.name"] },
                     "Npgsql" => MetricStreamConfiguration.Drop,
+                    GameHub.MeterName => new MetricStreamConfiguration { TagKeys = ["operation", "outcome"] },
                     GameTelemetry.MeterName when instrument.Name is "game_command_duration_seconds"
                         or "outbox_dispatch_duration_seconds" => new ExplicitBucketHistogramConfiguration
                         {

@@ -30,6 +30,11 @@ export function watchRoom(code: string, id: string, refresh: (version?: number) 
     clearInterval(heartbeat);
     clearTimeout(syncRetry);
     clearTimeout(retry);
+    if (recoverySince !== undefined) {
+      const durationMs = performance.now() - recoverySince;
+      recoverySince = undefined;
+      logger.info(reason === 'replaced' ? 'signalr.recovery_replaced' : 'signalr.recovery_failed', { durationMs });
+    }
     if (reason === 'replaced') logger.info('room.tab_replaced');
     status(reason);
     void hub.stop();
