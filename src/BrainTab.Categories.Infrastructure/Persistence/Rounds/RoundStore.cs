@@ -2,6 +2,7 @@ using BrainTab.Categories.Application.Rounds.Commands.FinalizeRound;
 using BrainTab.Categories.Domain.Rounds.Scoring;
 using System.Text.Json;
 using BrainTab.Categories.Application.Abstractions;
+using BrainTab.Categories.Application.Diagnostics;
 using BrainTab.Categories.Application.Exceptions;
 using BrainTab.Categories.Domain.Rounds;
 using BrainTab.Categories.Domain.Rounds.Events;
@@ -122,6 +123,7 @@ public sealed class RoundStore(DbContextOptions<CategoriesDbContext> options) : 
                 var now = workerTime ?? round.ReviewCompletedAt!.Value;
                 var scores = new FinalizeRoundHandler(new RoundScorer()).Handle(round, now);
                 ScoreStore.Add(database, round.Id, scores, now);
+                database.OnGameCommit(GameTelemetry.RecordRoundCompleted);
                 Enqueue(nameof(ResultsReady), new ResultsReady(round.RoomId, round.Id, version), now);
             }
             if (completed)
