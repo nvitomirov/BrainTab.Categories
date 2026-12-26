@@ -267,6 +267,136 @@ public class OutboxDispatchTests
         (await ReadProcessedAtAsync(messageId)).Should().NotBeNull();
     }
 
+    [Test]
+    public async Task RetentionSkipsLockedCandidatesAndResumesAfterTheOtherTransactionRollsBack()
+    {
+        var cutoff = ProcessedAt.AddSeconds(1);
+        await using var db = new CategoriesDbContext(_options);
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO outbox_messages (id, event_type, payload, occurred_at, processed_at)
+            SELECT gen_random_uuid(), 'GameStarted', jsonb_build_object(), {StartedAt}, {ProcessedAt}
+            FROM generate_series(1, 502)
+            """);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        foreach (var invalid in new[] { 0, 501 })
+            Assert.ThrowsAsync<ArgumentOutOfRangeException>(async () =>
+            {
+                await OutboxRetention.ProcessBatchAsync(db, cutoff, invalid, timeout.Token);
+            });
+        Assert.That(await OutboxRetention.PreviewAsync(db, cutoff, timeout.Token), Is.EqualTo(502));
+        await using (var other = new CategoriesDbContext(_options))
+        {
+            await using var transaction = await other.Database.BeginTransactionAsync(timeout.Token);
+            await other.Database.ExecuteSqlRawAsync(
+                "SELECT id FROM outbox_messages ORDER BY processed_at, id LIMIT 1 FOR UPDATE", timeout.Token);
+            var batch = await OutboxRetention.ProcessBatchAsync(db, cutoff, 500, timeout.Token);
+            Assert.That(batch.Rows, Is.EqualTo(500));
+            Assert.That(batch.Duration, Is.GreaterThanOrEqualTo(TimeSpan.Zero));
+            Assert.That((await OutboxRetention.ProcessBatchAsync(db, cutoff, 1, timeout.Token)).Rows, Is.EqualTo(1));
+            Assert.That((await OutboxRetention.ProcessBatchAsync(db, cutoff, 1, timeout.Token)).Rows, Is.Zero);
+            Assert.That(await OutboxRetention.PreviewAsync(db, cutoff, timeout.Token), Is.EqualTo(1));
+            await transaction.RollbackAsync(timeout.Token);
+        }
+        await using var resumed = new CategoriesDbContext(_options);
+        Assert.That((await OutboxRetention.ProcessBatchAsync(resumed, cutoff, 1, timeout.Token)).Rows, Is.EqualTo(1));
+        Assert.That(await OutboxRetention.PreviewAsync(resumed, cutoff, timeout.Token), Is.Zero);
+    }
+
+    [Test]
+    public async Task MeasureSyntheticOutboxGrowthWithoutInferringReclaimedDiskSpace()
+    {
+        await using var db = new CategoriesDbContext(_options);
+        const string logicalBytes = """
+            SELECT COALESCE(sum(pg_column_size(m)), 0)::bigint AS "Value" FROM outbox_messages AS m
+            """;
+        const string allocatedBytes = """
+            SELECT pg_total_relation_size('outbox_messages'::regclass) AS "Value"
+            """;
+        var baseline = await db.Database.SqlQueryRaw<long>(logicalBytes).SingleAsync();
+        var allocated = await db.Database.SqlQueryRaw<long>(allocatedBytes).SingleAsync();
+        Assert.That(baseline, Is.Zero);
+
+        async Task<long> AppendSample()
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO outbox_messages (id, event_type, payload, occurred_at, processed_at)
+                SELECT gen_random_uuid(), 'GameStarted', jsonb_build_object('sample', repeat('x', 128)),
+                       {StartedAt}, {ProcessedAt}
+                FROM generate_series(1, 128)
+                """);
+            return await db.Database.SqlQueryRaw<long>(logicalBytes).SingleAsync();
+        }
+
+        var first = await AppendSample();
+        var second = await AppendSample();
+        var after = await db.Database.SqlQueryRaw<long>(allocatedBytes).SingleAsync();
+        TestContext.Progress.WriteLine($"Outbox rows=256 logicalBytes={second} allocatedDeltaBytes={after - allocated}");
+        Assert.That(first, Is.GreaterThan(128L * 128));
+        Assert.That(second, Is.EqualTo(first * 2));
+        Assert.That(after, Is.GreaterThanOrEqualTo(allocated));
+        Assert.That(await OutboxRetention.PreviewAsync(db, ProcessedAt.AddSeconds(1), CancellationToken.None),
+            Is.EqualTo(256));
+        Assert.That(await db.Database.SqlQueryRaw<long>(logicalBytes).SingleAsync(), Is.EqualTo(second));
+    }
+
+    [Test]
+    public async Task PreviewCountsOnlyCompletedMessagesStrictlyBeforeTheCutoffWithoutChangingRows()
+    {
+        await using var db = new CategoriesDbContext(_options);
+        var cutoff = ProcessedAt.AddDays(1);
+        foreach (var offset in new[] { -1, 0, 1, 2, 3 })
+        {
+            var id = Guid.NewGuid();
+            DateTimeOffset? processed = offset < 2 ? cutoff.AddSeconds(offset) : null;
+            DateTimeOffset? retry = offset == 3 ? cutoff.AddMinutes(5) : null;
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO outbox_messages (id, event_type, payload, occurred_at, processed_at, attempt_count, next_attempt_at)
+                VALUES ({id}, 'GameStarted', jsonb_build_object(), {StartedAt}, {processed}, 1, {retry})
+                """);
+        }
+        const string sql = "SELECT to_jsonb(m)::text AS \"Value\" FROM outbox_messages m ORDER BY id";
+        var before = await db.Database.SqlQueryRaw<string>(sql).ToListAsync();
+        Assert.That(before.Count, Is.EqualTo(5));
+        var count = await OutboxRetention.PreviewAsync(db, cutoff, CancellationToken.None);
+        Assert.That(count, Is.EqualTo(1));
+        Assert.That(await db.Database.SqlQueryRaw<string>(sql).ToListAsync(), Is.EqualTo(before));
+    }
+
+    [Test]
+    public async Task RetentionResumesInBoundedBatchesAndProtectsPendingAndRecentMessages()
+    {
+        var cutoff = ProcessedAt.AddDays(1);
+        var retained = new List<Guid>();
+        await using (var db = new CategoriesDbContext(_options))
+        {
+            for (var index = 0; index < 7; index++)
+            {
+                var id = Guid.NewGuid();
+                DateTimeOffset? processed = index < 5 ? cutoff.AddSeconds(index - 3) : null;
+                DateTimeOffset? retry = index == 6 ? cutoff.AddSeconds(1) : null;
+                if (index >= 3) retained.Add(id);
+                await db.Database.ExecuteSqlInterpolatedAsync($"""
+                    INSERT INTO outbox_messages (id, event_type, payload, occurred_at, processed_at, attempt_count, next_attempt_at)
+                    VALUES ({id}, 'GameStarted', jsonb_build_object(), {StartedAt}, {processed}, 1, {retry})
+                    """);
+            }
+            var first = await OutboxRetention.ProcessBatchAsync(db, cutoff, 2, CancellationToken.None);
+            Assert.That(first.Rows, Is.EqualTo(2));
+            Assert.That(first.Duration, Is.GreaterThanOrEqualTo(TimeSpan.Zero));
+            using var stop = new CancellationTokenSource();
+            stop.Cancel();
+            Assert.CatchAsync<OperationCanceledException>(async () =>
+                { await OutboxRetention.ProcessBatchAsync(db, cutoff, 2, stop.Token); });
+        }
+
+        await using var resumed = new CategoriesDbContext(_options);
+        Assert.That(await OutboxRetention.PreviewAsync(resumed, cutoff, CancellationToken.None), Is.EqualTo(1));
+        Assert.That((await OutboxRetention.ProcessBatchAsync(resumed, cutoff, 2, CancellationToken.None)).Rows, Is.EqualTo(1));
+        Assert.That((await OutboxRetention.ProcessBatchAsync(resumed, cutoff, 2, CancellationToken.None)).Rows, Is.Zero);
+        var ids = await resumed.Database.SqlQueryRaw<Guid>("SELECT id AS \"Value\" FROM outbox_messages").ToListAsync();
+        Assert.That(ids, Is.EquivalentTo(retained));
+    }
+
     [Test, NonParallelizable]
     public async Task CountOnlyCommittedGameStarts()
     {
