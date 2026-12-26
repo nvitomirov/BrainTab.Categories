@@ -54,11 +54,18 @@ history, checks the saved score again, and starts a new game via the current bac
 The test emits the elapsed time from the induced failure through the recovered game start;
 that measurement is for disposable CI only, not a hosted recovery-time guarantee.
 
-The old SQL shape probe is not an old API binary test. Use the actual previously serving
-release against a clone at the exact intermediate schema before authorizing continued
-writes. The existing mixed-version gate separately verifies the published previous
-release on the fully migrated candidate database; it does not by itself prove compatibility
-at the interrupted schema. If compatibility is missing, pending, or fails, stop writes.
+The old SQL shape probe is not an old API binary test. The dedicated `Partial migration
+recovery` PR workflow publishes the immutable historical deployment
+`889664f804a2d62a1db721ec3d2abb013d3b6f7b` (the source at the start of this migration
+sequence), passes its DLL via `DEP07_PREVIOUS_API`, and starts it on loopback with the
+restricted role after the failed migration. It requires readiness with that revision,
+profile creation, room creation and room read before the forward repair. The ordinary
+integration test explicitly reports when that optional binary check was not run. The
+existing mixed-version gate separately verifies the published previous release on the
+fully migrated candidate database; it does not by itself prove compatibility at an
+interrupted schema. For a real incident use the actual previously serving release
+against a clone at the exact intermediate schema before authorizing continued writes.
+If compatibility is missing, pending, or fails, stop writes.
 
 For an actual incident:
 
