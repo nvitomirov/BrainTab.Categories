@@ -384,3 +384,29 @@ it('reports one timeout at the original server grace even when refresh succeeds 
     dispose();
   }
 });
+
+it('matches each of five interruptions to one timed outcome despite duplicate offline notifications', async () => {
+  vi.useFakeTimers();
+  const info = vi.spyOn(logger, 'info');
+  const { reconnecting, reconnected, refresh, invoke, status, dispose } = setup(10);
+  try {
+    await vi.advanceTimersByTimeAsync(0);
+    const delays = [120, 280, 430, 510, 750];
+    for (const delay of delays) {
+      reconnecting.mock.calls[0][0]();
+      await vi.advanceTimersByTimeAsync(50);
+      reconnecting.mock.calls[0][0]();
+      await vi.advanceTimersByTimeAsync(delay - 50);
+      await reconnected.mock.calls[0][0]();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(status).toHaveBeenLastCalledWith('online');
+    }
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(invoke.mock.calls.filter(([method]) => method === 'Resume')).toHaveLength(delays.length);
+    expect(refresh).toHaveBeenCalledTimes(delays.length + 1);
+    const outcomes = info.mock.calls.filter(([name]) => name.startsWith('signalr.recovery_'));
+    expect(outcomes).toEqual(delays.map(durationMs => ['signalr.recovery_succeeded', { durationMs }]));
+  } finally {
+    dispose();
+  }
+});
