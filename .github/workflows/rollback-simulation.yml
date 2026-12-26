@@ -1,0 +1,19 @@
+name: Offline rollback simulation
+on:
+  pull_request:
+    paths:
+      - scripts/rollback-simulation.mjs
+      - tests/rollback-simulation.test.mjs
+      - .github/workflows/rollback-simulation.yml
+permissions:
+  contents: read
+jobs:
+  simulate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/rollback-simulation.test.mjs
