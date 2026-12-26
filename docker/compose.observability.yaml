@@ -59,6 +59,7 @@ services:
       - ../observability/grafana/provisioning/datasources/datasources.yaml:/etc/grafana/provisioning/datasources/datasources.yaml:ro
       - ../observability/grafana/provisioning/dashboards/dashboards.yaml:/etc/grafana/provisioning/dashboards/dashboards.yaml:ro
       - ../observability/grafana/dashboards/worker-latency.json:/var/lib/grafana/dashboards/worker-latency.json:ro
+      - ../observability/grafana/dashboards/postgres-pool.json:/var/lib/grafana/dashboards/postgres-pool.json:ro
       - grafana-data:/var/lib/grafana
 
 networks:

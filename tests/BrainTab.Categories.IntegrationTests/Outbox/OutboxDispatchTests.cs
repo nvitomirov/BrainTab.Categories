@@ -268,6 +268,39 @@ public class OutboxDispatchTests
     }
 
     [Test, NonParallelizable]
+    public async Task CountOnlyCommittedGameStarts()
+    {
+        var room = TestGame.CreateRoom(Guid.NewGuid(), Guid.NewGuid().ToString("N"));
+        room.Join(Guid.NewGuid());
+        await using var database = new CategoriesDbContext(_options);
+        await RoomStoreFactory.Create(database).AddRoomAsync(room);
+        using var host = new WebApplicationFactory<Program>();
+        var store = ActivatorUtilities.CreateInstance<GameStore>(host.Services, database);
+        var starts = new List<long>();
+        using var listener = new System.Diagnostics.Metrics.MeterListener();
+        listener.InstrumentPublished = (instrument, current) =>
+        {
+            if (instrument.Meter.Name == BrainTab.Categories.Application.Diagnostics.GameTelemetry.MeterName
+                && instrument.Name == "game_games_started_total")
+                current.EnableMeasurementEvents(instrument);
+        };
+        listener.SetMeasurementEventCallback<long>((_, value, tags, _) =>
+        {
+            Assert.That(tags.Length, Is.Zero);
+            starts.Add(value);
+        });
+        listener.Start();
+        await using (var transaction = await database.Database.BeginTransactionAsync())
+        {
+            await new StartGameHandler().HandleAsync(store, room.Id, room.HostMemberId, StartedAt);
+            await transaction.RollbackAsync();
+        }
+        Assert.That(starts, Is.Empty);
+        await new StartGameHandler().HandleAsync(store, room.Id, room.HostMemberId, StartedAt);
+        Assert.That(starts, Is.EqualTo(new long[] { 1 }));
+    }
+
+    [Test, NonParallelizable]
     public async Task OnlyTheStoreOwningTheCommitReportsGameStarted()
     {
         var room = TestGame.CreateRoom(Guid.NewGuid(), Guid.NewGuid().ToString("N"));

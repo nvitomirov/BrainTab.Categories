@@ -13,7 +13,7 @@ const monitoring = ['collector', 'grafana', 'loki', 'prometheus', 'tempo'];
 
 test('Collector retains the worker metric dimension without expanding log or trace labels', () => {
   const config = readFileSync(new URL('../observability/collector/config.yaml', import.meta.url), 'utf8');
-  assert.ok(config.includes('keep_keys(datapoint.attributes, ["workload", "worker", "event"])'));
+  assert.ok(config.includes('keep_keys(datapoint.attributes, ["workload", "worker", "event", "db.client.connection.state"])'));
   assert.ok(config.includes('delete_key(datapoint.attributes, "event") where metric.name != "client_events_total"'));
   assert.ok(config.includes('datapoint.attributes["event"] != "round.answer_save_failed"'));
   for (const signal of ['log', 'span']) assert.ok(config.includes(`keep_keys(${signal}.attributes, ["workload"])`));
@@ -288,4 +288,20 @@ test('two full synthetic days report separate Prometheus block growth before com
   assert.ok(days[0].bytes > 0 && days[1].bytes > days[0].bytes);
   console.log('Synthetic 1440 samples/day, allocated byte deltas %d and %d',
     days[0].bytes, days[1].bytes - days[0].bytes);
+});
+
+test('pool state is bounded and no-data is distinct from zero on the PostgreSQL dashboard', () => {
+  const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
+  const config = read('observability/collector/config.yaml');
+  assert.ok(config.includes('metric.name != "db.client.connection.count"'), 'missing bounded pool state');
+  for (const value of ['used', 'idle']) assert.ok(config.includes('["db.client.connection.state"] != "' + value + '"'));
+  assert.ok(read('docker/compose.observability.yaml').includes('postgres-pool.json:ro'), 'missing provisioned dashboard');
+  assert.ok(config.includes('and resource.attributes["service.instance.id"] != "smoke-unavailable"'));
+  const dashboard = JSON.parse(read('observability/grafana/dashboards/postgres-pool.json'));
+  assert.equal(dashboard.uid, 'braintab-postgres');
+  const expressions = dashboard.panels.map(panel => panel.targets[0].expr);
+  assert.match(expressions[0], /db_client_connection_count.*used.*db_client_connection_max/);
+  assert.match(expressions[1], /database_connection_acquisition_seconds_sum.*database_connection_acquisition_seconds_count/);
+  assert.match(expressions[2], /postgres_lock_waiters.*postgres_statistics_available == 1/);
+  assert.equal(dashboard.panels[2].fieldConfig.defaults.noValue, 'No data');
 });

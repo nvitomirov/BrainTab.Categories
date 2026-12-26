@@ -11,9 +11,48 @@ namespace BrainTab.Categories.IntegrationTests.Sessions;
 
 public sealed partial class AnonymousSessionTests
 {
-    [Test]
+    private static System.Diagnostics.Metrics.MeterListener ObserveTransitions(
+        System.Collections.Concurrent.ConcurrentQueue<string> events)
+    {
+        var listener = new System.Diagnostics.Metrics.MeterListener();
+        listener.InstrumentPublished = (instrument, current) =>
+        {
+            if (instrument.Meter.Name == "BrainTab.Categories.Game" &&
+                instrument.Name is "game_games_completed_total" or "game_games_abandoned_total" or "game_rounds_completed_total")
+                current.EnableMeasurementEvents(instrument);
+        };
+        listener.SetMeasurementEventCallback<long>((instrument, value, tags, _) =>
+            events.Enqueue(tags.Length == 0 && value == 1 ? instrument.Name : "unexpected measurement"));
+        listener.Start();
+        return listener;
+    }
+
+    [Test, NonParallelizable]
+    public async Task LastDepartureAbandonsOnlyAnUnfinishedGameOnce()
+    {
+        var events = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        using var listener = ObserveTransitions(events);
+        using var app = CreateApp(new TestClock(DateTimeOffset.UtcNow));
+        using var anon = CreateClient(app);
+        using var host = CreateClient(app, (await CreateProfileAsync(anon, "Host")).Token);
+        using var guest = CreateClient(app, (await CreateProfileAsync(anon, "Guest")).Token);
+        var game = await StartForAnswersAsync(host, guest);
+        using var leave = await guest.PostAsJsonAsync(game.Room + "/leave", new { commandId = Guid.NewGuid() });
+        leave.EnsureSuccessStatusCode();
+        events.Should().BeEmpty();
+        var command = new { commandId = Guid.NewGuid() };
+        using var last = await host.PostAsJsonAsync(game.Room + "/leave", command);
+        last.EnsureSuccessStatusCode();
+        using var retry = await host.PostAsJsonAsync(game.Room + "/leave", command);
+        retry.EnsureSuccessStatusCode();
+        events.Should().Equal("game_games_abandoned_total");
+    }
+
+    [Test, NonParallelizable]
     public async Task Lifecycle_ExitTransfersHostAndEndsAccess()
     {
+        var events = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        using var listener = ObserveTransitions(events);
         var clock = new TestClock(DateTimeOffset.UtcNow);
         using var app = CreateApp(clock);
         using var anon = CreateClient(app);
@@ -39,6 +78,7 @@ public sealed partial class AnonymousSessionTests
         last.EnsureSuccessStatusCode();
         using var closed = await guest.GetAsync(game.Room);
         closed.IsSuccessStatusCode.Should().BeFalse();
+        events.Should().Equal("game_games_completed_total");
     }
 
     [Test]
@@ -114,9 +154,11 @@ public sealed partial class AnonymousSessionTests
             await Task.Delay(200, timeout.Token);
     }
 
-    [Test]
+    [Test, NonParallelizable]
     public async Task GameLanguage_SoloPlayerFinishesAndNewMemberCanStartTheNextRound()
     {
+        var events = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        using var listener = ObserveTransitions(events);
         var clock = new TestClock(DateTimeOffset.UtcNow);
         using var app = CreateApp(clock);
         using var anonymous = CreateClient(app);
@@ -155,6 +197,7 @@ public sealed partial class AnonymousSessionTests
         next.EnsureSuccessStatusCode();
         var fresh = await late.GetFromJsonAsync<JsonElement>(room);
         fresh.GetProperty("round").GetProperty("number").GetInt32().Should().Be(2);
+        events.Should().Equal("game_rounds_completed_total");
         fresh.GetProperty("configuration").GetRawText().Should().Be(first.GetProperty("configuration").GetRawText());
         fresh.GetProperty("round").GetProperty("letter").GetString().Should().MatchRegex("^[A-Z]$");
         var hostView = await host.GetFromJsonAsync<JsonElement>(room);

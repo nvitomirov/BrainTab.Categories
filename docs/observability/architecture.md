@@ -112,7 +112,9 @@ expects three known events and two unlabelled events. It checks dimension
 filtering, not end-to-end browser ingestion or a production capacity limit.
 
 The isolated Collector accepts only the probe's fixed identity values
-(`obs-smoke`, `smoke-instance`, `local`). Unexpected values are removed
+(`obs-smoke`, `smoke-instance`, `local`). The metric pipeline also permits
+`smoke-unavailable` for the isolated PostgreSQL availability probe and keeps
+only `used` and `idle` on the connection count. Unexpected values are removed
 from all three signals. The trace probe deliberately uses forbidden
 resource values and an arbitrary operation name. The Tempo response must
 contain the same trace ID with the operation replaced by `redacted` and

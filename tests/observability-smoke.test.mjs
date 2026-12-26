@@ -140,6 +140,7 @@ test('CI validates the merged config, interrupts Tempo and always removes its pr
   };
   const verify = async options => {
     assert.equal(options.expiry, probes === 0);
+    assert.equal(options.postgres, probes === 0);
     if (++probes === 2) throw new Error('Tempo trace: HTTP 502');
   };
   await runSmoke(run, { ci: true, verify });
@@ -217,4 +218,29 @@ test('smoke challenges resource values and a free-text span name', async () => {
     assert.match(trace.resource.attributes.find(a => a.key === key).value.stringValue, /obs-forbidden-marker/);
   }
   assert.match(trace.scopeSpans[0].spans[0].name, /obs-forbidden-marker/);
+});
+
+test('the smoke requires three live queries from the provisioned database dashboard', async () => {
+  const { options } = fixture();
+  const original = options.request;
+  const observed = [];
+  options.request = async (url, init) => {
+    const { pathname, searchParams } = new URL(url);
+    if (pathname === '/api/dashboards/uid/braintab-postgres') {
+      return Response.json({ dashboard: { panels: ['usage', 'seconds', 'locks'].map(expr => ({ targets: [{ expr }] })) } });
+    }
+    const key = searchParams.get('query');
+    const values = { usage: 75, seconds: 0.25, locks: 0 };
+    if (Object.hasOwn(values, key)) {
+      observed.push(key);
+      return Response.json({ data: { result: [{ metric: { instance: 'smoke-instance' }, value: [1, String(values[key])] }] } });
+    }
+    return original(url, init);
+  };
+  await verifySignals({ ...options, postgres: true });
+  assert.deepEqual(observed, ['usage', 'seconds', 'locks']);
+  const query = options.request;
+  await assert.rejects(verifySignals({ ...options, postgres: true, request: async (url, init) =>
+    new URL(url).searchParams.get('query') === 'locks' ? Response.json({ data: { result: [] } }) : query(url, init)
+  }), /Prometheus metric locks/);
 });
