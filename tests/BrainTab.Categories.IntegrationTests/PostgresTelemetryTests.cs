@@ -18,6 +18,86 @@ namespace BrainTab.Categories.IntegrationTests;
 [NonParallelizable]
 public sealed class PostgresTelemetryTests
 {
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task StatisticsDistinguishRestrictedVisibilityFromZeroAndObserveLockRecovery(bool restricted)
+    {
+        await using var postgres = new PostgreSqlBuilder("postgres:17-alpine").Build();
+        await postgres.StartAsync();
+        var monitor = new Npgsql.NpgsqlConnectionStringBuilder(postgres.GetConnectionString())
+        {
+            ApplicationName = "private-marker-monitor", Pooling = false
+        };
+        // Limit this one disposable connection. Do not change any role grants.
+        if (restricted) monitor.Options = "-c role=pg_read_all_settings";
+        await using var probe = new Npgsql.NpgsqlConnection(monitor.ConnectionString);
+        await probe.OpenAsync();
+        await using var rights = probe.CreateCommand();
+        rights.CommandText = "SELECT pg_has_role(current_user, 'pg_read_all_stats', 'USAGE')";
+        Assert.That(await rights.ExecuteScalarAsync(), Is.EqualTo(!restricted));
+
+        using var listener = new System.Diagnostics.Metrics.MeterListener();
+        var values = new Dictionary<string, long>();
+        listener.InstrumentPublished = (instrument, observer) =>
+        {
+            if (instrument.Meter.Name == "BrainTab.Categories.Postgres" && instrument.Name.StartsWith("postgres_"))
+                observer.EnableMeasurementEvents(instrument);
+        };
+        listener.SetMeasurementEventCallback<long>((instrument, value, tags, _) =>
+        {
+            Assert.That(tags.Length, Is.Zero);
+            values[instrument.Name] = value;
+        });
+        listener.Start();
+        using var host = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("BRAINTAB_POSTGRESQL", "");
+            builder.UseSetting("Observability:StatisticsConnection", monitor.ConnectionString);
+            builder.UseSetting("Observability:StatisticsIntervalSeconds", "1");
+        });
+        using var client = host.CreateClient();
+        long? Read(string name)
+        {
+            values.Clear();
+            listener.RecordObservableInstruments();
+            return values.TryGetValue(name, out var n) ? n : null;
+        }
+        Assert.That(() => Read("postgres_statistics_available"),
+            Is.EqualTo(restricted ? 0L : 1L).After(7000, 100), "Missing database statistics availability sample");
+        if (restricted)
+        {
+            Assert.That(Read("postgres_active_sessions"), Is.Null);
+            Assert.That(Read("postgres_lock_waiters"), Is.Null);
+            return;
+        }
+        Assert.That(Read("postgres_database_bytes"), Is.GreaterThan(0));
+        Assert.That(Read("postgres_deadlocks_total"), Is.GreaterThanOrEqualTo(0));
+        Assert.That(Read("postgres_rollbacks_total"), Is.GreaterThanOrEqualTo(0));
+        Assert.That(Read("postgres_lock_waiters"), Is.Zero);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        await using var blocked = new Npgsql.NpgsqlConnection(postgres.GetConnectionString());
+        await blocked.OpenAsync(timeout.Token);
+        await using var transaction = await probe.BeginTransactionAsync(timeout.Token);
+        await using var holder = probe.CreateCommand();
+        holder.Transaction = transaction;
+        holder.CommandText = "SELECT pg_advisory_xact_lock(42)";
+        await holder.ExecuteNonQueryAsync(timeout.Token);
+        await using var waiter = blocked.CreateCommand();
+        waiter.CommandText = "SELECT pg_advisory_xact_lock(42) /* private-marker */";
+        var waiting = waiter.ExecuteNonQueryAsync(timeout.Token);
+        try
+        {
+            Assert.That(() => Read("postgres_lock_waiters"), Is.EqualTo(1).After(6000, 100));
+            Assert.That(Read("postgres_active_sessions"), Is.GreaterThanOrEqualTo(1));
+        }
+        finally
+        {
+            await transaction.RollbackAsync(timeout.Token);
+            await waiting;
+        }
+        Assert.That(() => Read("postgres_lock_waiters"), Is.EqualTo(0).After(6000, 100));
+    }
+
     [Test]
     public async Task SaturatedPoolReportsUsageAndCapacityWithoutItsPrivateName()
     {
