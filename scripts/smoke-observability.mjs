@@ -18,10 +18,11 @@ function sample() {
   const timeUnixNano = String(now);
   const resource = { attributes: [
     attribute('service.name', 'obs-smoke'), attribute('deployment.environment.name', 'local'),
-    attribute('service.instance.id', 'smoke-instance'),
+    attribute('service.instance.id', 'smoke-instance'), attribute('service.version', marker + '-version'),
   ] };
   const attributes = [attribute('workload', marker + '-' + traceId), attribute('test.private', marker)];
   const span = { traceId, spanId, attributes, name: 'obs-smoke', kind: 2,
+    status: { code: 2, message: marker + '-status' },
     startTimeUnixNano: String(now - 1_000_000n), endTimeUnixNano: timeUnixNano };
   const record = { traceId, spanId, attributes, timeUnixNano, body: { stringValue: line } };
   const privateRecord = { ...record, timeUnixNano: String(now - 1n), body: { stringValue: marker + '-log' } };
