@@ -51,8 +51,9 @@ internal static class HostLogging
         [
             new("serviceName", new ScalarValue(ServiceName)),
             new("serviceVersion", new ScalarValue(typeof(Program).Assembly.GetName().Version?.ToString() ?? "unknown")),
+            new("releaseVersion", new ScalarValue(DeploymentHosting.PublicReleaseVersion())),
             new("revision", new ScalarValue(DeploymentHosting.ValidateRevision(revision ?? Environment.GetEnvironmentVariable("BRAINTAB_BUILD_REVISION")
-                ?? Environment.GetEnvironmentVariable("RENDER_GIT_COMMIT")))),
+                ?? Environment.GetEnvironmentVariable("RENDER_GIT_COMMIT") ?? DeploymentHosting.CompiledRevision()))),
             new("serviceInstanceId", new ScalarValue(InstanceId)),
             new("environment", new ScalarValue(SafeEnvironment(environment))),
             new("processRole", new ScalarValue(role))

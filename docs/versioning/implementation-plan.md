@@ -21,6 +21,8 @@ Phases 0 and 1 cover the design and local version tooling. Implement later phase
 - [ ] Check health response compatibility, structured logs and UI version information. Fail a deliberate mismatch between the browser bundle and API manifest.
 - [ ] Extend the 512 MB [image test](../../scripts/test-render-image.mjs) to assert the full version tuple before and after restart.
 
+See [phase-two build identity acceptance](phase-two-evidence.md) for the dedicated local and archived-image proof; confirm passing exact-revision evidence before marking the criteria complete.
+
 ## Phase 3 — PR validation (P0)
 
 - [ ] Validate titles, change ownership and impact trailers. Test edited titles, mixed paths, missing impact, untrusted input and release bot exemptions.

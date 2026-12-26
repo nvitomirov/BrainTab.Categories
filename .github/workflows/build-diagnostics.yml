@@ -46,3 +46,35 @@ jobs:
         run: >-
           dotnet test tests/BrainTab.Categories.ApiTests --configuration Release
           --filter "FullyQualifiedName~DeploymentHostingTests.UntaggedLocalBuildReportsItsCompiledRevision|FullyQualifiedName~LoggingTests.HostWritesOneStructuredEventPerOperation"
+
+  phase-two-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DEPLOY_REVISION: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+      - run: npm ci --prefix src/BrainTab.Categories.Web
+      - working-directory: src/BrainTab.Categories.Web
+        run: npx playwright install --with-deps chromium
+      - name: Compile a separate stale candidate (no version file changes)
+        run: |
+          wrong=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+          if [ "$wrong" = "$DEPLOY_REVISION" ]; then wrong=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb; fi
+          VITE_BUILD_REVISION="$wrong" npm run build --prefix src/BrainTab.Categories.Web
+          cp -a src/BrainTab.Categories.Web/dist "$RUNNER_TEMP/stale-candidate"
+      - name: Build exact source archive without Git metadata
+        run: |
+          mkdir "$RUNNER_TEMP/categories-build-source"
+          git archive "$DEPLOY_REVISION" | tar -x -C "$RUNNER_TEMP/categories-build-source"
+          test ! -e "$RUNNER_TEMP/categories-build-source/.git"
+          docker build --build-arg "BUILD_REVISION=$DEPLOY_REVISION" -f "$RUNNER_TEMP/categories-build-source/docker/render/Dockerfile" -t categories-build-diagnostics:test "$RUNNER_TEMP/categories-build-source"
+      - name: Verify actual JS, browser version display, health/log tuple before and after restart
+        env:
+          BUILD_DIAGNOSTICS_STALE_ROOT: ${{ runner.temp }}/stale-candidate
+        run: node scripts/test-build-diagnostics.mjs

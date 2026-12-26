@@ -5,7 +5,14 @@
     <AssemblyVersion>$(BackendVersion).0</AssemblyVersion>
     <FileVersion>$(BackendVersion).0</FileVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
-    <SourceRevisionId Condition="'$(SourceRevisionId)' == ''">unknown</SourceRevisionId>
-    <InformationalVersion>$(BackendVersion)+sha.$(SourceRevisionId)</InformationalVersion>
   </PropertyGroup>
+  <!-- The SDK populates SourceRevisionId from Git after initial property evaluation.
+       Preserve explicit Docker revision inputs and append exactly one validated suffix. -->
+  <Target Name="SetCategoriesBuildIdentity" BeforeTargets="GetAssemblyAttributes" DependsOnTargets="InitializeSourceControlInformation">
+    <PropertyGroup>
+      <CategoriesBuildRevision Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('$(SourceRevisionId)', '^[0-9a-fA-F]{40}$'))">$(SourceRevisionId)</CategoriesBuildRevision>
+      <CategoriesBuildRevision Condition="'$(CategoriesBuildRevision)' == ''">unknown</CategoriesBuildRevision>
+      <InformationalVersion>$(BackendVersion)+sha.$(CategoriesBuildRevision)</InformationalVersion>
+    </PropertyGroup>
+  </Target>
 </Project>
