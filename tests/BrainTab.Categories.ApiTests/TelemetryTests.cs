@@ -148,6 +148,65 @@ public sealed class TelemetryTests
                 foreach (var tag in point.Tags) Check(tag.ToString());
     }
 
+    [Test]
+    public async Task DiagnosticCountsAreAtomicAndBoundToTheHostRevision()
+    {
+        using var host = Host().WithWebHostBuilder(builder => builder.UseSetting("Diagnostics:Enabled", "true"));
+        using var client = host.CreateClient();
+        const string path = "/api/diagnostics/v1";
+        var provider = host.Services.GetRequiredService<MeterProvider>();
+        using var invalid = await client.PostAsJsonAsync(path, new
+        {
+            revision = Revision,
+            events = new object[] { new { name = "round.answer_save_failed" },
+                new { name = "signalr.resync_completed", value = 100, token = Marker } }
+        });
+        Assert.That((int)invalid.StatusCode, Is.EqualTo(400));
+        using var stale = await client.PostAsJsonAsync(path, new
+        {
+            revision = new string('b', 40),
+            events = new[] { new { name = "round.answer_save_failed" } }
+        });
+        Assert.That((int)stale.StatusCode, Is.EqualTo(400));
+        using var valid = await client.PostAsJsonAsync(path, new
+        {
+            revision = Revision,
+            events = new object[] { new { name = "round.answer_save_failed" },
+                new { name = "signalr.resync_completed", value = 100 } }
+        });
+        Assert.That((int)valid.StatusCode, Is.EqualTo(202));
+        Assert.That(provider.ForceFlush(), Is.True);
+        Assert.That(provider.GetResource().Attributes.ToDictionary()["service.version"], Is.EqualTo(Revision));
+        var counts = new Dictionary<string, long>();
+        foreach (var point in metrics.Single(m => m.Name == "client_events_total").GetMetricPoints())
+        {
+            Assert.That(point.Tags.Count, Is.EqualTo(1));
+            foreach (var tag in point.Tags)
+            {
+                Assert.That(tag.Key, Is.EqualTo("event"));
+                counts.Add((string)tag.Value!, point.GetSumLong());
+            }
+        }
+        Assert.That(counts.Count, Is.EqualTo(2));
+        Assert.That(counts["round.answer_save_failed"], Is.EqualTo(1));
+        Assert.That(counts["signalr.resync_completed"], Is.EqualTo(1));
+    }
+
+    [Test]
+    public async Task DiagnosticsSaturationDoesNotBlockHealthChecks()
+    {
+        using var host = Host().WithWebHostBuilder(builder => builder.UseSetting("Diagnostics:Enabled", "true"));
+        using var client = host.CreateClient();
+        var batch = new { revision = Revision, events = new[] { new { name = "round.answer_save_failed" } } };
+        for (var i = 0; i <= 120; i++)
+        {
+            using var response = await client.PostAsJsonAsync("/api/diagnostics/v1", batch);
+            Assert.That((int)response.StatusCode, Is.EqualTo(i == 120 ? 429 : 202));
+        }
+        using var health = await client.GetAsync("/api/health");
+        Assert.That(health.IsSuccessStatusCode, Is.True);
+    }
+
     [TestCase(false, 404)]
     [TestCase(true, 202)]
     public async Task DiagnosticsRequireExplicitOptIn(bool enabled, int status)
