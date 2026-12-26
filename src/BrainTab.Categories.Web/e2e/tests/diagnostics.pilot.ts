@@ -5,6 +5,15 @@ test('FE-15 retries one same-origin resync batch after 429 without sharing the s
   const accepted: number[] = [];
   const path = '/api/diagnostics/v1';
   const { page } = host;
+  const paints: number[] = [];
+  page.on('response', response => {
+    if (new URL(response.url()).pathname !== path || response.status() !== 202) return;
+    const batch = response.request().postDataJSON();
+    if (batch.revision !== process.env.GITHUB_SHA) return;
+    for (const event of batch.events) {
+      if (event.name === 'performance.lcp' && Number.isFinite(event.value)) paints.push(event.value);
+    }
+  });
   await page.route('**' + path, async route => {
     const request = route.request();
     const batch = request.postDataJSON();
@@ -36,4 +45,7 @@ test('FE-15 retries one same-origin resync batch after 429 without sharing the s
   expect(attempts).toHaveLength(2);
   expect(attempts[1]).toBe(attempts[0]);
   await host.expectLobby(room.roomCode);
+  await expect.poll(() => paints.some(ms => ms > 0), {
+    message: 'Missing accepted Largest Contentful Paint sample for this revision',
+  }).toBe(true);
 });
