@@ -38,6 +38,7 @@ export function browserArguments(web, root, dir, version, args) {
   return ['run', '--rm', '--init', '--network=container:' + web, '--cap-drop=ALL',
     '--user', process.getuid() + ':' + process.getgid(), '--shm-size=1g',
     '-e', 'HOME=/tmp', '-e', 'CI=true', '-e', 'PILOT_BROWSERS=true',
+    '-e', 'GITHUB_EVENT_NAME', '-e', 'GITHUB_SHA',
     '-e', 'NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt',
     '-v', dir + '/ca.pem:/etc/ssl/certs/ca-certificates.crt:ro',
     '-v', dir + ':/pilot:ro', '-v', root + ':/suite', '-w', '/suite',

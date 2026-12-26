@@ -1,3 +1,4 @@
+import { createBatchReporter } from './reporters/batchReporter';
 import { events, type Diagnostic, type EventName, type Fields, type Reporter } from './events';
 import { sanitize } from './sanitization';
 import { consoleReporter } from './reporters/consoleReporter';
@@ -8,7 +9,9 @@ const revision = typeof build === 'string' && /^[a-f0-9]{7,40}$/i.test(build) ? 
 const environment = import.meta.env.MODE === 'test' ? 'test' : import.meta.env.DEV ? 'development' : 'production';
 
 export function selectReporter(dev: boolean): Reporter {
-  return import.meta.env.DEV && dev ? consoleReporter : noopReporter;
+  if (import.meta.env.DEV && dev) return consoleReporter;
+  if (import.meta.env.PROD && import.meta.env.VITE_CLIENT_DIAGNOSTICS === 'true') return createBatchReporter(revision);
+  return noopReporter;
 }
 
 export function createLogger(report: Reporter) {

@@ -143,3 +143,77 @@ test('pilot browsers trust only the disposable issuer inside the web test networ
   assert.deepEqual(args.slice(-2), ['--grep', 'layout']);
   assert.doesNotMatch(args.join(' '), /docker\.sock|privileged|--network=host|ignoreHTTPSErrors/);
 });
+
+
+test('measure the first committed start per room, round and version despite batched frames', async () => {
+  const { firstStartReceipt } = await import('../src/BrainTab.Categories.Web/e2e/helpers/events.ts');
+  const target = { roomId: 'test-room', roundId: 'round-one', roomVersion: 3 };
+  const start = value => JSON.stringify({ type: 1, target: 'GameStarted', arguments: [value] }) + '\x1e';
+  const frames = [
+    { at: 3, payload: start({ ...target, roomVersion: 2 }) },
+    { at: 5, payload: start({ ...target, roomId: 'other' }) },
+    { at: 8, payload: '{"type":6}\x1e' + start(target) + start(target) },
+    { at: 9, payload: start(target) },
+  ];
+  assert.equal(firstStartReceipt(frames, target), 8);
+  assert.equal(firstStartReceipt(frames, { ...target, roundId: 'next' }), undefined);
+});
+
+test('delivery requires both the committed snapshot and display after receipt', async () => {
+  const { observedDelivery } = await import('../src/BrainTab.Categories.Web/e2e/helpers/events.ts');
+  const target = { roomId: 'test-room', roundId: 'round-one', roomVersion: 3 };
+  const view = { roomId: target.roomId, round: { roundId: target.roundId }, stateVersion: 3 };
+  const observation = (at, shown, snapshot = view) => observedDelivery(target, snapshot, at, shown);
+  assert.equal(observation(960, 160), false, 'the command response can render before fan-out');
+  assert.equal(observation(undefined, 1200), false);
+  assert.equal(observation(960, 1200, { ...view, stateVersion: 2 }), false);
+  assert.equal(observation(960, 1200, { ...view, roomId: 'other' }), false);
+  assert.equal(observation(960, 1200, { ...view, round: { roundId: 'other' } }), false);
+  assert.equal(observation(960, 1200), true);
+});
+
+test('derive event origin from the persisted round and reject clock drift outside the command', async () => {
+  const { roundEventOrigin } = await import('../src/BrainTab.Categories.Web/e2e/helpers/events.ts');
+  const epoch = Date.parse('2026-12-26T00:00:00Z');
+  const endsAt = '2026-12-26T00:01:30.250Z';
+  assert.equal(roundEventOrigin(endsAt, 90, epoch, 120, 310), 250);
+  assert.throws(() => roundEventOrigin(endsAt, 90, epoch, 251, 310), /clock/);
+  assert.throws(() => roundEventOrigin(endsAt, 90, epoch, 120, 249), /clock/);
+  assert.throws(() => roundEventOrigin('invalid', 90, epoch, 120, 310), /clock/);
+});
+
+test('separate missing receipts from the nearest rank percentile at two seconds', async () => {
+  const { receiptSummary } = await import('../src/BrainTab.Categories.Web/e2e/helpers/events.ts');
+  assert.deepEqual(receiptSummary([null, 2000, 100]), { missing: 1, p95Ms: 2000, belowTarget: false });
+  assert.deepEqual(receiptSummary([null, null]), { missing: 2, p95Ms: null, belowTarget: null });
+  assert.deepEqual(receiptSummary([...Array(19).fill(1999), 2150]), { missing: 0, p95Ms: 1999, belowTarget: true });
+});
+
+test('invalid observation times cannot count towards the two second target', async () => {
+  const { receiptSummary } = await import('../src/BrainTab.Categories.Web/e2e/helpers/events.ts');
+  for (const value of [-1, NaN, Infinity]) assert.throws(() => receiptSummary([value]), /clock/);
+});
+
+test('summarize individual recipients across games without counting missing values as zero', async () => {
+  const { deliverySummary } = await import('../src/BrainTab.Categories.Web/e2e/helpers/events.ts');
+  const games = [
+    [{ receiptMs: null, visibleMs: null }, { receiptMs: 1, visibleMs: 10 }],
+    ...Array.from({ length: 9 }, () => [
+      { receiptMs: 100, visibleMs: 110 }, { receiptMs: 1999, visibleMs: 2200 },
+    ]),
+    [{ receiptMs: 2000, visibleMs: 2300 }, { receiptMs: 2100, visibleMs: 2500 }],
+  ];
+  assert.deepEqual(deliverySummary(games), {
+    expected: 22, missing: 1, notDisplayed: 1, receiptP95Ms: 2000,
+    visibleP95Ms: 2300, atOrAboveTarget: 2, belowTarget: false,
+  });
+  assert.throws(() => deliverySummary([[{ receiptMs: 5, visibleMs: 4 }]]), /clock/);
+});
+
+test('the isolated pilot forwards the PR event and SHA for diagnostics without forwarding credentials', () => {
+  const source = readFileSync('src/BrainTab.Categories.Web/scripts/pilot-tls.mjs', 'utf8');
+  for (const key of ['GITHUB_EVENT_NAME', 'GITHUB_SHA']) {
+    assert.ok(source.includes("'-e', '" + key + "'"), 'missing pilot variable ' + key);
+  }
+  assert.doesNotMatch(source, /GITHUB_TOKEN|GRAFANA_ADMIN_PASSWORD|POSTGRES_PASSWORD|--env-file/);
+});
