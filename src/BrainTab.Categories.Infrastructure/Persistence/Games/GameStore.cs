@@ -1,4 +1,5 @@
 using System.Text.Json;
+using BrainTab.Categories.Application.Diagnostics;
 using BrainTab.Categories.Application.Abstractions;
 using BrainTab.Categories.Application.Exceptions;
 using BrainTab.Categories.Application.Games.Commands.StartGame;
@@ -72,6 +73,7 @@ public sealed class GameStore(CategoriesDbContext database, ILogger<GameStore>? 
             {
                 await transaction.CommitAsync(cancellationToken);
                 // An outer command transaction owns its own completion event.
+                GameTelemetry.RecordGameStarted();
                 logger?.LogInformation("{eventName} {roomId} {roundId}", "GameStarted", room.Id, firstRound.Id);
             }
         }
