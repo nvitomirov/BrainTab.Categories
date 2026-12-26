@@ -92,6 +92,27 @@ test('FE-14 seven screens at enlarged text with a full room', async ({ host, gue
     await round.fields.last().focus();
     await expect(round.fields.last()).toBeFocused();
     await inspect(page, 'Answers');
+    // Reduced layout height only. A real mobile keyboard can overlay the visual viewport.
+    for (const width of widths) {
+      await test.step('Focused answer with reduced height at ' + width + 'px', async () => {
+        await page.setViewportSize({ width, height: 360 });
+        const field = round.fields.last();
+        await field.focus();
+        for (const control of [field, page.getByRole('timer'), host.button('Završi moj unos')]) {
+          const reachable = await control.evaluate(async element => {
+            element.scrollIntoView({ block: 'center', behavior: 'instant' });
+            await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+            const box = element.getBoundingClientRect();
+            const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+            return box.width > 0 && box.height > 0 && element.contains(hit);
+          });
+          expect.soft(reachable, control.toString() + ' covered at ' + width).toBe(true);
+          await expect.soft(field).toBeFocused();
+        }
+        await expect.soft(host.button('Završi moj unos')).toBeEnabled();
+      });
+    }
+    await page.setViewportSize({ width: 320, height: 640 });
     await round.submit(snapshot.round.roundId);
     await expect(page.getByRole('article').filter({ hasText: long })).toBeVisible({ timeout: 45_000 });
     await inspect(page, 'Voting');
