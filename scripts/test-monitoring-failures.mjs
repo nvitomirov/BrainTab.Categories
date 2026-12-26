@@ -42,6 +42,8 @@ let origin;
 let state;
 const stages = [];
 let baseline;
+let phase = 'initialization';
+function stage(name) { phase = name; console.log('OBS-16 stage: ' + name); }
 const auth = 'Basic ' + Buffer.from('admin:' + grafanaPassword).toString('base64');
 const attr = (key, stringValue) => ({ key, value: { stringValue } });
 const resource = { attributes: [attr('service.name', 'obs-smoke'), attr('service.instance.id', 'smoke-instance'),
@@ -53,7 +55,9 @@ async function boundedFetch(url, init = {}) {
 }
 
 function mark(name, begin, evidence) {
-  stages.push({ name, elapsedMs: Math.round(performance.now() - begin), ...evidence });
+  const record = { name, elapsedMs: Math.round(performance.now() - begin), ...evidence };
+  stages.push(record);
+  console.log(JSON.stringify(record));
 }
 
 async function sendTrace(collector) {
@@ -146,28 +150,36 @@ async function startGameStack() {
 let primaryFailure;
 try {
   // The volume is physically bounded by tmpfs, not a host directory or a retention target.
+  stage('bounded-volume-create');
   docker('volume', 'create', '--driver', 'local', '--opt', 'type=tmpfs', '--opt', 'device=tmpfs',
     '--opt', 'o=size=' + volumeLimitMiB + 'm,mode=1777', volume);
+  stage('bounded-volume-helper');
   docker('run', '-d', '--name', filler, '--network', 'none', '--mount',
     'type=volume,src=' + volume + ',dst=/bounded,volume-nocopy', 'alpine:3.22', 'sleep', 'infinity');
+  stage('bounded-volume-capacity');
   const capacityKiB = Number(docker('exec', filler, 'sh', '-c', 'df -k /bounded | tail -1 | awk "{print \\$2}"'));
   assert.ok(capacityKiB > 0 && capacityKiB <= volumeLimitMiB * 1024, 'The temporary volume must have the configured hard maximum.');
+  stage('monitoring-start');
   compose('up', '-d');
   const grafana = endpoint('grafana', 3000), collector = endpoint('collector', 4318);
   const endpoints = { grafana, collector, password: grafanaPassword };
   let started = performance.now();
+  stage('baseline-signals');
   await verifySignals({ ...endpoints, expiry: false, postgres: false });
+  stage('game-stack-start');
   await startGameStack();
   baseline = true;
   mark('baseline', started, { signals: 'queryable', gameReady: true, capacityKiB });
 
   started = performance.now();
+  stage('bounded-storage-fill');
   let full = false;
   try { docker('exec', filler, 'dd', 'if=/dev/zero', 'of=/bounded/obs16-fill', 'bs=1M', 'count=17'); }
   catch (error) { full = /No space left on device/i.test(String(error.stderr)); }
   assert.equal(full, true, 'A bounded write must fail specifically with ENOSPC.');
   const freeKiB = Number(docker('exec', filler, 'sh', '-c', 'df -k /bounded | tail -1 | awk "{print \\$4}"'));
   assert.equal(freeKiB, 0, 'Independent filesystem probe must see exhausted capacity.');
+  stage('full-storage-probe');
   const fullTrace = await sendTrace(collector);
   assert.equal(fullTrace.accepted, true, 'Collector should accept a synthetic trace even when storage is full.');
   await delay(5000);
@@ -177,11 +189,13 @@ try {
     note: 'A queryable trace may be in memory; this is not evidence of durable storage.' });
 
   started = performance.now();
+  stage('stop-tempo-prometheus');
   compose('stop', 'tempo', 'prometheus');
   const stoppedTrace = await sendTrace(collector);
   const stoppedMetric = await sendMetric(collector, 'outage');
   assert.equal(stoppedTrace.accepted, true);
   assert.equal(stoppedMetric, true);
+  stage('outage-query-probes');
   const traceOutage = await expectUnavailable(() => traceStatus(grafana, stoppedTrace.traceId));
   const metricsOutage = await expectUnavailable(() => metricStatus(grafana, 'outage'));
   assert.equal(traceOutage.retrieved, false);
@@ -190,13 +204,16 @@ try {
   // Use real two-player game HTTP and SignalR behavior during both store outages.
   // Current architecture does not export game traces to this collector.
   assert.equal(await isReady(origin, revision), true);
+  stage('game-smoke-during-outage');
   state = await smokeGame(origin);
   assert.equal(await isReady(origin, revision), true);
+  stage('game-persisted-results');
   assert.equal(sql('SELECT count(*) FROM round_player_results p JOIN rounds r ON p.round_id=r.id WHERE r.round_number=1'), '2');
   assert.equal(sql('SELECT count(*) FROM round_answer_results a JOIN rounds r ON a.round_id=r.id WHERE r.round_number=1'), '2');
   assert.equal(sql('SELECT count(*) FROM round_player_results WHERE total_score <= 0'), '0');
   await eventually(() => sql('SELECT count(*) FROM outbox_messages WHERE processed_at IS NULL') === '0');
   assert.ok(Number(sql('SELECT count(*) FROM outbox_messages WHERE processed_at IS NOT NULL')) > 0);
+  stage('game-api-restart');
   docker('restart', api);
   await eventually(() => isReady(origin, revision));
   await verifyPersistedGame(origin, state);
@@ -207,9 +224,13 @@ try {
   });
 
   started = performance.now();
+  stage('storage-release');
   docker('exec', filler, 'rm', '-f', '/bounded/obs16-fill');
+  stage('monitoring-restart');
   compose('start', 'tempo', 'prometheus');
+  stage('recovery-signals');
   await verifySignals({ ...endpoints, expiry: false, postgres: false });
+  stage('fresh-recovery-probes');
   const newTrace = await sendTrace(collector);
   assert.equal(newTrace.accepted, true);
   await eventually(async () => (await traceStatus(grafana, newTrace.traceId)).retrieved, 30_000);
@@ -245,7 +266,13 @@ try {
 }
 if (primaryFailure) {
   // Do not emit Docker arguments, environment values, or player snapshots.
-  console.error('OBS-16 rehearsal failed: ' + (primaryFailure.code === 'ERR_ASSERTION' ?
-    primaryFailure.message.split('\n')[0] : 'runtime or dependency failure'));
+  const message = String(primaryFailure.message ?? '');
+  const safeProbe = /^(?:Grafana data sources|Collector (?:logs|metrics|traces)|Prometheus metric|Loki log|Tempo trace): (?:HTTP [0-9]{3}|unavailable or invalid response|no matching data)$/.test(message);
+  const safeSmoke = /^The game did not reach the expected state before the smoke-test deadline\.$/.test(message);
+  const reason = primaryFailure.code === 'ERR_ASSERTION'
+    ? 'assertion failed'
+    : safeProbe || safeSmoke ? message : Number.isInteger(primaryFailure.status)
+      ? 'subprocess exit ' + primaryFailure.status : 'runtime or dependency failure';
+  console.error('OBS-16 rehearsal failed at ' + phase + ': ' + reason);
   process.exitCode = 1;
 }
