@@ -7,6 +7,7 @@ import type { RoomStateView } from '../shared/gameTypes';
 import { MaterialIcon } from './BrandAndAvatars';
 
 interface RoundScreenProps {
+  roomVersion?: number;
   room: Pick<RoomStateView, 'phase' | 'letter' | 'roundNumber' | 'categories' | 'myAnswers'> & {
     players: { id: string; submittedRound: boolean }[];
   };
@@ -27,7 +28,7 @@ interface RoundScreenProps {
 }
 
 export const RoundScreen: React.FC<RoundScreenProps> = ({
-  room,
+  room, roomVersion,
   playerId, labels, pendingColumns, sending, retry, error, notice, conflicts, onResolve,
   connectionStatus,
   autosaveState,
@@ -40,7 +41,7 @@ export const RoundScreen: React.FC<RoundScreenProps> = ({
 
   return (
     <GameLayout compact timed stickyContent={
-      <div className="round-info grid grid-cols-[1fr_auto] items-center gap-x-2 gap-y-1 border-b border-outline-variant py-2 md:grid-cols-3 md:py-4">
+      <div data-room-version={roomVersion} className="round-info grid grid-cols-[1fr_auto] items-center gap-x-2 gap-y-1 border-b border-outline-variant py-2 md:grid-cols-3 md:py-4">
         <h1 className="font-headline text-headline-lg-mobile md:text-headline-lg">{t('game:letter')}</h1>
         <div className="col-start-2 row-start-1 flex flex-col items-end md:row-span-2 md:items-center">
           <span className="text-label-sm text-on-surface-variant">{t('game:remaining')}</span>
