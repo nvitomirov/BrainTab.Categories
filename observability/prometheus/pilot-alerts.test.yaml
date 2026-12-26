@@ -294,7 +294,7 @@
         },
         {
           "series": "braintab_telemetry_heartbeat{environment=\"local-fixture\",service=\"categories\"}",
-          "values": "_x24 1x5"
+          "values": "_x27 1x5"
         }
       ],
       "alert_rule_test": [
@@ -323,7 +323,7 @@
           ]
         },
         {
-          "eval_time": "2m10s",
+          "eval_time": "2m25s",
           "alertname": "BrainTabTelemetryMissing",
           "exp_alerts": []
         }
@@ -375,6 +375,78 @@
         },
         {
           "eval_time": "10s",
+          "alertname": "BrainTabWorkerStalled",
+          "exp_alerts": []
+        }
+      ]
+    },
+    {
+      "name": "stopped failed probe is not continuous failure",
+      "interval": "5s",
+      "input_series": [
+        {
+          "series": "braintab_expected_awake{environment=\"local-fixture\",service=\"categories\"}",
+          "values": "1x200"
+        },
+        {
+          "series": "braintab_probe_success{environment=\"local-fixture\",service=\"categories\",dependency=\"api\"}",
+          "values": "0 _x100"
+        }
+      ],
+      "alert_rule_test": [
+        {
+          "eval_time": "1m",
+          "alertname": "BrainTabApiUnavailable",
+          "exp_alerts": []
+        }
+      ]
+    },
+    {
+      "name": "stale expected-awake inventory must not trigger probes or missing telemetry",
+      "interval": "5s",
+      "input_series": [
+        {
+          "series": "braintab_expected_awake{environment=\"local-fixture\",service=\"categories\"}",
+          "values": "1 _x100"
+        },
+        {
+          "series": "braintab_probe_success{environment=\"local-fixture\",service=\"categories\",dependency=\"database\"}",
+          "values": "0x60"
+        }
+      ],
+      "alert_rule_test": [
+        {
+          "eval_time": "1m",
+          "alertname": "BrainTabDatabaseUnavailable",
+          "exp_alerts": []
+        },
+        {
+          "eval_time": "3m",
+          "alertname": "BrainTabTelemetryMissing",
+          "exp_alerts": []
+        }
+      ]
+    },
+    {
+      "name": "stale worker enabled flag must not activate fresh stall",
+      "interval": "5s",
+      "input_series": [
+        {
+          "series": "braintab_expected_awake{environment=\"local-fixture\",service=\"categories\"}",
+          "values": "1x100"
+        },
+        {
+          "series": "worker_enabled{environment=\"local-fixture\",service=\"categories\",instance=\"one\",worker=\"OutboxWorker\"}",
+          "values": "1 _x100"
+        },
+        {
+          "series": "worker_stalled{environment=\"local-fixture\",service=\"categories\",instance=\"one\",worker=\"OutboxWorker\"}",
+          "values": "0x3 1x20"
+        }
+      ],
+      "alert_rule_test": [
+        {
+          "eval_time": "25s",
           "alertname": "BrainTabWorkerStalled",
           "exp_alerts": []
         }

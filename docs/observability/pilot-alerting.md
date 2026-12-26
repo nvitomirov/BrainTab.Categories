@@ -25,7 +25,13 @@ fixture settings, not production notification decisions.
 
 The rules require bounded `environment` and `service` dimensions and an
 independent expected-awake series `braintab_expected_awake` (1 awake,
-0 planned idle), supplied externally to the game process. The missing-heartbeat
+0 planned idle), supplied externally to the game process. The normalized probe and expected-awake samples must be fresh (<15s, three
+local scrape intervals); an old failed probe or stale expected-target inventory
+cannot create a critical alert. Prometheus's sample timestamp gate is only a
+local fixture defense: a Collector that re-exposes old points with new scrape
+timestamps requires an independently validated source timestamp/freshness
+contract before live integration. Both worker-enabled and worker-stalled flags
+must be fresh. The missing-heartbeat
 rule cannot work if the expected-target inventory disappears with telemetry.
 Never synthesize presence or absence from a blank dashboard. A positive
 `braintab_probe_success{dependency="api|database"}` confirms a probe, and
@@ -40,8 +46,9 @@ labels before these rules can evaluate. The current synthetic Collector
 intentionally strips application labels and no central exporter is enabled;
 this PR does not change the export/privacy contract. Unknown data must remain
 unknown, and no green synthetic rule test constitutes a production alert.
-Previously implemented worker latency rules are retained unchanged; they do not
-establish an expected-awake inventory. Keep the overlay local until a hosted
+Previously implemented worker latency rules are retained unchanged; they are
+not sleep-gated and do not establish an expected-awake inventory. No blanket
+claim of sleep suppression is made. Keep the overlay local until a hosted
 routing/sleep strategy has been approved.
 
 ## Grouping and inhibition
