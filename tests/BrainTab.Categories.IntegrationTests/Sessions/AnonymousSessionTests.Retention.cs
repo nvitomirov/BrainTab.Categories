@@ -11,7 +11,7 @@ namespace BrainTab.Categories.IntegrationTests.Sessions;
 public sealed partial class AnonymousSessionTests
 {
     [Test]
-    public async Task MeasureLiveGameTablesAndReplayAfterPreviewOnDisposableDatabase()
+    public async Task MeasureLiveGameTablesAndReplayAfterPreviewAndProcessedBatchOnDisposableDatabase()
     {
         await using var postgres = new PostgreSqlBuilder("postgres:17-alpine").Build();
         await postgres.StartAsync();
@@ -54,7 +54,34 @@ public sealed partial class AnonymousSessionTests
             TestContext.Progress.WriteLine($"{row.Kind} rows={row.Rows} logicalBytes={row.Bytes}");
         }
         Assert.That(live.Single(s => s.Kind == "receipts").Rows, Is.GreaterThanOrEqualTo(3));
-        await OutboxRetention.PreviewAsync(db, clock.Now.AddDays(-1), CancellationToken.None);
+        // A separate, already delivered message predates the active game.
+        // Use the database timestamp precision to exercise the exclusive cutoff.
+        var cutoff = DateTimeOffset.FromUnixTimeSeconds(clock.Now.AddDays(-1).ToUnixTimeSeconds());
+        var id = Guid.NewGuid();
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO outbox_messages (id, event_type, payload, occurred_at, processed_at)
+            VALUES ({id}, 'GameStarted', jsonb_build_object(), {cutoff.AddSeconds(-2)}, {cutoff.AddTicks(-10)})
+            """);
+        Assert.That(await OutboxRetention.PreviewAsync(db, cutoff.AddTicks(-10), CancellationToken.None), Is.Zero);
+        Assert.That(await OutboxRetention.PreviewAsync(db, cutoff, CancellationToken.None), Is.EqualTo(1));
+        Assert.That((await Sample()).Single(s => s.Kind == "outbox").Rows,
+            Is.EqualTo(live.Single(s => s.Kind == "outbox").Rows + 1));
+        await using (var transaction = await db.Database.BeginTransactionAsync())
+        {
+            var interrupted = await OutboxRetention.ProcessBatchAsync(db, cutoff, 1, CancellationToken.None);
+            Assert.That(interrupted.Rows, Is.EqualTo(1));
+            await transaction.RollbackAsync();
+        }
+        await using (var resumed = new CategoriesDbContext(
+            new DbContextOptionsBuilder<CategoriesDbContext>().UseNpgsql(connection).Options))
+        {
+            Assert.That(await OutboxRetention.PreviewAsync(resumed, cutoff, CancellationToken.None), Is.EqualTo(1));
+            var batch = await OutboxRetention.ProcessBatchAsync(resumed, cutoff, 1, CancellationToken.None);
+            Assert.That(batch.Rows, Is.EqualTo(1));
+            Assert.That(batch.Duration, Is.GreaterThanOrEqualTo(TimeSpan.Zero));
+            TestContext.Progress.WriteLine($"Processed rows={batch.Rows} durationMs={batch.Duration.TotalMilliseconds}");
+            Assert.That(await OutboxRetention.PreviewAsync(resumed, cutoff, CancellationToken.None), Is.Zero);
+        }
         using var replay = await host.PostAsJsonAsync(url + "/start", request);
         replay.EnsureSuccessStatusCode();
         Assert.That(await replay.Content.ReadAsStringAsync(), Is.EqualTo(await first.Content.ReadAsStringAsync()));
