@@ -84,3 +84,12 @@ test('local trace sampling never thins counters and the metric store has a size 
   assert.match(overlayConfig, /--storage.tsdb.retention.size=[1-9][0-9]*(MB|GB)/);
   assert.match(overlayConfig, /--storage.tsdb.retention.time=24h/);
 });
+
+test('local collector restricts service revisions before all three exports and clears status details', () => {
+  const config = readFileSync(new URL('../observability/collector/config.yaml', import.meta.url), 'utf8');
+  for (const signal of ['log', 'metric', 'trace']) {
+    const statements = config.split(signal + '_statements:')[1].split(/\n    \w/)[0];
+    assert.ok(statements.includes('delete_key(resource.attributes, "service.version") where resource.attributes["service.version"] != nil and not IsMatch(resource.attributes["service.version"], "^[a-f0-9]{7,40}$")'), signal + ' exports unvalidated versions');
+  }
+  assert.ok(config.includes('set(span.status.message, "")'), 'trace status message can contain free text');
+});
