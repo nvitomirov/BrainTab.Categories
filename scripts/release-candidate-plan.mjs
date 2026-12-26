@@ -253,7 +253,8 @@ export function publicationIntent({candidate,approval,trustedReviewerIds,final,t
   trustedReviewer(trustedReviewerIds,approval);
   const finalSha=validSha(final?.sha,'final merged SHA');
   if(approval.repositoryId!==p.repository.id||final.repositoryId!==p.repository.id)fail('Approval or final repository identity changed');
-  if(final.mainSha!==finalSha||finalSha===p.sourceSha||final.sourceSha!==p.sourceSha||
+  const currentMain=validSha(final.mainSha,'current main SHA');
+  if(finalSha===p.sourceSha||final.sourceSha!==p.sourceSha||
       approval.finalSha!==finalSha||approval.sourceSha!==p.sourceSha||approval.candidateDigest!==candidate.digest||
       !equal(approval.promotions,p.promotions))fail('Approval does not bind the final SHA, candidate digest or promotion set');
   if(final.candidateDigest!==candidate.digest||final.nonReleaseTreeDigest!==p.nonReleaseTreeDigest)fail('Final reviewed tree digest changed');
@@ -266,10 +267,11 @@ export function publicationIntent({candidate,approval,trustedReviewerIds,final,t
   const tag='v'+p.versions.release,tagMap=byUnique(tags,'name','tag'),releaseMap=byUnique(releases,'tag','release record');
   const existing=tagMap.get(tag), priorRelease=releaseMap.get(tag);
   const finalReachable=uniqueStrings(final.reachableShas,'final reachable SHAs');
-  if(![p.baseline.sha,p.sourceSha,finalSha].every(x=>finalReachable.includes(x)))fail('Final SHA reachability proof missing');
+  if(![p.baseline.sha,p.sourceSha,finalSha,currentMain].every(x=>finalReachable.includes(x)))fail('Final SHA reachability proof missing');
   const baselineAtPublication=selectPublishedBaseline({tags:tags.filter(t=>t.name!==tag),releases:releases.filter(r=>r.tag!==tag),reachableShas:finalReachable});
   if(!equal(baselineAtPublication,p.baseline))fail('Published baseline changed; stale release candidate');
   if(existing&&(!existing.annotated||existing.sha!==finalSha))fail('Conflicting existing tag SHA');
+  if(!existing&&currentMain!==finalSha)fail('Stale main; initial tag creation requires exact approved current main');
   if(!existing&&priorRelease)fail('Orphan Release without target tag; reconcile first');
   const record={tag,sha:finalSha,versions:copy(p.versions),migrations:[...p.migrationIds],
     verificationRun:verificationURL(final.verificationRun,p.repository),candidateDigest:candidate.digest};

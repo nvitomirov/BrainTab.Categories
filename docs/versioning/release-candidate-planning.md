@@ -84,10 +84,12 @@ structured metadata and return data:
   inventory, plus required check success at the exact final main SHA.
 - Produce **only intent data** for one annotated product tag and one Release
   record containing all three versions, final SHA, ordered migration IDs,
-  exact repository verification run and candidate digest. A matching
-  existing tag with missing Release allows only the missing Release intent;
+  exact repository verification run and candidate digest. Initial tag creation requires the approved final SHA still be current main.
+  A matching exact annotated tag already created at an approved final SHA
+  reachable from newer main allows only the missing Release intent;
   matching complete publication yields no-op preserving its original
-  verification run. Conflicting tags, orphan Release, conflicting record,
+  verification run. The current main and approved final ancestry must be
+  verified even on retries. Conflicting tags, orphan Release, conflicting record,
   or stale baseline stop. Do not overwrite any tag.
 
 The fixture caller supplies the verified ancestors, source and final tree
@@ -99,7 +101,9 @@ authoritative complete GitHub/Git history, compute non-release tree digest
 from sorted blob/path/mode identities excluding only the verified release
 metadata paths, reject symlinks/truncated inventory/duplicate JSON keys,
 validate exact generated changelog addition and structured package/lock
-content, obtain the approval from a protected owner-controlled authority
+content, independently parse the actual GitHub Release body/notes and compare
+its complete canonical content with intended notes and metadata rather than
+trusting provided metadata alone, obtain the approval from a protected owner-controlled authority
 rather than PR text or bot-like login, and prove effective permissions in
 an isolated test repository. Never store credentials or owner approval in
 the candidate being hashed.

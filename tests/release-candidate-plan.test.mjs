@@ -143,3 +143,16 @@ test('approved repository is bound to candidate, promotion, final SHA and verifi
   assert.throws(()=>intent(p,{final:{...final(p),verificationRun:'https://github.com/other/project/actions/runs/9'}}),/repository|verification/i);
   assert.throws(()=>plan({requestedPromotions:['backend'],promotionApproval:{verified:true,reviewerId:25,repositoryId:99,sourceSha:h(2),targets:['backend']}}),/repository|approval/i);
 });
+
+test('an already created exact immutable tag can finish missing Release after main advances, but stale initial tagging is forbidden',()=>{
+  const p=plan(),first=intent(p);
+  const advanced={...final(p),mainSha:h(11),reachableShas:[...final(p).reachableShas,h(11)]};
+  assert.throws(()=>intent(p,{final:advanced}),/main|stale|tag|approval/i);
+  const tags=[...inventory.tags,tag(first.tag,first.sha)];
+  const repair=intent(p,{final:advanced,tags});
+  assert.deepEqual(repair.operations.map(o=>o.kind),['create-release-intent']);
+  const done={...first.record,published:true,draft:false,prerelease:false};
+  const retry=intent(p,{final:advanced,tags,releases:[...inventory.releases,done]});
+  assert.deepEqual(retry.operations,[]);
+  assert.throws(()=>intent(p,{final:{...advanced,reachableShas:final(p).reachableShas},tags}),/reachability|SHA/i);
+});
