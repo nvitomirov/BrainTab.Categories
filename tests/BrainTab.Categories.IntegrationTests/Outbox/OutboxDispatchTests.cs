@@ -281,7 +281,7 @@ public class OutboxDispatchTests
         listener.InstrumentPublished = (instrument, current) =>
         {
             if (instrument.Meter.Name == BrainTab.Categories.Application.Diagnostics.GameTelemetry.MeterName
-                && instrument.Name == "game_started_total")
+                && instrument.Name == "game_games_started_total")
                 current.EnableMeasurementEvents(instrument);
         };
         listener.SetMeasurementEventCallback<long>((_, value, tags, _) =>

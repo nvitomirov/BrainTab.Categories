@@ -15,7 +15,7 @@ public sealed partial class AnonymousSessionTests
         listener.InstrumentPublished = (instrument, current) =>
         {
             if (instrument.Meter.Name == "BrainTab.Categories.Game" &&
-                instrument.Name is "game_started_total" or "game_rooms_created_total")
+                instrument.Name is "game_games_started_total" or "game_rooms_created_total")
                 current.EnableMeasurementEvents(instrument);
         };
         listener.SetMeasurementEventCallback<long>((instrument, value, tags, _) =>
@@ -58,7 +58,7 @@ public sealed partial class AnonymousSessionTests
         }
         finally { Console.SetOut(original); }
 
-        Assert.That(counts.Where(item => item.Name == "game_started_total").Sum(item => item.Count), Is.EqualTo(1));
+        Assert.That(counts.Where(item => item.Name == "game_games_started_total").Sum(item => item.Count), Is.EqualTo(1));
         Assert.That(counts.Where(item => item.Name == "game_rooms_created_total").Sum(item => item.Count),
             Is.EqualTo(2), "A replay and a conflict must not create rooms");
         Assert.That(counts.All(item => item.Dimensions == 0), Is.True);

@@ -7,7 +7,7 @@ public static class GameTelemetry
     public const string MeterName = "BrainTab.Categories.Game";
     private static readonly Meter TelemetryMeter = new(MeterName);
     private static readonly Counter<long> RoomsCreated = TelemetryMeter.CreateCounter<long>("game_rooms_created_total");
-    private static readonly Counter<long> GameStarts = TelemetryMeter.CreateCounter<long>("game_started_total");
+    private static readonly Counter<long> GameStarts = TelemetryMeter.CreateCounter<long>("game_games_started_total");
     private static readonly Histogram<double> CommandDuration =
         TelemetryMeter.CreateHistogram<double>("game_command_duration_seconds", "s");
     private static readonly Histogram<double> RoundTransitionDelay =
