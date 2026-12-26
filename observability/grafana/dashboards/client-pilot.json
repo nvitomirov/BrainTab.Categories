@@ -1,0 +1,36 @@
+{
+  "uid": "braintab-client",
+  "title": "Client diagnostics by build",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": false,
+  "time": {
+    "from": "now-15m",
+    "to": "now"
+  },
+  "refresh": "5s",
+  "panels": [
+    {
+      "id": 1,
+      "title": "Accepted synthetic samples by build and event",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 12
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (revision, event) (client_events_total{revision=~\"[a-f0-9]{40}\"})",
+          "legendFormat": "{{event}} · {{revision}}"
+        }
+      ]
+    }
+  ]
+}

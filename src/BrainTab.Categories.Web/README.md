@@ -208,3 +208,46 @@ and trace. Treat traces as private because they include disposable session
 data. On failure, the job log includes a filtered service timeline.
 See the [two-round scenario](e2e/tests/two-rounds.spec.ts) and
 [scoring example](../../docs/01-interesting-geography-quiz/08-plan/25-smoke-test.md).
+
+## Optional diagnostics transport
+
+The default client does not send telemetry. To exercise the transport on an isolated instance, enable `VITE_CLIENT_DIAGNOSTICS=true` at build time and `Diagnostics__Enabled=true` on the test API. Use the same full build revision in both. The client sends same-origin JSON without credentials or redirects to `/api/diagnostics/v1`. Each envelope contains the revision and up to eight events. The in-memory queue holds 32 entries including an outstanding request. A transient failure, HTTP 429 or server error permits one delayed retry. A disabled endpoint stops delivery for the page.
+
+The API accepts at most 4096 bytes and 120 batches per minute per process. It checks the entire payload before recording a measurement. Unknown fields and event names are rejected. Never include answers, nicknames, room codes, addresses, tokens or arbitrary error details. The API records aggregate client event counts, durations in milliseconds and unitless CLS under the current host revision. Report these as untrusted client observations. In-memory instruments do not by themselves confirm dashboard delivery.
+
+Run `node --test tests/client-diagnostics.test.mjs` from the repository root on Node 24 to verify the queue, field selection, backoff and disabled receiver behavior.
+
+### Disposable dashboard check
+
+The PR E2E runner adds `compose.client-pilot.yaml` only to its own isolated
+stack. A real Chromium session observes a failed answer save and a successful
+socket recovery. The Web client sends a capped envelope to the API. The
+API validates the full build revision and emits a counter from its dedicated
+client meter. Export requires both the synthetic traffic setting and the
+explicit pilot switch. The internal Collector drops all but the selected event
+counts, attaches the server-validated revision and exposes them to Prometheus.
+
+The runner loads the provisioned Grafana panel and executes its PromQL through
+the authenticated Grafana data source proxy. It requires positive counts for
+the failed save, reconnect and all three Web Vitals on that exact build.
+The panel shows accepted sample counts, not unique players, latency percentiles
+or raw observations. The test verifies the panel data, not rendered pixels.
+This profile is for synthetic CI traffic only. It creates no hosted exporter.
+
+The v1 transport reports one terminal observation per interrupted session.
+After the transport reconnects, a current room snapshot must also arrive for
+`signalr.recovery_succeeded`. A failed recovery, tab replacement or early
+disposal produces `signalr.recovery_failed`, `signalr.recovery_replaced`
+or `signalr.recovery_cancelled`. Only the event name and elapsed milliseconds
+are sent. The disposable dashboard check requires successful room recovery
+in addition to transport reconnection.
+
+The disposable PR delivery trial uses the v1 reporter after two independent
+recipients have displayed the exact committed room version. For each one,
+the runner posts only `signalr.delivery_received` and
+`signalr.delivery_displayed` with elapsed milliseconds to the loopback Web
+origin. The runner keeps all event, room and recipient identifiers local.
+The acknowledgement duration runs from visible display to the HTTP 202
+response, including the batch delay. Missing responses never count as zero.
+The dashboard also checks the two aggregate event counts. This synthetic
+trial does not enable live tracking or establish a production percentile.
