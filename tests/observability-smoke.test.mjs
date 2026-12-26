@@ -44,7 +44,9 @@ function fixture(fault) {
         assert.equal(log.traceId, span.traceId);
         assert.equal(log.spanId, span.spanId);
         const line = fault === 'log' ? 'old run' : log.body.stringValue;
-        return Response.json({ data: { result: [{ values: [['1', line]] }] } });
+        const values = [['1', line]];
+        if (fault !== 'missingRedaction') values.push(['2', fault === 'body' ? 'obs-forbidden-marker' : '[redacted]']);
+        return Response.json({ data: { result: [{ values }] } });
       }
       assert.equal(pathname, prefix + 'tempo/api/traces/' + span.traceId);
       const stored = fault === 'privacy' ? span : {
@@ -59,6 +61,9 @@ function fixture(fault) {
 test('sends all three OTLP signals, queries private stores through Grafana and isolates runs', async () => {
   const { options, posts, queries } = fixture();
   await verifySignals(options);
+  const records = posts['/v1/logs'].resourceLogs[0].scopeLogs[0].logRecords;
+  assert.equal(records.length, 2);
+  assert.match(records[1].body.stringValue, /obs-forbidden-marker/);
   const first = posts['/v1/traces'].resourceSpans[0].scopeSpans[0].spans[0].traceId;
   assert.match(first, /^[a-f0-9]{32}$/);
   assert.equal(new Set(queries).size, 4);
@@ -68,7 +73,7 @@ test('sends all three OTLP signals, queries private stores through Grafana and i
 
 for (const [fault, error] of Object.entries({
   grafana: /Grafana/, reject: /rejected/, metric: /Prometheus/, log: /Loki/,
-  trace: /Tempo/, privacy: /forbidden/, worker: /Prometheus/, instance: /Prometheus/,
+  missingRedaction: /Loki/, body: /forbidden/, trace: /Tempo/, privacy: /forbidden/, worker: /Prometheus/, instance: /Prometheus/,
 })) {
   test('rejects ' + fault + ' failures with a specific diagnostic', async () => {
     await assert.rejects(verifySignals(fixture(fault).options), error);

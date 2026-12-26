@@ -23,11 +23,12 @@ function sample() {
   const span = { traceId, spanId, attributes, name: 'obs-smoke', kind: 2,
     startTimeUnixNano: String(now - 1_000_000n), endTimeUnixNano: timeUnixNano };
   const record = { traceId, spanId, attributes, timeUnixNano, body: { stringValue: line } };
+  const privateRecord = { ...record, timeUnixNano: String(now - 1n), body: { stringValue: marker + '-log' } };
   const metricAttributes = [...attributes, attribute('worker', 'OutboxWorker')];
   const metric = { name: metricName, gauge: { dataPoints: [{ attributes: metricAttributes, timeUnixNano, asDouble: value }] } };
   return { traceId, value, line, payloads: {
     traces: { resourceSpans: [{ resource, scopeSpans: [{ spans: [span] }] }] },
-    logs: { resourceLogs: [{ resource, scopeLogs: [{ logRecords: [record] }] }] },
+    logs: { resourceLogs: [{ resource, scopeLogs: [{ logRecords: [record, privateRecord] }] }] },
     metrics: { resourceMetrics: [{ resource, scopeMetrics: [{ metrics: [metric] }] }] },
   } };
 }
@@ -82,7 +83,10 @@ export async function verifySignals({ collector, grafana, password, request = fe
     data => data.data?.result?.some(row => Number(row.value?.[1]) === value &&
       row.metric?.instance === 'smoke-instance' && row.metric.worker === 'OutboxWorker'));
   await poll('Loki log', proxy + 'loki/loki/api/v1/query_range?query=' + encodeURIComponent(logs),
-    data => data.data?.result?.some(row => row.values?.some(entry => entry[1] === line)));
+    data => {
+      const lines = data.data?.result?.flatMap(row => row.values?.map(entry => entry[1]) ?? []) ?? [];
+      return lines.includes(line) && lines.includes('[redacted]');
+    });
   await poll('Tempo trace', proxy + 'tempo/api/traces/' + traceId, data =>
     (data.batches ?? data.resourceSpans)?.some(batch => batch.scopeSpans?.some(scope =>
       scope.spans?.some(span => span.name === 'obs-smoke' &&
