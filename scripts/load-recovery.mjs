@@ -262,6 +262,7 @@ export async function runLoad(configuration, revision, { restart, holdPending } 
       await Promise.allSettled(room.actors.map(a=>call(room.path+'/leave',a,'POST',command(),false)));
     }
   }
+  let failureStage='baseline';
   try {
     // Prepare every baseline lobby before the steady window begins. Track when all active rooms begin and when the first exits.
     plannedCommands=totalRooms*9;
@@ -297,9 +298,11 @@ export async function runLoad(configuration, revision, { restart, holdPending } 
       const before=rooms.filter(room=>!room.cleaned).map(room=>({room,snapshot:room.snapshot}));
       let pending;
       if(holdPending) {
+        failureStage='pending-gate-enable';
         await holdPending();
         const room=before[0].room, actor=room.actors[0], round=room.snapshot.round;
         plannedCommands+=2;
+        failureStage='pending-submit';
         const answer=round.letter+'pending';
         const submit=command();
         await call(room.path+'/rounds/'+round.roundId+'/answers/city',actor,'PUT',{...command(),answer});
@@ -307,6 +310,7 @@ export async function runLoad(configuration, revision, { restart, holdPending } 
         pending={roomId:room.id,roundId:round.roundId,answer,actor,room};
       }
       const restartStart=performance.now();
+      failureStage='restart';
       const evidence=await restart(pending);
       report.observed.restartDurationMs=evidence?.readinessMs ?? performance.now()-restartStart;
       report.observed.restart=pending?'abrupt-api-restart-with-held-outbox':'api-restart-after-round';
@@ -315,6 +319,7 @@ export async function runLoad(configuration, revision, { restart, holdPending } 
         report.observed.pendingOutbox='one-held-message-processed-after-abrupt-restart';
         report.observed.pendingOutboxDeliveryMs=evidence.deliveryMs;
       }
+      failureStage='recover-after-restart';
       for (const {room,snapshot} of before) {
         await settleAll(room.actors.map(a=>recover(room,a)));
         const view=await call(room.path,room.actors[0]);
@@ -323,7 +328,7 @@ export async function runLoad(configuration, revision, { restart, holdPending } 
       }
     }
     s.complete=outcomes.every(o=>o.status==='fulfilled') && s.integrityViolations.length===0 && report.observed.steadyDurationMs>=configuration.durationMs && (!configuration.spikeRooms || (report.observed.maxConcurrentRooms>=configuration.spikeRooms && report.observed.spikeOverlapDurationMs>=configuration.spikeDurationMs));
-  } catch { s.errors.push({kind:'scenario',reason:'recovery-or-load-failed'}); }
+  } catch(error) { s.errors.push(scenarioFailure(error?.stage ?? failureStage,error)); }
   finally {
     for (const room of rooms) await cleanup(room);
     for(const [kind,planned,latency] of [['commands',plannedCommands,'command'],['recoveries',plannedRecoveries,'recovery']]) {
@@ -347,4 +352,16 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if(!report.complete) process.exitCode=1;
 }
 
-export const pendingGateSql = "CREATE FUNCTION isolated_hold_submit() RETURNS trigger AS $hold$ BEGIN IF NEW.event_type = 'AnswersSubmitted' THEN NEW.next_attempt_at = now() + interval '10 minutes'; END IF; RETURN NEW; END; $hold$ LANGUAGE plpgsql; CREATE TRIGGER isolated_hold_submit BEFORE INSERT ON outbox_messages FOR EACH ROW EXECUTE FUNCTION isolated_hold_submit();";
+export const pendingGateSql = "CREATE TABLE isolated_submit_gate(enabled boolean NOT NULL); INSERT INTO isolated_submit_gate VALUES (false); CREATE FUNCTION isolated_hold_submit() RETURNS trigger AS $hold$ BEGIN IF NEW.event_type = 'AnswersSubmitted' AND EXISTS (SELECT 1 FROM isolated_submit_gate WHERE enabled) THEN NEW.next_attempt_at = now() + interval '10 minutes'; END IF; RETURN NEW; END; $hold$ LANGUAGE plpgsql; CREATE TRIGGER isolated_hold_submit BEFORE INSERT ON outbox_messages FOR EACH ROW EXECUTE FUNCTION isolated_hold_submit();";
+export const pendingGateEnableSql = "UPDATE isolated_submit_gate SET enabled=true";
+export const pendingGateReleaseSql = "UPDATE isolated_submit_gate SET enabled=false";
+export function loopbackBinding(port) {
+  if (!Number.isSafeInteger(port) || port < 1 || port > 65535) throw new Error('Invalid loopback port');
+  return '127.0.0.1:'+port+':8080';
+}
+export function scenarioFailure(stage,error) {
+  const allowed=new Set(['baseline','pending-gate-enable','pending-submit','restart','pending-select','restart-kill','pending-release','restart-start','restart-port','restart-readiness','pending-delivery','recover-after-restart']);
+  return {kind:'scenario',reason:'recovery-or-load-failed',stage:allowed.has(stage)?stage:'unknown',
+    ...(/^[0-9A-Z]{5}$/.test(error?.sqlState??'')?{sqlState:error.sqlState}:{}),
+    ...(Number.isInteger(error?.exitCode)?{exitCode:error.exitCode}:{})};
+}

@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { eventually } from './smoke-render.mjs';
 import { isReady } from './deploy-render.mjs';
-import { parseConfiguration, runLoad, pendingGateSql } from './load-recovery.mjs';
+import { parseConfiguration, runLoad, pendingGateSql, pendingGateEnableSql, pendingGateReleaseSql, loopbackBinding } from './load-recovery.mjs';
 
 const revision = process.env.DEPLOY_REVISION;
 assert.match(revision || '', /^[0-9a-f]{40}$/);
@@ -12,6 +13,17 @@ const prefix = 'categories-load-' + crypto.randomUUID().slice(0,12);
 const db = prefix + '-db', api = prefix + '-api';
 const password = crypto.randomUUID(), connection = 'Host=postgres;Database=postgres;Username=postgres;Maximum Pool Size=30';
 const docker = (...args) => execFileSync('docker', args, {encoding:'utf8', timeout:120_000});
+const staged=(stage,action)=>Promise.resolve().then(action).catch(error=>{
+  const sqlState=String(error.stderr??'').match(/(?:ERROR|FATAL):\s+([0-9A-Z]{5}):/)?.[1];
+  throw Object.assign(new Error('Isolated step failed: '+stage),{stage,sqlState,exitCode:Number.isInteger(error.status)?error.status:undefined});
+});
+async function reservePort() {
+  const listener=createServer();
+  await new Promise((resolve,reject)=>{listener.once('error',reject);listener.listen(0,'127.0.0.1',resolve);});
+  const port=listener.address().port;
+  await new Promise((resolve,reject)=>listener.close(error=>error?reject(error):resolve()));
+  return port;
+}
 try {
   docker('network','create',prefix);
   docker('run','-d','--name',db,'--network',prefix,'--network-alias','postgres','-e','POSTGRES_PASSWORD='+password,'postgres:17-alpine');
@@ -20,32 +32,37 @@ try {
   });
   const env=['-e','BRAINTAB_POSTGRESQL='+connection,'-e','BRAINTAB_POSTGRES_PASSWORD='+password];
   docker('run','--rm','--network',prefix,...env,image,'migrate');
+  const sql=text=>docker('exec',db,'psql','-U','postgres','-v','ON_ERROR_STOP=1','-v','VERBOSITY=verbose','-Atc',text).trim();
+  // Create gate before API startup; no DDL is needed while workers hold database locks.
+  sql(pendingGateSql);
+  const port=await reservePort();
   docker('run','-d','--name',api,'--network',prefix,'--memory','512m','--cpus','1',
-    '-p','127.0.0.1::8080',...env,image);
-  const origin='http://'+docker('port',api,'8080/tcp').trim();
+    '-p',loopbackBinding(port),...env,image);
+  const origin='http://127.0.0.1:'+port;
+  assert.equal(docker('port',api,'8080/tcp').trim(),'127.0.0.1:'+port);
   await eventually(()=>isReady(origin,revision));
   const cfg=parseConfiguration({...process.env,LOAD_ORIGIN:origin,LOAD_DISPOSABLE:'yes'});
   cfg.apiMemoryLimitBytes=512*1024*1024;
   cfg.apiCpuLimit=1;
   cfg.database='postgres:17-alpine; disposable';
-  const sql=text=>docker('exec',db,'psql','-U','postgres','-v','ON_ERROR_STOP=1','-Atc',text).trim();
   const report=await runLoad(cfg,revision,{
     holdPending: async()=>{
       // This trigger exists only in the disposable database. Hold the next submit event regardless of dispatcher polling speed.
-      sql(pendingGateSql);
+      await staged('pending-gate-enable',()=>sql(pendingGateEnableSql));
     },
     restart:async pending=>{
       assert.match(pending.roomId,/^[0-9a-f-]{36}$/i);
       assert.match(pending.roundId,/^[0-9a-f-]{36}$/i);
-      const ids=sql("SELECT id FROM outbox_messages WHERE processed_at IS NULL AND invalid_at IS NULL AND event_type='AnswersSubmitted' AND next_attempt_at > now() AND payload->>'roomId'='"+pending.roomId+"' AND payload->>'roundId'='"+pending.roundId+"'");
-      assert.match(ids,/^[0-9a-f-]{36}$/i,'Exactly one held pending event required');
+      const ids=await staged('pending-select',()=>sql("SELECT id FROM outbox_messages WHERE processed_at IS NULL AND invalid_at IS NULL AND event_type='AnswersSubmitted' AND next_attempt_at > now() AND payload->>'roomId'='"+pending.roomId+"' AND payload->>'roundId'='"+pending.roundId+"'"));
+      await staged('pending-select',()=>assert.match(ids,/^[0-9a-f-]{36}$/i,'Exactly one held pending event required'));
       const started=performance.now();
-      docker('kill',api);
-      sql("DROP TRIGGER isolated_hold_submit ON outbox_messages; DROP FUNCTION isolated_hold_submit(); UPDATE outbox_messages SET next_attempt_at=NULL WHERE id='"+ids+"'");
-      docker('start',api);
-      await eventually(()=>isReady(origin,revision));
+      await staged('restart-kill',()=>docker('kill',api));
+      await staged('pending-release',()=>sql(pendingGateReleaseSql+"; UPDATE outbox_messages SET next_attempt_at=NULL WHERE id='"+ids+"'"));
+      await staged('restart-start',()=>docker('start',api));
+      await staged('restart-port',()=>assert.equal(docker('port',api,'8080/tcp').trim(),'127.0.0.1:'+port));
+      await staged('restart-readiness',()=>eventually(()=>isReady(origin,revision)));
       const readinessMs=performance.now()-started;
-      await eventually(()=>sql("SELECT (processed_at IS NOT NULL AND invalid_at IS NULL)::int FROM outbox_messages WHERE id='"+ids+"'")==='1');
+      await staged('pending-delivery',()=>eventually(()=>sql("SELECT (processed_at IS NOT NULL AND invalid_at IS NULL)::int FROM outbox_messages WHERE id='"+ids+"'")==='1'));
       return {pendingCount:1,processed:true,readinessMs,deliveryMs:performance.now()-started};
     }
   });

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseConfiguration, createScenario, recordAttempt, summarizeLatency, chooseReconnects, hasExpectedMembership, pendingGateSql, commandFailure, roundPacingDelay } from '../scripts/load-recovery.mjs';
+import { parseConfiguration, createScenario, recordAttempt, summarizeLatency, chooseReconnects, hasExpectedMembership, pendingGateSql, commandFailure, roundPacingDelay, scenarioFailure, pendingGateEnableSql, pendingGateReleaseSql, loopbackBinding } from '../scripts/load-recovery.mjs';
 
 test('only an explicitly acknowledged loopback origin is accepted', () => {
   assert.throws(() => parseConfiguration({ LOAD_ORIGIN: 'https://categories-test.onrender.com', LOAD_DISPOSABLE: 'yes' }), /loopback/);
@@ -74,4 +74,24 @@ test('HTTP failure classification records status and operation without room or a
 test('round pacing leaves at least 15 seconds between successive play cycles',()=>{
   assert.equal(roundPacingDelay(1000,4000),12000);
   assert.equal(roundPacingDelay(1000,16000),0);
+});
+
+test('pending gate starts disabled and can be activated without live trigger DDL',()=>{
+  assert.match(pendingGateSql,/CREATE TABLE isolated_submit_gate/);
+  assert.match(pendingGateSql,/INSERT INTO isolated_submit_gate VALUES \(false\)/);
+  assert.match(pendingGateSql,/AND EXISTS \(SELECT 1 FROM isolated_submit_gate WHERE enabled\)/);
+  assert.match(pendingGateEnableSql,/UPDATE isolated_submit_gate SET enabled=true/);
+  assert.doesNotMatch(pendingGateEnableSql,/CREATE|DROP|ALTER/i);
+  assert.match(pendingGateReleaseSql,/UPDATE isolated_submit_gate SET enabled=false/);
+});
+test('scenario failure reports a bounded stage and SQLSTATE without stderr or IDs',()=>{
+  const error=Object.assign(new Error('password=do-not-copy'),{sqlState:'55P03',stage:'pending-gate-enable'});
+  assert.deepEqual(scenarioFailure('pending-gate-enable',error),{kind:'scenario',reason:'recovery-or-load-failed',stage:'pending-gate-enable',sqlState:'55P03'});
+  assert.deepEqual(scenarioFailure('secret-code',new Error('private')), {kind:'scenario',reason:'recovery-or-load-failed',stage:'unknown'});
+});
+
+test('restart binding requires a concrete valid loopback port',()=>{
+  assert.equal(loopbackBinding(32789),'127.0.0.1:32789:8080');
+  assert.throws(()=>loopbackBinding(0));
+  assert.throws(()=>loopbackBinding(65536));
 });
