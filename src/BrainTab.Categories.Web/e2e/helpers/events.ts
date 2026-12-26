@@ -25,3 +25,14 @@ export function firstStartReceipt(frames: { at: number; payload: string }[], tar
     }
   }
 }
+
+export function observedDelivery(
+  target: Start,
+  snapshot: { roomId: string; stateVersion: number; round: { roundId: string } | null },
+  receiptMs: number | undefined,
+  visibleMs: number,
+) {
+  return receiptMs !== undefined && receiptMs <= visibleMs &&
+    snapshot.roomId === target.roomId && snapshot.stateVersion === target.roomVersion &&
+    snapshot.round?.roundId === target.roundId;
+}

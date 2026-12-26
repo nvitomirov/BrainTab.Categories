@@ -109,3 +109,16 @@ test('measure the first committed start per room, round and version despite batc
   assert.equal(firstStartReceipt(frames, target), 8);
   assert.equal(firstStartReceipt(frames, { ...target, roundId: 'next' }), undefined);
 });
+
+test('delivery requires both the committed snapshot and display after receipt', async () => {
+  const { observedDelivery } = await import('../src/BrainTab.Categories.Web/e2e/helpers/events.ts');
+  const target = { roomId: 'test-room', roundId: 'round-one', roomVersion: 3 };
+  const view = { roomId: target.roomId, round: { roundId: target.roundId }, stateVersion: 3 };
+  const observation = (at, shown, snapshot = view) => observedDelivery(target, snapshot, at, shown);
+  assert.equal(observation(960, 160), false, 'the command response can render before fan-out');
+  assert.equal(observation(undefined, 1200), false);
+  assert.equal(observation(960, 1200, { ...view, stateVersion: 2 }), false);
+  assert.equal(observation(960, 1200, { ...view, roomId: 'other' }), false);
+  assert.equal(observation(960, 1200, { ...view, round: { roundId: 'other' } }), false);
+  assert.equal(observation(960, 1200), true);
+});
