@@ -1,0 +1,37 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { parseConfiguration, createScenario, recordAttempt, summarizeLatency, chooseReconnects } from '../scripts/load-recovery.mjs';
+
+test('only an explicitly acknowledged loopback origin is accepted', () => {
+  assert.throws(() => parseConfiguration({ LOAD_ORIGIN: 'https://categories-test.onrender.com', LOAD_DISPOSABLE: 'yes' }), /loopback/);
+  assert.throws(() => parseConfiguration({ LOAD_ORIGIN: 'http://localhost:8080' }), /disposable/);
+  assert.throws(() => parseConfiguration({ LOAD_ORIGIN: 'http://127.0.0.1:8080/path', LOAD_DISPOSABLE: 'yes' }), /origin/);
+  const c = parseConfiguration({ LOAD_ORIGIN: 'http://127.0.0.1:8080', LOAD_DISPOSABLE: 'yes' });
+  assert.equal(c.rooms, 2);
+  assert.equal(c.playersPerRoom, 4);
+});
+
+test('attempt denominator includes timeouts and failures but not intentional rejections', async () => {
+  const s = createScenario('baseline');
+  await recordAttempt(s, 'commands', async () => 'ok');
+  await assert.rejects(recordAttempt(s, 'commands', async () => { throw new DOMException('timed out', 'TimeoutError'); }));
+  await assert.rejects(recordAttempt(s, 'commands', async () => { throw new Error('failed'); }));
+  await recordAttempt(s, 'commands', async () => 'rejected', true);
+  assert.deepEqual(s.commands, { expected: 3, attempted: 3, succeeded: 1, timedOut: 1, missing: 0, intentionalRejected: 1 });
+  assert.equal(s.commandLatencyMs.length, 1);
+  assert.equal(s.missingLatency.command, 2);
+});
+
+test('percentiles are nearest rank on immutable samples and empty data is not zero', () => {
+  const samples = [100, 5, 30, 7];
+  assert.deepEqual(summarizeLatency(samples), { count: 4, p50: 7, p95: 100, p99: 100 });
+  assert.deepEqual(samples, [100,5,30,7]);
+  assert.deepEqual(summarizeLatency([]), { count: 0, p50: null, p95: null, p99: null });
+});
+
+test('selects a bounded reproducible reconnect cohort from unique players', () => {
+  assert.equal(chooseReconnects(400, 0.075).size, 30);
+  assert.equal(chooseReconnects(8, 0.075).size, 1);
+  assert.deepEqual([...chooseReconnects(400, .075)], [...chooseReconnects(400, .075)]);
+  assert.throws(() => chooseReconnects(8, .5));
+});
