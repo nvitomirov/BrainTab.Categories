@@ -29,5 +29,6 @@
   "pending": "Confirming…",
   "you": "{{nickname}} (you)",
   "playerBreakdown": "Answers and points · {{nickname}}",
-  "reconnecting": "Reconnecting…"
+  "reconnecting": "Reconnecting…",
+  "exampleUnavailable": "No verified example is available for {{letter}}."
 }

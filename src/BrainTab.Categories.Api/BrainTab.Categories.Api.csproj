@@ -12,5 +12,6 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../BrainTab.Categories.Infrastructure/BrainTab.Categories.Infrastructure.csproj" />
+    <Content Include="../../release-manifest.json" Link="release-manifest.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

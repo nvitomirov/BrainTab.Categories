@@ -17,7 +17,7 @@ internal static class ScoreStore
         }
     }
 
-    internal static async Task<RoundScore> ReadAsync(CategoriesDbContext database, Round round, CancellationToken token)
+    internal static async Task<RoundScore> ReadAsync(CategoriesDbContext database, Round round, string locale, CancellationToken token)
     {
         var players = await database.Set<StoredPlayerScore>().AsNoTracking().Where(p => p.RoundId == round.Id)
             .OrderBy(p => p.Rank).ThenBy(p => p.MemberId).ToListAsync(token);
@@ -28,7 +28,10 @@ internal static class ScoreStore
             {
                 var cell = cells[(p.MemberId, column.Key)];
                 return new AnswerScore(cell.ColumnId, cell.Answer, cell.Points, cell.Reason,
-                    cell.RejectionVotes, cell.EligibleVoters);
+                    cell.RejectionVotes, cell.EligibleVoters,
+                    cell.Reason == ScoreReason.Empty
+                        ? ResultExampleCatalog.Find(locale, cell.ColumnId, round.Letter)
+                        : null);
             }).ToArray())).ToArray());
     }
 }

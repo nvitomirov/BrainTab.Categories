@@ -1,5 +1,6 @@
 using System.Text.Json;
 using BrainTab.Categories.Application.Abstractions;
+using BrainTab.Categories.Application.Diagnostics;
 using BrainTab.Categories.Application.Exceptions;
 using BrainTab.Categories.Domain.Rooms;
 using BrainTab.Categories.Domain.Rounds;
@@ -71,6 +72,7 @@ public sealed partial class RoomStore
                 if (room.Status != RoomStatus.InGame)
                     throw new ApplicationRequestException(ApplicationRequestFailure.Conflict, "No game in progress.");
                 room.Finish(member.Id);
+                database.OnGameCommit(GameTelemetry.RecordGameCompleted);
                 await SaveRoomAsync(room, version, token);
                 Notice("GameFinished", room, version, member.Id);
             }
@@ -95,7 +97,11 @@ public sealed partial class RoomStore
         if (room.HostMemberId != host) Notice("HostChanged", room, version, room.HostMemberId);
         if (room.Status == RoomStatus.Closed)
         {
-            if (wasPlaying) Notice("GameFinished", room, version, member.Id);
+            if (wasPlaying)
+            {
+                database.OnGameCommit(GameTelemetry.RecordGameAbandoned);
+                Notice("GameFinished", room, version, member.Id);
+            }
             Notice("RoomClosed", room, version, member.Id);
         }
         else if (wasPlaying && await LatestAsync(room.Id, token) is { } current)
