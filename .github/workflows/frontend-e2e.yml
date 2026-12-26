@@ -46,7 +46,11 @@ jobs:
       - working-directory: harness/src/BrainTab.Categories.Web
         run: |
           npm ci
-          npx playwright install --with-deps chromium
+          if [[ "$PILOT_BROWSERS" == "true" ]]; then
+            npx playwright install --with-deps chromium firefox webkit
+          else
+            npx playwright install --with-deps chromium
+          fi
           if [[ "$SUITE" == "smoke" ]]; then
             npm run test:e2e:smoke
           else
@@ -54,6 +58,7 @@ jobs:
           fi
         env:
           E2E_APP_ROOT: ${{ github.workspace }}/application
+          PILOT_BROWSERS: ${{ github.event_name == 'pull_request' }}
           SUITE: ${{ inputs.suite }}
       - name: Upload Playwright steps and failure diagnostics
         if: always()

@@ -16,6 +16,21 @@ export default defineConfig({
     actionTimeout: 12_000,
   },
   projects: [
+    ...(process.env.PILOT_BROWSERS === 'true' ? [
+      {
+        name: 'firefox-pilot',
+        testMatch: '**/pilot-layout.spec.ts',
+        use: { ...devices['Desktop Firefox'], browserName: 'firefox' as const },
+      },
+      {
+        name: 'webkit-pilot',
+        testMatch: '**/pilot-layout.spec.ts',
+        use: {
+          ...devices['Desktop Safari'], browserName: 'webkit' as const,
+          baseURL: process.env.PILOT_HTTPS,
+        },
+      },
+    ] : []),
     // Historical application revisions predate the opt-in diagnostics endpoint.
     ...(process.env.GITHUB_EVENT_NAME === 'pull_request'
       ? [{ name: 'chromium-diagnostics', testMatch: '**/diagnostics.pilot.ts' }] : []),

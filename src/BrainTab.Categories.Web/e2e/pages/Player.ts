@@ -2,10 +2,10 @@ import { expect, type Page } from '@playwright/test';
 import type { Room } from '../../src/api/rooms';
 
 export class Player {
-  readonly timedFrames: { at: number; payload: string }[] = [];
   readonly frames: string[] = [];
+  readonly timedFrames: { at: number; payload: string }[] = [];
 
-  constructor(readonly page: Page) {
+  constructor(readonly page: Page, readonly language: 'sr-Latn' | 'en' = 'sr-Latn') {
     page.on('websocket', socket => {
       if (new URL(socket.url()).pathname === '/hubs/game') {
         socket.on('framereceived', frame => {
@@ -17,11 +17,17 @@ export class Player {
     });
   }
 
-  get nickname() { return this.page.getByRole('textbox', { name: /Nadimak/ }); }
-  get code() { return this.page.getByPlaceholder('npr. BEO742'); }
+  get nickname() { return this.page.getByRole('textbox', { name: this.language === 'en' ? /Nickname/ : /Nadimak/ }); }
+  get code() { return this.page.getByPlaceholder(this.language === 'en' ? 'e.g. BEO742' : 'npr. BEO742'); }
 
   button(name: string) {
-    return this.page.getByRole('button', { name, exact: true });
+    const english: Record<string, string> = {
+      'Napravi sobu': 'Create a room', 'Pridruži se sobi': 'Join a room', 'Sačuvaj profil': 'Save profile',
+      'Povećaj broj mesta': 'Increase the number of seats', 'Uđi u sobu': 'Join room',
+      'Pokreni rundu': 'Start round', 'Završi moj unos': 'Submit answers',
+    };
+    const label = this.language === 'en' ? english[name] ?? name : name;
+    return this.page.getByRole('button', { name: label, exact: true });
   }
 
   response(method: string, path: string) {
@@ -98,8 +104,8 @@ export class Player {
   async expectLobby(code: string) {
     expect(code).toMatch(/^[A-Z0-9]{6}$/);
     await expect(this.page).toHaveURL('/room/' + code);
-    await expect(this.page.getByRole('heading', { name: 'Čekaonica' })).toBeVisible();
+    await expect(this.page.getByRole('heading', { name: this.language === 'en' ? 'Lobby' : 'Čekaonica' })).toBeVisible();
     await expect(this.page.getByText(code, { exact: true })).toBeVisible();
-    await expect(this.page.getByText(/Povezivanje sa sobom|Osvežavamo stanje igre|Veza je prekinuta/)).toHaveCount(0);
+    await expect(this.page.getByText(/Povezivanje sa sobom|Osvežavamo stanje igre|Veza je prekinuta|Connecting to the room|Updating game status|Connection lost/)).toHaveCount(0);
   }
 }

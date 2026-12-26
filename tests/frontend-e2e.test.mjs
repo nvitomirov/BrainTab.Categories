@@ -96,6 +96,55 @@ test('mixed-version gate keeps the previous Chromium page open across the API sw
   assert.doesNotMatch(runner, /page\.reload/);
 });
 
+test('pilot layout also runs in Firefox and WebKit on pull requests', () => {
+  const workflow = readFileSync('.github/workflows/frontend-e2e.yml', 'utf8');
+  const config = readFileSync('src/BrainTab.Categories.Web/playwright.config.ts', 'utf8');
+  assert.match(workflow, /playwright install --with-deps chromium firefox webkit/);
+  assert.match(workflow, /PILOT_BROWSERS: .*github.event_name == 'pull_request'/);
+  for (const name of ['firefox', 'webkit']) {
+    assert.ok(config.includes("name: '" + name + "-pilot'"));
+    assert.ok(config.includes("browserName: '" + name + "'"));
+  }
+  assert.match(config, /testMatch: '\*\*\/pilot-layout\.spec\.ts'/);
+});
+
+test('WebKit loopback uses a verified HTTPS origin and forwards application traffic', async t => {
+  const { createServer } = await import('node:http');
+  const { get } = await import('node:https');
+  const { once } = await import('node:events');
+  const { startPilotTls } = await import('../src/BrainTab.Categories.Web/scripts/pilot-tls.mjs');
+  const upstream = createServer((req, res) => res.end(req.url));
+  upstream.listen(0, '127.0.0.1');
+  await once(upstream, 'listening');
+  t.after(() => upstream.close());
+  const relay = await startPilotTls(upstream.address().port);
+  t.after(() => relay.close());
+  const { X509Certificate } = await import('node:crypto');
+  const anchor = new X509Certificate(readFileSync(relay.cert));
+  assert.equal(anchor.ca, true, 'WebKit requires an isolated issuer trust anchor');
+  assert.match(relay.url, /^https:\/\/127\.0\.0\.1:\d+$/);
+  const text = await new Promise((resolve, reject) => {
+    get(relay.url + '/api/profile', { ca: readFileSync(relay.cert), agent: false }, response => {
+      let body = '';
+      response.on('data', chunk => { body += chunk; });
+      response.on('end', () => resolve(body));
+    }).on('error', reject);
+  });
+  assert.equal(text, '/api/profile');
+});
+
+test('pilot browsers trust only the disposable issuer inside the web test network', async () => {
+  const { browserArguments } = await import('../src/BrainTab.Categories.Web/scripts/pilot-tls.mjs');
+  const args = browserArguments('a'.repeat(64), '/project/web', '/tmp/issuer', '1.66.0', ['--grep', 'layout']);
+  assert.ok(args.includes('--network=container:' + 'a'.repeat(64)));
+  assert.ok(args.includes('/tmp/issuer/ca.pem:/etc/ssl/certs/ca-certificates.crt:ro'));
+  assert.ok(args.includes('mcr.microsoft.com/playwright:v1.66.0-noble'));
+  assert.ok(args.includes('--rm'));
+  assert.deepEqual(args.slice(-2), ['--grep', 'layout']);
+  assert.doesNotMatch(args.join(' '), /docker\.sock|privileged|--network=host|ignoreHTTPSErrors/);
+});
+
+
 test('measure the first committed start per room, round and version despite batched frames', async () => {
   const { firstStartReceipt } = await import('../src/BrainTab.Categories.Web/e2e/helpers/events.ts');
   const target = { roomId: 'test-room', roundId: 'round-one', roomVersion: 3 };
@@ -159,4 +208,12 @@ test('summarize individual recipients across games without counting missing valu
     visibleP95Ms: 2300, atOrAboveTarget: 2, belowTarget: false,
   });
   assert.throws(() => deliverySummary([[{ receiptMs: 5, visibleMs: 4 }]]), /clock/);
+});
+
+test('the isolated pilot forwards the PR event and SHA for diagnostics without forwarding credentials', () => {
+  const source = readFileSync('src/BrainTab.Categories.Web/scripts/pilot-tls.mjs', 'utf8');
+  for (const key of ['GITHUB_EVENT_NAME', 'GITHUB_SHA']) {
+    assert.ok(source.includes("'-e', '" + key + "'"), 'missing pilot variable ' + key);
+  }
+  assert.doesNotMatch(source, /GITHUB_TOKEN|GRAFANA_ADMIN_PASSWORD|POSTGRES_PASSWORD|--env-file/);
 });
