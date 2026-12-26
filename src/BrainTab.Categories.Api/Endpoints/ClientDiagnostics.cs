@@ -83,6 +83,8 @@ internal sealed class ClientDiagnostics : IDisposable
                     continue;
                 }
                 if (name is not ("performance.lcp" or "performance.inp" or "performance.cls" or
+                    "signalr.recovery_succeeded" or "signalr.recovery_failed" or
+                    "signalr.recovery_replaced" or "signalr.recovery_cancelled" or
                     "signalr.reconnected" or "signalr.resync_completed") || fields != 2 ||
                     !item.TryGetProperty("value", out var value) || value.ValueKind != JsonValueKind.Number ||
                     !value.TryGetDouble(out var number) || !double.IsFinite(number) || number is < 0 or > 86400000)

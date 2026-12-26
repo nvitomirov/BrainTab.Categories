@@ -213,6 +213,26 @@ public sealed class TelemetryTests
         Assert.That(counts["signalr.resync_completed"], Is.EqualTo(1));
     }
 
+    [TestCase("signalr.recovery_succeeded")]
+    [TestCase("signalr.recovery_failed")]
+    [TestCase("signalr.recovery_cancelled")]
+    [TestCase("signalr.recovery_replaced")]
+    public async Task ClientSignalDurationsExcludePrivateAndInvalidFields(string name)
+    {
+        using var host = Host().WithWebHostBuilder(builder => builder.UseSetting("Diagnostics:Enabled", "true"));
+        using var client = host.CreateClient();
+        async Task<int> Submit(object item)
+        {
+            using var response = await client.PostAsJsonAsync("/api/diagnostics/v1",
+                new { revision = Revision, events = new[] { item } });
+            return (int)response.StatusCode;
+        }
+        Assert.That(await Submit(new { name, value = 150 }), Is.EqualTo(202));
+        Assert.That(await Submit(new { name, value = -1 }), Is.EqualTo(400));
+        Assert.That(await Submit(new { name, value = 0, playerId = Marker }), Is.EqualTo(400));
+        Assert.That(await Submit(new { name }), Is.EqualTo(400));
+    }
+
     [Test]
     public async Task DiagnosticsSaturationDoesNotBlockHealthChecks()
     {

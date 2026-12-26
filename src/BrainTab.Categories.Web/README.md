@@ -233,3 +233,11 @@ the failed save, reconnect and all three Web Vitals on that exact build.
 The panel shows accepted sample counts, not unique players, latency percentiles
 or raw observations. The test verifies the panel data, not rendered pixels.
 This profile is for synthetic CI traffic only. It creates no hosted exporter.
+
+The v1 transport reports one terminal observation per interrupted session.
+After the transport reconnects, a current room snapshot must also arrive for
+`signalr.recovery_succeeded`. A failed recovery, tab replacement or early
+disposal produces `signalr.recovery_failed`, `signalr.recovery_replaced`
+or `signalr.recovery_cancelled`. Only the event name and elapsed milliseconds
+are sent. The disposable dashboard check requires successful room recovery
+in addition to transport reconnection.

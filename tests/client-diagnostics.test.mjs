@@ -104,3 +104,20 @@ test('pilot export is isolated from non-synthetic workloads and other meters', a
   assert.match(rules, /set\(datapoint.attributes\["revision"\], resource.attributes\["service.version"\]\) where IsMatch/);
   assert.doesNotMatch(rules, /logs:|traces:/);
 });
+
+test('each terminal recovery outcome carries only its bounded duration and reaches the pilot allowlist', async () => {
+  const names = ['signalr.recovery_succeeded', 'signalr.recovery_failed', 'signalr.recovery_replaced', 'signalr.recovery_cancelled'];
+  const { calls, report, drain } = fixture([202]);
+  for (const name of names) {
+    report({ ...event, event: name, durationMs: 150, roomId: 'private-marker' });
+    report({ ...event, event: name, durationMs: -1 });
+  }
+  report({ ...event, event: 'signalr.recovery_unknown', durationMs: 5 });
+  await drain();
+  assert.equal(calls.length, 1, 'terminal recovery samples were dropped');
+  assert.deepEqual(JSON.parse(calls[0].options.body), { revision,
+    events: names.map(name => ({ name, value: 150 })) });
+  const { readFileSync } = await import('node:fs');
+  const rules = readFileSync('observability/collector/client-pilot.yaml', 'utf8');
+  for (const name of names) assert.ok(rules.includes('attributes["event"] != "' + name + '"'));
+});

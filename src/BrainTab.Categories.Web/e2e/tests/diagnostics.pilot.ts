@@ -139,6 +139,8 @@ test('FE-15 reports a failed save and a recovered socket on the same revision', 
   expect(accepted).not.toContain('signalr.reconnected');
   await page.evaluate(() => window.dispatchEvent(new Event('interrupt-game')));
   await expect.poll(() => accepted, { timeout: 12000 }).toContain('signalr.reconnected');
+  await expect.poll(() => accepted.filter(name => name.startsWith('signalr.recovery_')))
+    .toEqual(['signalr.recovery_succeeded']);
   await expect(host.button('Završi moj unos')).toBeEnabled();
   await round.save(0, 'Novi unos');
 });

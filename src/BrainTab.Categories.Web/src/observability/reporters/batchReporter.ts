@@ -10,6 +10,10 @@ function project(entry: Diagnostic): Sample | undefined {
     case 'signalr.resync_failed':
       return { name: entry.event };
     case 'signalr.reconnected':
+    case 'signalr.recovery_succeeded':
+    case 'signalr.recovery_failed':
+    case 'signalr.recovery_replaced':
+    case 'signalr.recovery_cancelled':
     case 'signalr.resync_completed':
     case 'performance.lcp':
     case 'performance.inp':

@@ -15,7 +15,7 @@ processors:
       metric:
         - 'name != "client_events_total"'
       datapoint:
-        - 'attributes["event"] != "round.answer_save_failed" and attributes["event"] != "signalr.reconnected" and attributes["event"] != "performance.lcp" and attributes["event"] != "performance.inp" and attributes["event"] != "performance.cls"'
+        - 'attributes["event"] != "round.answer_save_failed" and attributes["event"] != "signalr.reconnected" and attributes["event"] != "signalr.recovery_succeeded" and attributes["event"] != "signalr.recovery_failed" and attributes["event"] != "signalr.recovery_replaced" and attributes["event"] != "signalr.recovery_cancelled" and attributes["event"] != "performance.lcp" and attributes["event"] != "performance.inp" and attributes["event"] != "performance.cls"'
   transform:
     error_mode: propagate
     metric_statements:

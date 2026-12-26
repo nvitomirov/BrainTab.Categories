@@ -30,8 +30,8 @@ export async function checkClientDashboard(address, password, revision) {
     const result = await read('/api/datasources/proxy/uid/prometheus/api/v1/query?query=' + query);
     const rows = result.data?.result ?? [];
     if (hasClientSignals(rows, revision) &&
-        ['performance.lcp', 'performance.inp', 'performance.cls'].every(event => positive(rows, revision, event))) {
-      console.log('Grafana panel verified failed save, reconnect, LCP, INP and CLS for build ' + revision);
+        ['signalr.recovery_succeeded', 'performance.lcp', 'performance.inp', 'performance.cls'].every(event => positive(rows, revision, event))) {
+      console.log('Grafana panel verified failed save, reconnect, restored room, LCP, INP and CLS for build ' + revision);
       return;
     }
     await delay(2000);
