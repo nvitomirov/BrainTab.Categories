@@ -22,3 +22,59 @@ The rollback unit is a previously tested **product release**. Even an FE-only re
 5. For data corruption, isolate writes and preserve the current state first. Run the [isolated database recovery drill](../deployment/database-recovery.md) to validate the backup and compatible backend. The drill discards its database. Provision a separate recovery target for any actual cutover. Reapply grants, verify access, compare writes since the snapshot and reconcile finalized results before authorizing the switch. Record the recovery decision and data loss assessment.
 
 The first release may have no compatible tagged predecessor. Before deploying it, record the existing verified SHA, its migration history and the manual fallback steps from the [Render runbook](../deployment/render-supabase.md). If compatibility cannot be demonstrated, fix forward.
+
+
+## Partial-migration recovery rehearsal (DEP-07)
+
+The deployment job runs the migration and permission step before any Render trigger, with
+`set -euo pipefail` and no failure override. A migration error stops the job before the
+later deploy step; check the Actions step results and the actual serving SHA rather than
+assuming the candidate reached Render. Do not rerun the rollout blindly.
+
+Use disposable PostgreSQL only for the automated rehearsal:
+
+```sh
+dotnet test tests/BrainTab.Categories.IntegrationTests --configuration Release --filter FullyQualifiedName~PartialMigrationRecoveryTests
+```
+
+The test starts at `20261218000000_ShortenCategoryReview`, writes a synthetic finalized
+round, commits `20261221100341_AddRoomGameLanguage`, and introduces a disposable
+conflicting table before attempting `20261221133312_GameLanguageCatalog`.
+A genuine PostgreSQL duplicate-table error must leave exactly the previously committed
+migration IDs and the saved result unchanged. It confirms that the failed migration
+rolled back its added room column. This models an interruption **between independently
+committed steps**, not a claim about transaction boundaries in every EF provider or one
+deployment invocation.
+
+The test then checks the prior SQL read and insert shape with the restricted application
+role; it rolls the insert back. It removes the synthetic cause by renaming the conflicting
+table and running the actual remaining migrations **forward**, removes only the empty
+test marker, reapplies the permission bootstrap, verifies permissions and exact migration
+history, checks the saved score again, and starts a new game via the current backend.
+The test emits the elapsed time from the induced failure through the recovered game start;
+that measurement is for disposable CI only, not a hosted recovery-time guarantee.
+
+The old SQL shape probe is not an old API binary test. Use the actual previously serving
+release against a clone at the exact intermediate schema before authorizing continued
+writes. The existing mixed-version gate separately verifies the published previous
+release on the fully migrated candidate database; it does not by itself prove compatibility
+at the interrupted schema. If compatibility is missing, pending, or fails, stop writes.
+
+For an actual incident:
+
+1. Stop competing deployment and migration jobs. Confirm the failed step, that the deploy
+   trigger was skipped, and which revision actually serves requests. Preserve an encrypted
+   backup of the current partial state.
+2. Query `__EFMigrationsHistory` read-only, compare the exact IDs and affected schema
+   objects with the trusted migration source, and identify any partial or out-of-band changes.
+   Never edit the history table to make it look complete.
+3. Freeze writes if the old API's reads or writes are incompatible or uncertain, finalized
+   scores differ, permissions drift, or a migration changes a contract the previous API
+   depends on. Preserve user data and the current schema before further action.
+4. Diagnose the failed migration using sanitized logs and review a forward-only repair.
+   Rehearse it on a disposable clone; do not blindly rename a real object, drop existing
+   data, run EF Down, or restore the earlier snapshot over newer writes.
+5. Once the exact history, permission audit, result integrity, readiness, and fresh-game
+   checks pass, authorize a new verified deployment. Record start/end UTC, last committed
+   and failed IDs, serving and candidate SHAs, write-freeze decision, measured recovery
+   duration, scope of verification, and any unresolved gaps.
