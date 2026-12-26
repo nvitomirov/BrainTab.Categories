@@ -96,6 +96,39 @@ public sealed class PostgresTelemetryTests
             await waiting;
         }
         Assert.That(() => Read("postgres_lock_waiters"), Is.EqualTo(0).After(6000, 100));
+
+        var deadlocksBefore = Read("postgres_deadlocks_total")!.Value;
+        var rollbacksBefore = Read("postgres_rollbacks_total")!.Value;
+        await using var left = await probe.BeginTransactionAsync(timeout.Token);
+        await using var right = await blocked.BeginTransactionAsync(timeout.Token);
+        async Task<bool> Lock(Npgsql.NpgsqlTransaction tx, int key)
+        {
+            await using var command = tx.Connection!.CreateCommand();
+            command.Transaction = tx;
+            command.CommandText = "SELECT pg_advisory_xact_lock(@key) /* private-marker */";
+            command.Parameters.AddWithValue("key", key);
+            try
+            {
+                await command.ExecuteNonQueryAsync(timeout.Token);
+                return true;
+            }
+            catch (Npgsql.PostgresException error) when (error.SqlState == Npgsql.PostgresErrorCodes.DeadlockDetected)
+            {
+                return false;
+            }
+        }
+        Assert.That(await Lock(left, 81), Is.True);
+        Assert.That(await Lock(right, 82), Is.True);
+        var outcomes = await Task.WhenAll(Lock(left, 82), Lock(right, 81));
+        Assert.That(outcomes.Count(success => success), Is.EqualTo(1));
+        await left.RollbackAsync(timeout.Token);
+        await right.RollbackAsync(timeout.Token);
+        await probe.CloseAsync();
+        await blocked.CloseAsync();
+        Assert.That(() => Read("postgres_deadlocks_total"), Is.GreaterThan(deadlocksBefore).After(6000, 100));
+        Assert.That(() => Read("postgres_rollbacks_total"), Is.GreaterThan(rollbacksBefore).After(6000, 100));
+        Assert.That(Read("postgres_lock_waiters"), Is.Zero);
+        Assert.That(Read("postgres_statistics_available"), Is.EqualTo(1));
     }
 
     [Test]
