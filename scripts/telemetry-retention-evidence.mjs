@@ -14,3 +14,13 @@ export function classifyRetention(before, after) {
   return { verified: !unverified && after[0] === false && after[1] === false && after[2] === true,
     expired, retained, unverified };
 }
+// A previously existing or differently timed block cannot prove this distinct probe persisted.
+export function hasDistinctTimedBlock(metadata, knownPaths, timeMs) {
+  return metadata.some(meta => {
+    const start = Date.parse(meta.startTime ?? meta.start_time);
+    const end = Date.parse(meta.endTime ?? meta.end_time);
+    return typeof meta.path === 'string' && !knownPaths.has(meta.path) &&
+      Number.isFinite(start) && Number.isFinite(end) &&
+      Math.abs(start - timeMs) <= 300000 && Math.abs(end - timeMs) <= 300000;
+  });
+}

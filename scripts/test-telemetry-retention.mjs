@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { verifySignals } from './smoke-observability.mjs';
-import { retentionCohorts, classifyRetention } from './telemetry-retention-evidence.mjs';
+import { retentionCohorts, classifyRetention, hasDistinctTimedBlock } from './telemetry-retention-evidence.mjs';
 
 const project = 'be29-' + randomBytes(8).toString('hex');
 const helper = project + '-reader';
@@ -122,7 +122,7 @@ async function tracePresent(tempo, traceId) {
 }
 function blocks() {
   return docker('exec', helper, 'find', '/tempo/blocks', '-name', 'meta.json', '-type', 'f')
-    .split('\n').filter(Boolean).map(path => JSON.parse(docker('exec', helper, 'cat', path)));
+    .split('\n').filter(Boolean).map(path => ({ ...JSON.parse(docker('exec', helper, 'cat', path)), path }));
 }
 function blockFor(timeMs) {
   return blocks().some(meta => {
@@ -213,14 +213,17 @@ try {
   const free = Number(docker('exec', helper, 'sh', '-c', 'df -k /tempo | tail -1 | awk "{print \\$4}"'));
   assert.equal(free, 0);
   const outageId = randomBytes(16).toString('hex');
-  await pushTrace(collector, outageId, Date.now());
+  // Disjoint timestamp from the subsequent fresh probe prevents delayed outage
+  // data from satisfying the fresh-block assertion.
+  await pushTrace(collector, outageId, Date.now() - 2 * 3600000);
   await delay(5000);
   const whileFull = await tracePresent(tempo, outageId);
   docker('exec', helper, 'rm', '-f', '/tempo/be29-fill');
+  const knownBlockPaths = new Set(blocks().map(meta => meta.path));
   const freshId = randomBytes(16).toString('hex'), freshTime = Date.now();
   await pushTrace(collector, freshId, freshTime);
   await waitFor(() => tracePresent(tempo, freshId), 30000, 'fresh trace on same released disk');
-  await waitFor(async () => blockFor(freshTime), 60000, 'fresh persisted block on same disk');
+  await waitFor(async () => hasDistinctTimedBlock(blocks(), knownBlockPaths, freshTime), 60000, 'fresh persisted block on same disk');
   assert.equal(compose('ps', '-q', 'tempo'), container);
   assert.equal(docker('inspect', '--format', '{{.State.StartedAt}}', container), startedAt,
     'The service must recover on the same disk without restart');
