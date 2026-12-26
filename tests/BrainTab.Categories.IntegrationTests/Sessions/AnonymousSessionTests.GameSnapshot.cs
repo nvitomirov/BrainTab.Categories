@@ -81,10 +81,16 @@ public sealed partial class AnonymousSessionTests
                 builder.UseSetting("Observability:GameSnapshotIntervalSeconds", "1");
             });
         var url = "/api/rooms/" + code;
+        using var standby = Report();
         using (var first = Report())
         {
             using var client = first.CreateClient();
             Assert.That(() => IsSnapshot(1, 0, 1), Is.True.After(7000, 100), "missing designated room snapshot");
+            using var second = standby.CreateClient();
+            // Observe both enabled hosts across two reporting intervals.
+            await Task.Delay(TimeSpan.FromMilliseconds(2200));
+            Assert.That(IsSnapshot(1, 0, 1), Is.True,
+                $"two enabled reporters must yield one snapshot, observed {readings.Count} measurements");
             using var joined = await guest.PostAsJsonAsync(url + "/join", new { commandId = Guid.NewGuid() });
             joined.EnsureSuccessStatusCode();
             var start = new { commandId = Guid.NewGuid() };
@@ -97,8 +103,7 @@ public sealed partial class AnonymousSessionTests
             left.EnsureSuccessStatusCode();
             Assert.That(() => IsSnapshot(0, 1, 0), Is.True.After(7000, 100));
         }
-        using var restarted = Report();
-        using var live = restarted.CreateClient();
+        // The remaining reporter must take over without a process restart.
         Assert.That(() => IsSnapshot(0, 1, 0), Is.True.After(7000, 100));
 
         var view = await guest.GetFromJsonAsync<JsonElement>(url);
@@ -111,6 +116,8 @@ public sealed partial class AnonymousSessionTests
         Assert.That(() => IsSnapshot(0, 0, 0, results: 1), Is.True.After(15000, 100));
         var results = await guest.GetFromJsonAsync<JsonElement>(url);
         Assert.That(results.GetProperty("phase").GetString(), Is.EqualTo("results"));
+        using var restarted = Report();
+        using var live = restarted.CreateClient();
         using var finish = await guest.PostAsJsonAsync(url + "/finish", new { commandId = Guid.NewGuid() });
         finish.EnsureSuccessStatusCode();
         Assert.That(() => IsSnapshot(0, 0, 0), Is.True.After(7000, 100));
