@@ -146,10 +146,10 @@ it('retries after a room HTTP timeout without another SignalR event', async () =
   }
 });
 
-function setup() {
+function setup(recoveryGraceSeconds?: number) {
   const connection = new HubConnectionBuilder().withUrl('http://localhost/hubs/game').build();
   const start = vi.spyOn(connection, 'start').mockResolvedValue();
-  const invoke = vi.spyOn(connection, 'invoke').mockResolvedValue({ subscribed: true });
+  const invoke = vi.spyOn(connection, 'invoke').mockResolvedValue({ subscribed: true, recoveryGraceSeconds });
   const stop = vi.spyOn(connection, 'stop').mockResolvedValue();
   const on = vi.spyOn(connection, 'on');
   const reconnecting = vi.spyOn(connection, 'onreconnecting');
@@ -349,6 +349,37 @@ it.each(['replaced', 'unavailable'] as const)('ends a recovery once when the tab
     expect(status).toHaveBeenLastCalledWith(reason);
     const outcomes = info.mock.calls.map(([name]) => String(name)).filter(name => name.startsWith('signalr.recovery_'));
     expect(outcomes).toEqual([reason === 'replaced' ? 'signalr.recovery_replaced' : 'signalr.recovery_failed']);
+  } finally {
+    dispose();
+  }
+});
+
+it('reports one timeout at the original server grace even when refresh succeeds late', async () => {
+  vi.useFakeTimers();
+  const info = vi.spyOn(logger, 'info');
+  const { reconnecting, reconnected, refresh, status, dispose } = setup(7);
+  const outcomes = () => info.mock.calls.map(([name]) => String(name))
+    .filter(name => name.startsWith('signalr.recovery_'));
+  try {
+    await vi.advanceTimersByTimeAsync(0);
+    reconnecting.mock.calls[0][0]();
+    refresh.mockReturnValue(false);
+    await reconnected.mock.calls[0][0]();
+    await vi.advanceTimersByTimeAsync(3000);
+    reconnecting.mock.calls[0][0]();
+    await reconnected.mock.calls[0][0]();
+    await vi.advanceTimersByTimeAsync(3999);
+    expect(outcomes()).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(outcomes()).toEqual(['signalr.recovery_failed']);
+    refresh.mockReturnValue(true);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(status).toHaveBeenLastCalledWith('online');
+    expect(outcomes()).toEqual(['signalr.recovery_failed']);
+    reconnecting.mock.calls[0][0]();
+    await reconnected.mock.calls[0][0]();
+    await vi.advanceTimersByTimeAsync(7000);
+    expect(outcomes()).toEqual(['signalr.recovery_failed', 'signalr.recovery_succeeded']);
   } finally {
     dispose();
   }

@@ -58,7 +58,10 @@ public sealed partial class AnonymousSessionTests
         await connection.StartAsync();
         var tab = Guid.NewGuid();
         await connection.InvokeAsync("Subscribe", code);
-        await connection.InvokeAsync("TakeOver", code, tab);
+        var registration = await connection.InvokeAsync<JsonElement>("TakeOver", code, tab);
+        registration.TryGetProperty("recoveryGraceSeconds", out var grace).Should().BeTrue(
+            "the client needs the configured recovery window");
+        grace.GetInt32().Should().Be(new BrainTab.Categories.Infrastructure.Persistence.Rooms.LifecycleSettings().ReconnectGracePeriodSeconds);
         await connection.InvokeAsync("Resume", code, tab);
         Func<Task> denied = () => connection.InvokeAsync("Subscribe", "!");
         await denied.Should().ThrowAsync<HubException>();
