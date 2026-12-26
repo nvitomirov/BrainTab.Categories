@@ -217,8 +217,9 @@ for generation in old new; do
       -v "$root/certs:/trust:ro" -v "$root/keys:/keys:ro" -v "$root/archives/$generation:/archive:ro" \
       -e "PGPASSWORD=$admin" -e PGSSLMODE=verify-full -e PGSSLROOTCERT=/trust/new-ca.crt \
       --entrypoint bash "$image" -euo pipefail -c \
-      'age -d -i "/keys/$1.txt" /archive/categories.dump.age | pg_restore --exit-on-error --no-owner --no-privileges --dbname="host=dep09-db dbname=restored_$1 user=postgres"; psql "host=dep09-db dbname=restored_$1 user=postgres" -Atc "SELECT payload FROM public.rotation_probe"' bash "$generation")"
+      'age -d -i "/keys/$1.txt" /archive/categories.dump.age | pg_restore --exit-on-error --clean --if-exists --no-owner --no-privileges --dbname="host=dep09-db dbname=restored_$1 user=postgres"; psql "host=dep09-db dbname=restored_$1 user=postgres" -Atc "SELECT payload FROM public.rotation_probe"' bash "$generation")"
     test "$restored" = 'synthetic retained result'
+    echo "Verified restored $generation ciphertext and synthetic result."
 done
 if wrong_key_error="$(docker run --rm --network none --user "$uid" -v "$root/keys:/keys:ro" \
   -v "$root/archives/old:/archive:ro" --entrypoint age "$image" -d -i /keys/new.txt /archive/categories.dump.age 2>&1 >/dev/null)"; then
