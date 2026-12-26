@@ -70,7 +70,7 @@ export function ActiveGame(props: Props) {
 
   if (room.phase !== 'answering') return null;
   const columns = room.configuration.columns;
-  return <RoundScreen room={{
+  return <RoundScreen roomVersion={room.stateVersion} room={{
     phase: room.phase,
     players: room.members.map(m => ({
       id: m.playerId, submittedRound: m.playerId === room.currentPlayerId ? submitted : m.submittedRound,
