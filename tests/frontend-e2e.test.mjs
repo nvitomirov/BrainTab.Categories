@@ -107,3 +107,25 @@ test('pilot layout also runs in Firefox and WebKit on pull requests', () => {
   }
   assert.match(config, /testMatch: '\*\*\/pilot-layout\.spec\.ts'/);
 });
+
+test('WebKit loopback uses a verified HTTPS origin and forwards application traffic', async t => {
+  const { createServer } = await import('node:http');
+  const { get } = await import('node:https');
+  const { once } = await import('node:events');
+  const { startPilotTls } = await import('../src/BrainTab.Categories.Web/scripts/pilot-tls.mjs');
+  const upstream = createServer((req, res) => res.end(req.url));
+  upstream.listen(0, '127.0.0.1');
+  await once(upstream, 'listening');
+  t.after(() => upstream.close());
+  const relay = await startPilotTls(upstream.address().port);
+  t.after(() => relay.close());
+  assert.match(relay.url, /^https:\/\/127\.0\.0\.1:\d+$/);
+  const text = await new Promise((resolve, reject) => {
+    get(relay.url + '/api/profile', { ca: readFileSync(relay.cert), agent: false }, response => {
+      let body = '';
+      response.on('data', chunk => { body += chunk; });
+      response.on('end', () => resolve(body));
+    }).on('error', reject);
+  });
+  assert.equal(text, '/api/profile');
+});

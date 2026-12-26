@@ -25,7 +25,12 @@ export default defineConfig({
       {
         name: 'webkit-pilot',
         testMatch: '**/pilot-layout.spec.ts',
-        use: { ...devices['Desktop Safari'], browserName: 'webkit' as const },
+        use: {
+          ...devices['Desktop Safari'], browserName: 'webkit' as const,
+          baseURL: process.env.PILOT_HTTPS,
+          launchOptions: { env: { ...process.env, SSL_CERT_FILE: process.env.PILOT_CERT,
+            CURL_CA_BUNDLE: process.env.PILOT_CERT } },
+        },
       },
     ] : []),
     { name: 'chromium', testIgnore: '**/two-rounds.spec.ts' },

@@ -1,4 +1,6 @@
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import { startPilotTls } from './pilot-tls.mjs';
 import { randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { composeFiles } from './e2e-compose.mjs';
@@ -46,9 +48,19 @@ try {
   if (!/^127\.0\.0\.1:\d+$/.test(address)) throw new Error('Unexpected Web binding');
   const url = 'http://' + address;
   await waitForProfile(url);
-  const result = spawnSync(process.execPath, [cli, 'test', ...process.argv.slice(2)], { stdio: 'inherit', env: { ...process.env, E2E_URL: url } });
-  if (result.error) throw result.error;
-  process.exitCode = result.status ?? 1;
+  const relay = process.env.PILOT_BROWSERS === 'true' ? await startPilotTls(Number(address.split(':')[1])) : null;
+  try {
+    const child = spawn(process.execPath, [cli, 'test', ...process.argv.slice(2)], {
+      stdio: 'inherit',
+      env: { ...process.env, E2E_URL: url, ...(relay ? {
+        PILOT_HTTPS: relay.url, PILOT_CERT: relay.cert, NODE_EXTRA_CA_CERTS: relay.cert,
+      } : {}) },
+    });
+    const [status] = await once(child, 'exit');
+    process.exitCode = status ?? 1;
+  } finally {
+    relay?.close();
+  }
 } catch (error) {
   process.exitCode = 1;
   throw error;
