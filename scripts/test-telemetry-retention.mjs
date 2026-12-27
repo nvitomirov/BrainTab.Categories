@@ -47,8 +47,8 @@ function configure(enforce) {
     + '\ningester:\n  trace_idle_period: 1s\n  flush_check_period: 1s\n  max_block_duration: 4s\n  complete_block_timeout: 8s\n';
   const loki = lokiBase
     .replace('retention_period: 24h', `retention_period: ${enforce ? '24h' : '48h'}`)
-    .replace('  retention_enabled: true', `  retention_enabled: ${enforce}\n  compaction_interval: 10s\n  retention_delete_delay: 10s`)
-    + '\ningester:\n  chunk_idle_period: 2s\n  flush_check_period: 1s\n  chunk_retain_period: 0s\n';
+    .replace('  retention_enabled: true', `  retention_enabled: ${enforce}\n  compaction_interval: 10s\n  retention_delete_delay: 90s`)
+    // Loki 3.5.7 derives local uploaded-index retain period from cache validity\n    // + 3 * resync interval (defaults 5m + 3 * 5m). Accelerate propagation\n    // only inside this disposable rehearsal; keep the 24h retention policy.\n    + '\nstorage_config:\n  index_cache_validity: 5s\n  tsdb_shipper:\n    resync_interval: 5s\n'\n    + '\ningester:\n  chunk_idle_period: 2s\n  flush_check_period: 1s\n  chunk_retain_period: 0s\n';
   writeFileSync(files.tempo, tempo, { mode: 0o644 });
   writeFileSync(files.loki, loki, { mode: 0o644 });
 }
@@ -181,7 +181,7 @@ try {
   const seeded = measure();
   console.log(JSON.stringify({ seedAgesHours: [26,24,22], before, empty, seeded }));
 
-  stage('enforce configured 24-hour retention');
+  // Force a graceful writer shutdown to finish the TSDB head and ship the\n  // index before enabling retention; confirm all original cohorts survived.\n  // Loki's normal head rotation is 15 minutes, longer than this CI job.\n  stage('persist and reopen Loki index under seed policy');\n  compose('stop', '-t', '60', 'loki');\n  compose('start', 'loki');\n  loki = endpoint('loki', 3100);\n  await waitFor(async () => (await request(loki + '/ready'))?.ok, 60000, 'seed loki restarted');\n  await waitFor(async () => (await Promise.all(cohorts.map(c => logPresent(loki, c)))).every(v => v === true),\n    60000, 'all historical logs after seed restart');\n  stage('enforce configured 24-hour retention');
   configure(true);
   compose('restart', 'loki', 'tempo');
   loki = endpoint('loki', 3100); tempo = endpoint('tempo', 3200);
@@ -197,7 +197,7 @@ try {
       blockPresent = cohorts.map(c => blockFor(c.timeMs));
       return evidence.logs.verified && evidence.traces.verified &&
         !blockPresent[0] && !blockPresent[1] && blockPresent[2];
-    }, 180000, 'retention boundary and retained cohort');
+    }, 360000, 'retention boundary and retained cohort');
     retentionVerified = true;
   } catch (error) {
     if (error.message !== 'Timed out: retention boundary and retained cohort') throw error;
