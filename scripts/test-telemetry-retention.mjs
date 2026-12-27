@@ -46,7 +46,9 @@ function configure(enforce) {
     .replace('      path: /var/tempo/wal', '      path: /var/tempo/wal\n      ingestion_time_range_slack: 72h')
     + '\ningester:\n  trace_idle_period: 1s\n  flush_check_period: 1s\n  max_block_duration: 4s\n  complete_block_timeout: 8s\n';
   const loki = lokiBase
-    .replace('retention_period: 24h', `retention_period: ${enforce ? '24h' : '48h'}`)
+    // Loki documents retention-period changes as non-retroactive. Keep the
+    // 24h policy fixed from ingestion; delay only its asynchronous enforcement
+    // until the baseline cohorts have been persisted and observed.
     .replace('  retention_enabled: true', `  retention_enabled: ${enforce}\n  compaction_interval: 10s\n  retention_delete_delay: 90s`)
     // Loki 3.5.7 derives local uploaded-index retain period from cache validity\n    // + 3 * resync interval (defaults 5m + 3 * 5m). Accelerate propagation\n    // only inside this disposable rehearsal; keep the 24h retention policy.\n    + '\nstorage_config:\n  index_cache_validity: 5s\n  tsdb_shipper:\n    resync_interval: 5s\n'\n    + '\ningester:\n  chunk_idle_period: 2s\n  flush_check_period: 1s\n  chunk_retain_period: 0s\n';
   writeFileSync(files.tempo, tempo, { mode: 0o644 });
@@ -204,6 +206,35 @@ try {
     retentionError = error;
   }
   const compacted = measure();
+  // No raw log lines, tenant labels, paths, or arbitrary metric dimensions:
+  // only totals for upstream Loki 3.5.7 compactor metric families are emitted.
+  const metricNames = new Set([
+    'loki_boltdb_shipper_compact_tables_operation_total',
+    'loki_boltdb_shipper_compactor_running',
+    'loki_compactor_apply_retention_operation_total',
+    'loki_compactor_apply_retention_last_successful_run_timestamp_seconds',
+    'loki_boltdb_shipper_retention_marker_table_processed_total',
+    'loki_boltdb_shipper_retention_marker_count_total',
+    'loki_boltdb_shipper_retention_sweeper_marker_files_current',
+    'loki_boltdb_shipper_retention_sweeper_marker_files_deleted_total',
+    'loki_boltdb_shipper_retention_sweeper_chunk_deleted_duration_seconds_count'
+  ]);
+  const metricsResponse = await request(loki + '/metrics');
+  const metricsText = metricsResponse?.ok ? await metricsResponse.text().catch(() => null) : null;
+  const compactorMetrics = {};
+  if (metricsText !== null) {
+    for (const line of metricsText.split('\n')) {
+      const sample = /^([a-zA-Z_:][a-zA-Z0-9_:]*)(?:\{([^}]*)\})?\s+(\S+)/.exec(line);
+      if (!sample || !metricNames.has(sample[1])) continue;
+      const value = Number(sample[3]);
+      if (!Number.isFinite(value)) continue;
+      const status = /(?:^|,)status="(success|failure|notfound)"(?:,|$)/.exec(sample[2] ?? '')?.[1];
+      const action = /(?:^|,)action="(modified|deleted|none)"(?:,|$)/.exec(sample[2] ?? '')?.[1];
+      const key = [sample[1], status, action].filter(Boolean).join(':');
+      compactorMetrics[key] = (compactorMetrics[key] ?? 0) + value;
+    }
+  }
+  console.log(JSON.stringify({ lokiCompactorMetricsAvailable: metricsText !== null, compactorMetrics }));
   console.log(JSON.stringify({ policyHours: 24, boundaryAtSeed: 'nominally 24h; elapsed during compaction',
     observedRetentionMs: Math.round(performance.now() - retentionStart), after, evidence, blockPresent, retentionVerified, compacted,
     growthSinceEmpty: { logBytes: seeded.lokiBytes - empty.lokiBytes, traceBytes: seeded.tempoBytes - empty.tempoBytes },
