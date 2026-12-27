@@ -31,8 +31,18 @@ at nominally 24 hours; wall time elapses during ingestion/compaction, so it beco
 older than 24 hours. This is an observed boundary crossing, not a hard promise of
 deletion exactly at equality. Compare measured whole-volume and payload-directory sizes
 before and after compaction; metadata can increase even while old payloads expire.
-Loki query absence and aggregate storage sizes do not prove physical deletion of each
-individual chunk. The rehearsal reports only allowlisted, aggregated compactor metric
+Loki query absence and aggregate storage sizes alone do not prove physical deletion of each
+individual chunk. The disposable rehearsal also inventories exact schema-v13 synthetic chunk
+identities at the persisted seed baseline and after automatic retention. Cohorts are identified
+by the decoded filesystem key's from/through millisecond timestamp, with path identities
+SHA-256 hashed before logging. Remote index, local active-index and cache identities and counts
+are captured separately. Require an unambiguous baseline for all three cohorts, no remaining
+expired or boundary objects (including replacement objects with the same age), and the same
+retained control identity. Failed inventory reads remain unknown. If old objects are absent
+but historical queries still return old logs, a bounded restart of the disposable Loki alone
+provides diagnostic query/inventory evidence. It never upgrades failed automatic retention to
+a pass, and no chunks, indexes, caches or WAL files are manually deleted. The rehearsal reports
+allowlisted, aggregated compactor metric
 families and a metric-availability flag; missing metrics are not zero, do not prove
 compaction ran, and cannot substitute for cohort acceptance.
 

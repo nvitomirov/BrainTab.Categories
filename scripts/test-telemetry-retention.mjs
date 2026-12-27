@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { verifySignals } from './smoke-observability.mjs';
-import { retentionCohorts, classifyRetention, hasDistinctTimedBlock } from './telemetry-retention-evidence.mjs';
+import { retentionCohorts, classifyRetention, hasDistinctTimedBlock, inventoryLokiFiles, classifyLokiStorage } from './telemetry-retention-evidence.mjs';
 
 const project = 'be29-' + randomBytes(8).toString('hex');
 const helper = project + '-reader';
@@ -158,6 +158,14 @@ function blockFor(timeMs) {
     return Math.abs(start - timeMs) <= 300000 && Math.abs(end - timeMs) <= 300000;
   });
 }
+// Snapshot the bounded disposable filesystem, not live telemetry. All path
+// identities are hashed before logging; failed reads are unknown, not empty.
+function readLokiInventory() {
+  try {
+    const paths = docker('exec', helper, 'find', '/loki', '-type', 'f').split('\n').filter(Boolean);
+    return inventoryLokiFiles(paths, cohorts);
+  } catch { return null; }
+}
 function measure() {
   const size = path => Number(docker('exec', helper, 'sh', '-c', 'if test -d "$1"; then du -sk "$1"; else printf "0\\tmissing\\n"; fi', 'sh', path).split(/\s+/)[0]) * 1024;
   return { lokiBytes: size('/loki'), tempoBytes: size('/tempo'),
@@ -219,6 +227,8 @@ try {
   await waitFor(async () => (await Promise.all(cohorts.map(c => logPresent(loki, c)))).every(v => v === true),
     60000, 'all historical logs after seed restart');
   await diagnoseLogQueryPaths(loki, 'persisted seed baseline');
+  const beforeStorage = readLokiInventory();
+  console.log(JSON.stringify({ lokiInventory: 'persisted-seed-baseline', inventory: beforeStorage }));
   stage('enforce configured 24-hour retention');
   configure(true);
   compose('restart', 'loki', 'tempo');
@@ -226,14 +236,16 @@ try {
   await waitFor(async () => (await request(loki + '/ready'))?.ok && (await request(tempo + '/ready'))?.ok,
     60000, 'retention services restarted');
   const retentionStart = performance.now();
-  let after, evidence;
+  let after, evidence, afterStorage, storageEvidence;
   let retentionVerified = false, blockPresent, retentionError;
   try {
     await waitFor(async () => {
       after = await readings(loki, tempo);
       evidence = { logs: classifyRetention(before.logs, after.logs), traces: classifyRetention(before.traces, after.traces) };
       blockPresent = cohorts.map(c => blockFor(c.timeMs));
-      return evidence.logs.verified && evidence.traces.verified &&
+      afterStorage = readLokiInventory();
+      storageEvidence = classifyLokiStorage(beforeStorage, afterStorage);
+      return evidence.logs.verified && evidence.traces.verified && storageEvidence.verified &&
         !blockPresent[0] && !blockPresent[1] && blockPresent[2];
     }, 360000, 'retention boundary and retained cohort');
     retentionVerified = true;
@@ -241,6 +253,8 @@ try {
     if (error.message !== 'Timed out: retention boundary and retained cohort') throw error;
     retentionError = error;
   }
+  console.log(JSON.stringify({ lokiInventory: 'automatic-retention-observation',
+    inventory: afterStorage, storageEvidence }));
   const compacted = measure();
   await diagnoseLogQueryPaths(loki, 'after bounded retention observation');
   // No raw log lines, tenant labels, paths, or arbitrary metric dimensions:
@@ -277,6 +291,24 @@ try {
     growthSinceEmpty: { logBytes: seeded.lokiBytes - empty.lokiBytes, traceBytes: seeded.tempoBytes - empty.tempoBytes },
     changeAfterCompaction: { logBytes: compacted.lokiBytes - seeded.lokiBytes, traceBytes: compacted.tempoBytes - seeded.tempoBytes }
   }));
+
+  // This conditional restart only diagnoses residual reads when matching expired
+  // persisted objects are absent. The automatic retention result above is final;
+  // restart success cannot turn its red result green. Do not remove any files.
+  if (storageEvidence?.oldAbsent && after?.logs.slice(0, 2).some(v => v === true)) {
+    stage('diagnostic-only disposable Loki restart');
+    try {
+      compose('restart', 'loki');
+      loki = endpoint('loki', 3100);
+      await waitFor(async () => (await request(loki + '/ready'))?.ok, 60000, 'diagnostic loki restarted');
+      await diagnoseLogQueryPaths(loki, 'after diagnostic restart');
+      const restartedStorage = readLokiInventory();
+      console.log(JSON.stringify({ lokiInventory: 'diagnostic-restart', inventory: restartedStorage,
+        storageEvidence: classifyLokiStorage(beforeStorage, restartedStorage) }));
+    } catch {
+      console.log(JSON.stringify({ lokiInventory: 'diagnostic-restart', unavailable: true }));
+    }
+  }
 
   stage('same active bounded disk exhaust and release');
   const container = compose('ps', '-q', 'tempo');
