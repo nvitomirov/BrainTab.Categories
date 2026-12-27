@@ -1,0 +1,32 @@
+name: Monitoring failure rehearsal
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/monitoring-failure-rehearsal.yml'
+      - 'scripts/test-monitoring-failures.mjs'
+      - 'scripts/monitoring-failure-probe.mjs'
+      - 'tests/monitoring-failure-probe.test.mjs'
+permissions:
+  contents: read
+jobs:
+  failures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DEPLOY_REVISION: ${{ github.sha }}
+      BRAINTAB_TEST_IMAGE: categories-observability-failure:test
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+      - run: npm ci --prefix src/BrainTab.Categories.Web
+      - run: node --check scripts/test-monitoring-failures.mjs
+      - run: node --test tests/monitoring-failure-probe.test.mjs
+      - name: Build isolated candidate
+        run: docker build --build-arg "BUILD_REVISION=$DEPLOY_REVISION" -f docker/render/Dockerfile -t "$BRAINTAB_TEST_IMAGE" .
+      - name: Exercise bounded storage, store and scrape outage with game recovery
+        run: node scripts/test-monitoring-failures.mjs
