@@ -208,7 +208,18 @@ try {
   const seeded = measure();
   console.log(JSON.stringify({ seedAgesHours: [26,24,22], before, empty, seeded }));
 
-  // Force a graceful writer shutdown to finish the TSDB head and ship the\n  // index before enabling retention; confirm all original cohorts survived.\n  // Loki's normal head rotation is 15 minutes, longer than this CI job.\n  stage('persist and reopen Loki index under seed policy');\n  compose('stop', '-t', '60', 'loki');\n  compose('start', 'loki');\n  loki = endpoint('loki', 3100);\n  await waitFor(async () => (await request(loki + '/ready'))?.ok, 60000, 'seed loki restarted');\n  await waitFor(async () => (await Promise.all(cohorts.map(c => logPresent(loki, c)))).every(v => v === true),\n    60000, 'all historical logs after seed restart');\n  stage('enforce configured 24-hour retention');
+  // Force a graceful writer shutdown to finish the TSDB head and ship the
+  // index before enabling retention; confirm all original cohorts survived.
+  // Loki's normal head rotation is 15 minutes, longer than this CI job.
+  stage('persist and reopen Loki index under seed policy');
+  compose('stop', '-t', '60', 'loki');
+  compose('start', 'loki');
+  loki = endpoint('loki', 3100);
+  await waitFor(async () => (await request(loki + '/ready'))?.ok, 60000, 'seed loki restarted');
+  await waitFor(async () => (await Promise.all(cohorts.map(c => logPresent(loki, c)))).every(v => v === true),
+    60000, 'all historical logs after seed restart');
+  await diagnoseLogQueryPaths(loki, 'persisted seed baseline');
+  stage('enforce configured 24-hour retention');
   configure(true);
   compose('restart', 'loki', 'tempo');
   loki = endpoint('loki', 3100); tempo = endpoint('tempo', 3200);
