@@ -60,6 +60,12 @@ services:
       - ../observability/grafana/provisioning/dashboards/dashboards.yaml:/etc/grafana/provisioning/dashboards/dashboards.yaml:ro
       - ../observability/grafana/dashboards/worker-latency.json:/var/lib/grafana/dashboards/worker-latency.json:ro
       - ../observability/grafana/dashboards/postgres-pool.json:/var/lib/grafana/dashboards/postgres-pool.json:ro
+      - ../observability/grafana/dashboards/pilot-system.json:/var/lib/grafana/dashboards/pilot-system.json:ro
+      - ../observability/grafana/dashboards/pilot-game.json:/var/lib/grafana/dashboards/pilot-game.json:ro
+      - ../observability/grafana/dashboards/pilot-api.json:/var/lib/grafana/dashboards/pilot-api.json:ro
+      - ../observability/grafana/dashboards/pilot-signalr.json:/var/lib/grafana/dashboards/pilot-signalr.json:ro
+      - ../observability/grafana/dashboards/pilot-database.json:/var/lib/grafana/dashboards/pilot-database.json:ro
+      - ../observability/grafana/dashboards/pilot-workers.json:/var/lib/grafana/dashboards/pilot-workers.json:ro
       - grafana-data:/var/lib/grafana
 
 networks:
