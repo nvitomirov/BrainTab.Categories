@@ -1,0 +1,159 @@
+import { spawnSync } from 'node:child_process';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
+import { parseCpuStat, cpuStatDelta } from './profile-load.mjs';
+import { assessStage, productionTrialLimits } from './staged-load.mjs';
+import { summarizeLatency } from './load-recovery.mjs';
+
+const sha=/^[0-9a-f]{40}$/;
+const imageId=/^sha256:[0-9a-f]{64}$/;
+export function cpuComparisonPlan(){
+  return [1,2].map(cpuQuota=>({cpuQuota,rooms:40,rampMs:40000,durationMs:120000,memoryBytes:productionTrialLimits.memoryBytes}));
+}
+export function comparisonConfig(env){
+  if(env.LOAD_CPU_COMPARISON!=='yes')return null;
+  if(env.LOAD_CPU_COMPARE_PR!=='118'||env.LOAD_DISPOSABLE!=='yes'||env.LOAD_GUARDED!=='yes'||
+      env.LOAD_ROOMS!=='40'||env.LOAD_RAMP_MS!=='40000'||env.LOAD_DURATION_MS!=='120000'||env.LOAD_SPIKE_ROOMS!=='0'||
+      !['1','2'].includes(env.LOAD_CPU_LIMIT)||env.LOAD_PROFILE==='yes')throw new Error('Exact isolated CPU comparison configuration required');
+  return cpuComparisonPlan()[Number(env.LOAD_CPU_LIMIT)-1];
+}
+export function parseComparisonCgroup(text,cpuQuota){
+  if(![1,2].includes(cpuQuota))throw new Error('Invalid CPU comparison quota');
+  const [quota,...stats]=String(text).trim().split(/\r?\n/);
+  const statistics=parseCpuStat(stats.join('\n'),quota,cpuQuota);
+  const [quotaUsec,periodUsec]=quota.trim().split(/\s+/).map(Number);
+  return {quotaUsec,periodUsec,cpuQuota,statistics};
+}
+export function normalizeCpuPercent(raw,cpuQuota){
+  return Number.isFinite(raw)&&raw>=0&&[1,2].includes(cpuQuota)?raw/cpuQuota:null;
+}
+const compatibleQuota=(x,cpu)=>x?.cpuQuota===cpu&&Number.isSafeInteger(x.periodUsec)&&x.periodUsec>0&&
+  Number.isSafeInteger(x.quotaUsec)&&x.quotaUsec===cpu*x.periodUsec&&
+  ['usageUsec','periods','throttledPeriods','throttledUsec'].every(k=>Number.isSafeInteger(x.statistics?.[k])&&x.statistics[k]>=0)&&
+  x.statistics.throttledPeriods<=x.statistics.periods;
+const steady=(x,rooms)=>x?.progressBefore?.phase==='steady'&&x.progressAfter?.phase==='steady'&&x.progressBefore.activeRooms===rooms&&x.progressAfter.activeRooms===rooms&&
+  Number.isSafeInteger(x.progressAfter.commandsAttempted)&&x.progressAfter.commandsAttempted>=0;
+function summarizeWindow(samples,cpuQuota,predicate){
+  const observed=Array.isArray(samples)?samples.filter(x=>predicate(x)&&compatibleQuota(x.cgroup,cpuQuota)&&Number.isFinite(x.elapsedMs)&&normalizeCpuPercent(x.api?.cpuPercent,cpuQuota)!==null):[];
+  if(observed.length<2)return null;
+  const first=observed[0],last=observed.at(-1);
+  if(observed.some((x,i)=>i>0&&(x.elapsedMs<=observed[i-1].elapsedMs||!cpuStatDelta(observed[i-1].cgroup.statistics,x.cgroup.statistics))))return null;
+  const cgroupWindowMs=(last.cgroup.observedAtMonotonicMs??last.elapsedMs)-(first.cgroup.observedAtMonotonicMs??first.elapsedMs);
+  const throughputWindowMs=(last.progressAfterElapsedMs??last.elapsedMs)-(first.progressAfterElapsedMs??first.elapsedMs);
+  const delta=cpuStatDelta(first.cgroup.statistics,last.cgroup.statistics);
+  const attemptedCommands=last.progressAfter.commandsAttempted-first.progressAfter.commandsAttempted;
+  if(!delta||cgroupWindowMs<=0||throughputWindowMs<=0||attemptedCommands<0)return null;
+  return {sampleCount:observed.length,windowMs:throughputWindowMs,cgroupWindowMs,attemptedCommands,attemptedCommandsPerSecond:attemptedCommands/(throughputWindowMs/1000),
+    phases:[...new Set(observed.map(x=>x.progressAfter.phase))],cgroupDelta:delta,throttledPeriodPercent:delta.periods?100*delta.throttledPeriods/delta.periods:null,
+    cgroupQuotaUtilizationPercent:100*delta.usageUsec/(cgroupWindowMs*1000*cpuQuota),
+    dockerQuotaPercent:summarizeLatency(observed.map(x=>normalizeCpuPercent(x.api.cpuPercent,cpuQuota))),
+    dockerRawPercent:summarizeLatency(observed.map(x=>x.api.cpuPercent))};
+}
+export function summarizeSteadyWindow(samples,cpuQuota,rooms){
+  return summarizeWindow(samples,cpuQuota,x=>steady(x,rooms));
+}
+export function summarizeObservedWindow(samples,cpuQuota){
+  return summarizeWindow(samples,cpuQuota,x=>['ramp','steady'].includes(x?.progressBefore?.phase)&&x.progressBefore.phase===x.progressAfter?.phase&&
+    Number.isSafeInteger(x.progressAfter.commandsAttempted)&&x.progressAfter.commandsAttempted>=0);
+}
+function identityValid(lane,report,revision){
+  const c=report?.configuration,x=report?.comparison;
+  return report?.revision===revision&&c?.rooms===lane.rooms&&c.playersPerRoom===4&&c.spikeRooms===0&&
+    c.durationMs===lane.durationMs&&c.rampMs===lane.rampMs&&c.apiCpuLimit===lane.cpuQuota&&c.apiMemoryLimitBytes===lane.memoryBytes&&
+    Number.isSafeInteger(c.logicalCpus)&&c.logicalCpus>=lane.cpuQuota&&Number.isFinite(c.totalMemoryBytes)&&c.totalMemoryBytes>0&&
+    x?.requestedCpu===lane.cpuQuota&&x.dockerNanoCpus===lane.cpuQuota*1000000000&&x.dockerMemoryBytes===lane.memoryBytes&&
+    imageId.test(x.apiImageId??'')&&imageId.test(x.databaseImageId??'')&&x.connectionPoolMax===30&&x.profilerEnabled===false&&compatibleQuota(x.initialCgroup,lane.cpuQuota);
+}
+function matchingControls(a,b){
+  return a?.comparison?.apiImageId===b?.comparison?.apiImageId&&a?.comparison?.databaseImageId===b?.comparison?.databaseImageId&&
+    a?.configuration?.logicalCpus===b?.configuration?.logicalCpus&&a?.configuration?.totalMemoryBytes===b?.configuration?.totalMemoryBytes&&
+    a?.configuration?.database===b?.configuration?.database&&a?.comparison?.connectionPoolMax===b?.comparison?.connectionPoolMax;
+}
+function safeLoadAbort(report){
+  const s=report?.scenarios?.[0];
+  if(report?.complete!==false||!Array.isArray(s?.integrityViolations)||s.integrityViolations.length||
+      ![s.commands,s.recoveries].every(g=>Number.isSafeInteger(g?.attempted)&&Number.isSafeInteger(g.succeeded)&&Number.isSafeInteger(g.expected)&&g.succeeded>=0&&g.attempted>=g.succeeded&&g.expected>=g.attempted)||
+      !Array.isArray(s.errors))return null;
+  const generic=e=>e?.kind==='scenario'&&(e.reason==='one-or-more-rooms-failed'||(e.reason==='recovery-or-load-failed'&&e.stage==='baseline'&&!e.sqlState&&!Number.isInteger(e.exitCode)));
+  const performance=e=>['commands','recoveries'].includes(e?.kind)&&['timeout','failed'].includes(e.reason)&&
+    (e.status===undefined||[429,500,502,503,504].includes(e.status));
+  if(!s.errors.every(e=>generic(e)||performance(e)))return null;
+  if(['sustained-api-cpu','sustained-database-locks'].includes(report.guardReason))return 'capacity-aborted';
+  if(report.guardReason==='scenario-error'&&s.errors.some(performance))return 'load-aborted';
+  return null;
+}
+const maxNumeric=values=>{const n=values.filter(Number.isFinite);return n.length?Math.max(...n):null;};
+function evidenceFor(lane,r){
+  if(!r)return null;
+  const s=r.scenarios?.[0]??{},o=r.observed??{},samples=Array.isArray(r.resources?.samples)?r.resources.samples:[];
+  const series=key=>samples.map(x=>x[key]?.cpuPercent).filter(n=>Number.isFinite(n)&&n>=0);
+  const cgroupSamples=samples.filter(x=>compatibleQuota(x.cgroup,lane.cpuQuota));
+  return {configuration:r.configuration,comparison:r.comparison,
+    observed:{maxConcurrentRooms:o.maxConcurrentRooms,steadyDurationMs:o.steadyDurationMs,completedRounds:o.completedRounds,
+      commandsPerSecond:o.commandsPerSecond,elapsedMs:o.elapsedMs,reconnectCohortSize:o.reconnectCohortSize,restart:o.restart,
+      restartDurationMs:o.restartDurationMs,pendingOutbox:o.pendingOutbox,pendingOutboxDeliveryMs:o.pendingOutboxDeliveryMs,deadlineTransitions:o.deadlineTransitions},
+    commands:s.commands,recoveries:s.recoveries,latencySummary:s.latencySummary,missingLatency:s.missingLatency,errors:s.errors,integrityViolations:s.integrityViolations,
+    resources:{samples:samples.length,cgroupSamples:cgroupSamples.length,missing:r.resources?.missing,
+      rawDockerApiCpuPercent:summarizeLatency(series('api')),quotaNormalizedApiCpuPercent:summarizeLatency(series('api').map(n=>normalizeCpuPercent(n,lane.cpuQuota))),
+      databaseCpuPercent:summarizeLatency(series('database')),apiPeakMemoryBytes:maxNumeric(samples.map(x=>x.api?.memoryBytes)),
+      databasePeakMemoryBytes:maxNumeric(samples.map(x=>x.database?.memoryBytes)),peakDatabaseConnections:maxNumeric(samples.map(x=>x.databaseActivity?.connections)),
+      peakDatabaseLockWaiters:maxNumeric(samples.map(x=>x.databaseActivity?.lockWaiters)),
+      steadyWindow:summarizeSteadyWindow(samples,lane.cpuQuota,lane.rooms),observedLoadWindow:summarizeObservedWindow(samples,lane.cpuQuota)},
+    appComponentMetrics:{available:false,reason:'in-process meters have no network exporter in this image; no instrumentation or exporter added'}};
+}
+export async function runCpuComparison({revision,headSha,execute,checkpoint,now=Date.now,deadlineMs}){
+  if(!sha.test(revision)||!sha.test(headSha))throw new Error('Exact isolated comparison revision and source head required');
+  const started=now(),deadline=Math.min(deadlineMs??started+18*60000,started+18*60000);
+  const output={schemaVersion:1,revision,headSha,lanes:[],activeCpu:null,stopReason:null,bothWorkloadsComplete:false,bothTargetsPassed:false,
+    matchingControls:false,interpretation:'observed windows only; no hosted capacity conclusion'};
+  checkpoint(output);
+  let first;
+  for(const lane of cpuComparisonPlan()){
+    const remaining=deadline-now();
+    if(remaining<lane.rampMs+lane.durationMs+180000){output.stopReason='insufficient-time-budget';break;}
+    output.activeCpu=lane.cpuQuota;checkpoint(output);
+    let result;
+    try{result=await execute(lane,Math.min(remaining,420000));}catch{result={exitCode:null,report:null};}
+    const r=result?.report,identity=identityValid(lane,r,revision);
+    const evidence=evidenceFor(lane,r);
+    const cleanup=r?.comparison?.cleanup?.verified===true;
+    const integrity=Array.isArray(r?.scenarios?.[0]?.integrityViolations)&&r.scenarios[0].integrityViolations.length===0;
+    const assessment=identity?assessStage(lane,r,revision,{apiCpuQuota:lane.cpuQuota,requireCgroup:true}):'invalid-or-missing-lane-identity';
+    const safeAbort=identity&&cleanup&&integrity&&result?.exitCode===1?safeLoadAbort(r):null;
+    const complete=identity&&cleanup&&integrity&&r.complete===true&&result?.exitCode===0;
+    const passed=complete&&!assessment&&Boolean(evidence?.resources.steadyWindow);
+    let status=passed?'passed':safeAbort??(complete?'target-or-evidence-failed':'failed');
+    const reason=passed?null:!identity?'invalid-or-missing-lane-identity':!cleanup?'cleanup-not-verified':!integrity?'integrity-not-verified':assessment??(complete?'missing-steady-cgroup-window':'lane-process-failed');
+    output.lanes.push({...lane,status,reason,processExit:result?.exitCode??null,cleanupVerified:cleanup,workloadComplete:complete,targetsPassed:passed,evidence});
+    output.activeCpu=null;
+    if(!first)first=r;
+    else output.matchingControls=identity&&matchingControls(first,r);
+    checkpoint(output);
+    const safeCompleted=complete&&(!assessment||['latency-target-or-evidence','deadline-target-or-evidence'].includes(assessment))&&Boolean(evidence?.resources.steadyWindow);
+    if(!safeAbort&&!safeCompleted){output.stopReason=reason??'lane-safety-failure';break;}
+    if(lane.cpuQuota===2&&!output.matchingControls){output.stopReason='runner-or-image-controls-mismatch';break;}
+  }
+  output.bothWorkloadsComplete=output.lanes.length===2&&output.matchingControls&&output.lanes.every(x=>x.workloadComplete);
+  output.bothTargetsPassed=output.bothWorkloadsComplete&&output.lanes.every(x=>x.targetsPassed);
+  checkpoint(output);
+  return output;
+}
+if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
+  if(process.env.LOAD_CPU_COMPARE_PR!=='118'||process.env.LOAD_DISPOSABLE!=='yes'||!sha.test(process.env.LOAD_HEAD_SHA??'')||!sha.test(process.env.DEPLOY_REVISION??''))throw new Error('Exact isolated CPU comparison opt-in required');
+  const started=Number(process.env.LOAD_CPU_JOB_STARTED_MS);
+  if(!Number.isSafeInteger(started)||started>Date.now()||Date.now()-started>20*60000)throw new Error('Invalid comparison job start');
+  const result=await runCpuComparison({revision:process.env.DEPLOY_REVISION,headSha:process.env.LOAD_HEAD_SHA,deadlineMs:started+20*60000,
+    checkpoint:r=>{writeFileSync('load-report-cpu-comparison.json',JSON.stringify(r,null,2)+'\n');console.log('CPU comparison checkpoint: '+JSON.stringify(r));},
+    execute:(lane,timeout)=>{
+      const reportFile='load-report-cpu-'+lane.cpuQuota+'.json';
+      if(existsSync(reportFile))throw new Error('Existing lane report');
+      const proc=spawnSync(process.execPath,['scripts/test-load-recovery.mjs'],{stdio:'inherit',timeout,killSignal:'SIGKILL',
+        env:{...process.env,LOAD_ROOMS:String(lane.rooms),LOAD_DURATION_MS:String(lane.durationMs),LOAD_RAMP_MS:String(lane.rampMs),LOAD_SPIKE_ROOMS:'0',LOAD_GUARDED:'yes',
+          LOAD_PROFILE:'no',LOAD_CPU_COMPARISON:'yes',LOAD_CPU_LIMIT:String(lane.cpuQuota),LOAD_QUIET_REPORT:'yes',LOAD_REPORT:reportFile}});
+      let report=null;try{report=JSON.parse(readFileSync(reportFile,'utf8'));}catch{}
+      return {exitCode:proc.status,report};
+    }
+  });
+  console.log('CPU comparison result: '+JSON.stringify(result));
+  if(!result.bothTargetsPassed)process.exitCode=1;
+}

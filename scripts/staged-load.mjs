@@ -10,13 +10,22 @@ export function stagedTrialPlan(){
 }
 const validSample=sample=>['api','database'].every(k=>sample?.[k] && ['cpuPercent','memoryBytes','memoryLimitBytes'].every(f=>Number.isFinite(sample[k][f])&&sample[k][f]>=0)&&sample[k].memoryLimitBytes>0) &&
   Number.isSafeInteger(sample?.databaseActivity?.connections)&&sample.databaseActivity.connections>=0&&Number.isSafeInteger(sample?.databaseActivity?.lockWaiters)&&sample.databaseActivity.lockWaiters>=0;
-export function createResourceGuard(){
+function validGuardSample(sample,apiCpuQuota,requireCgroup){
+  if(!validSample(sample))return false;
+  if(!requireCgroup)return true;
+  const c=sample.cgroup,s=c?.statistics;
+  return c?.cpuQuota===apiCpuQuota&&Number.isSafeInteger(c.periodUsec)&&c.periodUsec>0&&Number.isSafeInteger(c.quotaUsec)&&c.quotaUsec===apiCpuQuota*c.periodUsec&&
+    ['usageUsec','periods','throttledPeriods','throttledUsec'].every(k=>Number.isSafeInteger(s?.[k])&&s[k]>=0)&&s.throttledPeriods<=s.periods;
+}
+export function createResourceGuard({apiCpuQuota=1,requireCgroup=false}={}){
+  if(![1,2].includes(apiCpuQuota)||typeof requireCgroup!=='boolean')throw new Error('Invalid resource guard quota');
+  const valid=s=>validGuardSample(s,apiCpuQuota,requireCgroup);
   const counts={}; let reason=null;
   const predicates={
-    'missing-resource-telemetry':s=>!validSample(s),
-    'sustained-api-cpu':s=>validSample(s)&&s.api.cpuPercent>=95,
-    'sustained-api-memory':s=>validSample(s)&&s.api.memoryBytes/s.api.memoryLimitBytes>=.9,
-    'sustained-database-locks':s=>validSample(s)&&s.databaseActivity.lockWaiters>0
+    'missing-resource-telemetry':s=>!valid(s),
+    'sustained-api-cpu':s=>valid(s)&&s.api.cpuPercent/apiCpuQuota>=95,
+    'sustained-api-memory':s=>valid(s)&&s.api.memoryBytes/s.api.memoryLimitBytes>=.9,
+    'sustained-database-locks':s=>valid(s)&&s.databaseActivity.lockWaiters>0
   };
   return {
     observe(sample){
@@ -30,11 +39,11 @@ export function createResourceGuard(){
   };
 }
 
-export function assessStage(stage,report,revision){
+export function assessStage(stage,report,revision,{apiCpuQuota=productionTrialLimits.cpu,requireCgroup=false}={}){
   if(!report||report.complete!==true)return report?.guardReason||'missing-or-incomplete-report';
   if(report.revision!==revision)return 'wrong-revision';
   const c=report.configuration;
-  if(c?.rooms!==stage.rooms||c?.durationMs!==stage.durationMs||c?.apiCpuLimit!==productionTrialLimits.cpu||c?.apiMemoryLimitBytes!==productionTrialLimits.memoryBytes)return 'wrong-stage-configuration';
+  if(c?.rooms!==stage.rooms||c?.durationMs!==stage.durationMs||c?.apiCpuLimit!==apiCpuQuota||c?.apiMemoryLimitBytes!==productionTrialLimits.memoryBytes)return 'wrong-stage-configuration';
   if(report.observed?.maxConcurrentRooms!==stage.rooms||(!Number.isFinite(report.observed?.steadyDurationMs)||report.observed.steadyDurationMs<stage.durationMs)||!(report.observed.completedRounds>=stage.rooms))return 'missing-steady-plateau';
   const s=report.scenarios?.[0];
   if(s?.complete!==true||!Array.isArray(s.errors)||s.errors.length||!Array.isArray(s.integrityViolations)||s.integrityViolations.length)return 'scenario-error';
@@ -49,8 +58,9 @@ export function assessStage(stage,report,revision){
   if(!Array.isArray(s.transitionLatencyMs)||s.transitionLatencyMs.length!==s.latencySummary.transition.count||s.transitionLatencyMs.some(ms=>!Number.isFinite(ms)||ms>5000))return 'deadline-target-or-evidence';
   const samples=report.resources?.samples;
   const minimum=Math.max(2,Math.floor(stage.durationMs/15000));
-  if(!Array.isArray(samples)||samples.filter(validSample).length<minimum||samples.filter(validSample).length/samples.length<.8)return 'missing-resource-telemetry';
-  const guard=createResourceGuard();
+  const valid=s=>validGuardSample(s,apiCpuQuota,requireCgroup);
+  if(!Array.isArray(samples)||samples.filter(valid).length<minimum||samples.filter(valid).length/samples.length<.8)return 'missing-resource-telemetry';
+  const guard=createResourceGuard({apiCpuQuota,requireCgroup});
   samples.forEach(s=>guard.observe(s));
   if(guard.reason())return guard.reason();
   return null;

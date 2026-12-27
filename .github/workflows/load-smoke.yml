@@ -8,6 +8,7 @@ on:
       - 'scripts/load-recovery.mjs'
       - 'scripts/staged-load.mjs'
       - 'scripts/profile-load.mjs'
+      - 'scripts/cpu-comparison.mjs'
       - 'scripts/test-load-recovery.mjs'
       - 'tests/load-recovery.test.mjs'
       - '.github/workflows/load-smoke.yml'
@@ -161,3 +162,35 @@ jobs:
         run: node scripts/profile-load.mjs
       # Only bounded numeric/method-name summaries are retained in job logs.
       # Raw trace and counter files are confined to a temporary diagnostics sidecar.
+
+  cpu-comparison:
+    if: >-
+      ${{ github.event_name == 'pull_request'
+          && github.event.action == 'edited'
+          && github.event.pull_request.number == 118
+          && github.event.pull_request.head.repo.full_name == github.repository
+          && github.event.pull_request.head.ref == 'chore/isolated-load-recovery'
+          && github.event.changes.body.from != null
+          && !contains(github.event.changes.body.from, format('<!-- isolated-load-cpu-compare:{0} -->', github.event.pull_request.head.sha))
+          && contains(github.event.pull_request.body, format('<!-- isolated-load-cpu-compare:{0} -->', github.event.pull_request.head.sha)) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      DEPLOY_REVISION: ${{ github.sha }}
+      LOAD_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      LOAD_CPU_COMPARE_PR: '118'
+      LOAD_DISPOSABLE: 'yes'
+    steps:
+      - run: echo "LOAD_CPU_JOB_STARTED_MS=$(date +%s%3N)" >> "$GITHUB_ENV"
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+      - run: node --test tests/load-recovery.test.mjs
+      - run: npm ci --prefix src/BrainTab.Categories.Web
+      - run: docker build --build-arg "BUILD_REVISION=$DEPLOY_REVISION" -f docker/render/Dockerfile -t categories-load:test .
+      - name: Sequential one and two CPU isolated workloads
+        run: node scripts/cpu-comparison.mjs
+      # Only bounded aggregate evidence checkpoints are retained in job logs.

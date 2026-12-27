@@ -9,9 +9,9 @@ import { summarizeLatency } from './load-recovery.mjs';
 const exec=promisify(execFile);
 const sha=/^[0-9a-f]{40}$/;
 export function profilerPlan(){return [{rooms:20,rampMs:20000,durationMs:120000},{rooms:40,rampMs:40000,durationMs:120000}];}
-export function parseCpuStat(text,quota){
+export function parseCpuStat(text,quota,expectedCpu=1){
   const [capacity,period]=quota.trim().split(/\s+/).map(Number);
-  if(!Number.isSafeInteger(capacity)||!Number.isSafeInteger(period)||capacity!==period||period<=0)throw new Error('Expected one-CPU quota');
+  if(!Number.isSafeInteger(capacity)||!Number.isSafeInteger(period)||![1,2].includes(expectedCpu)||capacity!==period*expectedCpu||period<=0)throw new Error('Unexpected CPU quota');
   const allowed={usage_usec:'usageUsec',nr_periods:'periods',nr_throttled:'throttledPeriods',throttled_usec:'throttledUsec'};
   const result={};
   for(const line of text.trim().split(/\r?\n/)){

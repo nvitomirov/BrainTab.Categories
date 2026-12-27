@@ -6,11 +6,14 @@ import { createServer } from 'node:net';
 import { eventually } from './smoke-render.mjs';
 import { isReady } from './deploy-render.mjs';
 import { createProfiler } from './profile-load.mjs';
+import { comparisonConfig, parseComparisonCgroup } from './cpu-comparison.mjs';
 import { createResourceGuard } from './staged-load.mjs';
 import { parseConfiguration, runLoad, pendingGateSql, pendingGateEnableSql, pendingGateReleaseSql, loopbackBinding, parseDockerSample, parseDatabaseSample } from './load-recovery.mjs';
 
 const revision = process.env.DEPLOY_REVISION;
 assert.match(revision || '', /^[0-9a-f]{40}$/);
+const comparisonLane=comparisonConfig(process.env);
+const apiCpuQuota=comparisonLane?.cpuQuota??1;
 const image = 'categories-load:test';
 const prefix = 'categories-load-' + crypto.randomUUID().slice(0,12);
 const db = prefix + '-db', api = prefix + '-api';
@@ -18,13 +21,14 @@ const password = crypto.randomUUID(), connection = 'Host=postgres;Database=postg
 const docker = (...args) => execFileSync('docker', args, {encoding:'utf8', timeout:120_000});
 const execAsync=promisify(execFile);
 const dockerAsync=async(...args)=>(await execAsync('docker',args,{encoding:'utf8',timeout:4000,maxBuffer:65536})).stdout;
-function resourceSampler(guard,profiler) {
+function resourceSampler(guard,profiler,comparisonObserver) {
   const samples=[],started=performance.now();
   let timer, active=true, current=Promise.resolve();
   const sample=async()=>{
     const observation={elapsedMs:performance.now()-started,harnessRssBytes:process.memoryUsage().rss,api:null,database:null,databaseActivity:null};
+    if(comparisonObserver)observation.progressBefore=comparisonObserver.sampleProgress();
     const results=await Promise.allSettled([dockerAsync('stats','--no-stream','--format','{{json .}}',api,db),
-      dockerAsync('exec',db,'psql','-U','postgres','-Atc',"SELECT count(*),count(*) FILTER (WHERE wait_event_type='Lock') FROM pg_stat_activity WHERE datname=current_database() AND backend_type='client backend' AND pid<>pg_backend_pid()"),...(profiler?[profiler.cgroup()]:[])]);
+      dockerAsync('exec',db,'psql','-U','postgres','-Atc',"SELECT count(*),count(*) FILTER (WHERE wait_event_type='Lock') FROM pg_stat_activity WHERE datname=current_database() AND backend_type='client backend' AND pid<>pg_backend_pid()"),...((profiler||comparisonObserver)?[(profiler??comparisonObserver).cgroup()]:[])]);
     if(results[0].status==='fulfilled') {
       try {
         const rows=results[0].value.trim().split(/\r?\n/).map(line=>JSON.parse(line));
@@ -36,13 +40,14 @@ function resourceSampler(guard,profiler) {
     }
     if(results[1].status==='fulfilled') {try {observation.databaseActivity=parseDatabaseSample(results[1].value);} catch { /* unavailable */ }}
     if(profiler){observation.cgroup=results[2]?.status==='fulfilled'?results[2].value:null;observation.progress=profiler.sampleProgress();}
+    if(comparisonObserver){observation.cgroup=results[2]?.status==='fulfilled'?results[2].value:null;observation.progressAfter=comparisonObserver.sampleProgress();observation.progressAfterElapsedMs=performance.now()-started;}
     samples.push(observation);
     guard?.observe(observation);
     if(active) timer=setTimeout(tick,5000);
   };
   function tick(){current=sample();}
   tick();
-  return async()=>{active=false;clearTimeout(timer);await current;const missing=Object.fromEntries(['api','database','databaseActivity'].map(k=>[k,samples.filter(s=>s[k]===null).length]));return {intervalAfterSampleMs:5000,samples,missing};};
+  return async()=>{active=false;clearTimeout(timer);await current;const missing=Object.fromEntries(['api','database','databaseActivity',...(comparisonObserver?['cgroup']:[])].map(k=>[k,samples.filter(s=>s[k]===null).length]));return {intervalAfterSampleMs:5000,samples,missing};};
 }
 const staged=(stage,action)=>Promise.resolve().then(action).catch(error=>{
   const sqlState=String(error.stderr??'').match(/(?:ERROR|FATAL):\s+([0-9A-Z]{5}):/)?.[1];
@@ -55,7 +60,7 @@ async function reservePort() {
   await new Promise((resolve,reject)=>listener.close(error=>error?reject(error):resolve()));
   return port;
 }
-let profiler;
+let profiler,comparisonReport,comparisonObserver,comparisonIdentity;
 try {
   docker('network','create',prefix);
   docker('run','-d','--name',db,'--network',prefix,'--network-alias','postgres','-e','POSTGRES_PASSWORD='+password,'postgres:17-alpine');
@@ -75,21 +80,39 @@ try {
     assert.ok(['20','40'].includes(process.env.LOAD_ROOMS));
     profiler=createProfiler({docker,api,image,prefix});
   }
-  docker('run','-d','--name',api,'--network',prefix,'--memory','512m','--cpus','1',
+  docker('run','-d','--name',api,'--network',prefix,'--memory','512m','--cpus',String(apiCpuQuota),
     '-p',loopbackBinding(port),...env,...(profiler?.apiArgs??[]),image);
   const origin='http://127.0.0.1:'+port;
   assert.equal(docker('port',api,'8080/tcp').trim(),'127.0.0.1:'+port);
   await eventually(()=>isReady(origin,revision));
   const cfg=parseConfiguration({...process.env,LOAD_ORIGIN:origin,LOAD_DISPOSABLE:'yes'});
   cfg.apiMemoryLimitBytes=512*1024*1024;
-  cfg.apiCpuLimit=1;
+  cfg.apiCpuLimit=apiCpuQuota;
   cfg.database='postgres:17-alpine; disposable';
-  const guard=process.env.LOAD_GUARDED==='yes'?createResourceGuard():null;
+  const guard=process.env.LOAD_GUARDED==='yes'?createResourceGuard({apiCpuQuota,requireCgroup:Boolean(comparisonLane)}):null;
   if(profiler)await profiler.attach();
-  const stopSampling=resourceSampler(guard,profiler);
+  if(comparisonLane){
+    assert.equal(profiler,undefined,'No profiler in CPU comparison');
+    const [apiImageId,nanoCpus,memoryBytes]=docker('inspect','--format','{{.Image}}|{{.HostConfig.NanoCpus}}|{{.HostConfig.Memory}}',api).trim().split('|');
+    const databaseImageId=docker('inspect','--format','{{.Image}}',db).trim();
+    assert.match(apiImageId,/^sha256:[0-9a-f]{64}$/);assert.match(databaseImageId,/^sha256:[0-9a-f]{64}$/);
+    assert.equal(Number(nanoCpus),apiCpuQuota*1000000000);assert.equal(Number(memoryBytes),536870912);
+    const readCgroup=async()=>{
+      try{return {...parseComparisonCgroup(await dockerAsync('exec',api,'sh','-c','cat /sys/fs/cgroup/cpu.max; cat /sys/fs/cgroup/cpu.stat'),apiCpuQuota),observedAtMonotonicMs:performance.now()};}
+      catch{return null;}
+    };
+    const initialCgroup=await readCgroup();
+    assert.ok(initialCgroup,'Actual cgroup v2 CPU quota not verified');
+    comparisonIdentity={requestedCpu:apiCpuQuota,dockerNanoCpus:Number(nanoCpus),dockerMemoryBytes:Number(memoryBytes),apiImageId,databaseImageId,
+      connectionPoolMax:30,profilerEnabled:false,initialCgroup,cleanup:{verified:false}};
+    let reader=()=>({phase:'idle',activeRooms:0,commandsAttempted:0,completedRounds:0});
+    comparisonObserver={observe:callback=>{reader=callback;},steady:()=>{},sampleProgress:()=>reader(),cgroup:readCgroup};
+    console.log('CPU comparison quota verified: '+JSON.stringify(comparisonIdentity));
+  }
+  const stopSampling=resourceSampler(guard,profiler,comparisonObserver);
   let report;
   try { report=await runLoad(cfg,revision,{
-    guard,profiler,
+    guard,profiler:profiler??comparisonObserver,
     holdPending: async()=>{
       if(profiler)await profiler.finish();
       // This trigger exists only in the disposable database. Hold the next submit event regardless of dispatcher polling speed.
@@ -115,6 +138,7 @@ try {
     if(profiler)await profiler.finish();
     if(report){
       if(profiler)report.profile=profiler.profile;
+      if(comparisonLane){report.comparison=comparisonIdentity;comparisonReport=report;}
       report.resources=resources;
       if(guard?.reason()){report.guardReason=guard.reason();report.complete=false;}
     }
@@ -124,10 +148,42 @@ try {
   else console.log(JSON.stringify({complete:report.complete,guardReason:report.guardReason??null,observed:{maxConcurrentRooms:report.observed.maxConcurrentRooms,steadyDurationMs:report.observed.steadyDurationMs,completedRounds:report.observed.completedRounds}},null,2));
   assert.ok(report.complete,'One or more load/recovery invariants failed or measurement incomplete');
 } finally {
+  const anonymousVolumes=new Set();
+  let inventoryVerified=true;
   for (const name of [api,db]) {
-    try { docker('rm','-f',name); } catch { }
+    if(comparisonLane){
+      try{
+        if(docker('ps','-aq','--filter','name=^/'+name+'$').trim()){
+          const mounts=JSON.parse(docker('inspect','--format','{{json .Mounts}}',name));
+          if(!Array.isArray(mounts))throw new Error('Container volume inventory unavailable');
+          for(const mount of mounts.filter(x=>x.Type==='volume')){
+            if(!/^[0-9a-f]{64}$/.test(mount.Name??'')){inventoryVerified=false;continue;}
+            anonymousVolumes.add(mount.Name);
+          }
+        }
+      }catch{inventoryVerified=false;}
+    }
+    try { docker('rm',comparisonLane?'-fv':'-f',name); } catch { }
   }
   const diagnosticsClean=profiler?profiler.cleanup():true;
   try { docker('network','rm',prefix); } catch { }
+  if(comparisonLane){
+    let containersRemoved=false,networkRemoved=false,anonymousVolumesRemoved=false;
+    try{
+      containersRemoved=[api,db].every(name=>docker('ps','-aq','--filter','name=^/'+name+'$').trim()==='');
+      networkRemoved=!docker('network','ls','--format','{{.Name}}').trim().split(/\r?\n/).includes(prefix);
+      const volumes=docker('volume','ls','--format','{{.Name}}').trim().split(/\r?\n/);
+      anonymousVolumesRemoved=[...anonymousVolumes].every(name=>!volumes.includes(name));
+    }catch{}
+    const cleanup={verified:inventoryVerified&&containersRemoved&&networkRemoved&&anonymousVolumesRemoved,
+      inventoryVerified,containersRemoved,networkRemoved,anonymousVolumesRemoved,anonymousVolumeCount:anonymousVolumes.size};
+    console.log('CPU comparison cleanup: '+JSON.stringify(cleanup));
+    if(comparisonReport){
+      comparisonReport.comparison.cleanup=cleanup;
+      writeFileSync(process.env.LOAD_REPORT||'load-report.json',JSON.stringify(comparisonReport,null,2)+'\n');
+    }
+    assert.ok(cleanup.verified,'CPU comparison isolation cleanup not verified');
+  }
   if(profiler){console.log(JSON.stringify({diagnosticsCleanupVerified:diagnosticsClean}));assert.ok(diagnosticsClean,'Isolated diagnostic cleanup not verified');}
 }
+

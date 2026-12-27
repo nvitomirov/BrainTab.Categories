@@ -311,3 +311,104 @@ test('counter and trace file reads require explicit positive size within the bou
   assert.throws(()=>boundedOutputSize('not bytes',1024*1024));
 });
 
+
+
+import { cpuComparisonPlan, comparisonConfig, parseComparisonCgroup, normalizeCpuPercent, summarizeSteadyWindow, runCpuComparison } from '../scripts/cpu-comparison.mjs';
+test('CPU comparison is fixed at two sequential 160-player lanes with identical time and memory',()=>{
+  assert.deepEqual(cpuComparisonPlan(),[1,2].map(cpuQuota=>({cpuQuota,rooms:40,rampMs:40000,durationMs:120000,memoryBytes:536870912})));
+  const env={LOAD_CPU_COMPARISON:'yes',LOAD_CPU_COMPARE_PR:'118',LOAD_DISPOSABLE:'yes',LOAD_GUARDED:'yes',LOAD_ROOMS:'40',LOAD_RAMP_MS:'40000',LOAD_DURATION_MS:'120000',LOAD_SPIKE_ROOMS:'0',LOAD_CPU_LIMIT:'2'};
+  assert.equal(comparisonConfig(env).cpuQuota,2);
+  assert.equal(comparisonConfig({}),null);
+  assert.throws(()=>comparisonConfig({...env,LOAD_CPU_LIMIT:'3'}));
+  assert.throws(()=>comparisonConfig({...env,LOAD_PROFILE:'yes'}));
+  assert.throws(()=>comparisonConfig({...env,LOAD_ROOMS:'100'}));
+});
+test('actual two-core cgroup quota is verified separately from one-core default',()=>{
+  const stats='usage_usec 1000\nnr_periods 10\nnr_throttled 2\nthrottled_usec 100\n';
+  assert.equal(parseComparisonCgroup('200000 100000\n'+stats,2).cpuQuota,2);
+  assert.throws(()=>parseComparisonCgroup('100000 100000\n'+stats,2));
+  assert.throws(()=>parseCpuStat(stats,'200000 100000'));
+  assert.equal(normalizeCpuPercent(190,2),95);
+  assert.equal(normalizeCpuPercent(95,2),47.5);
+  assert.equal(normalizeCpuPercent(null,2),null);
+});
+test('normalized CPU guard keeps the same quota-relative threshold independently of two-core raw value',()=>{
+  const guard=createResourceGuard({apiCpuQuota:2,requireCgroup:true});
+  const sample=raw=>({...normalSample(),api:{...normalSample().api,cpuPercent:raw},cgroup:parseComparisonCgroup('200000 100000\nusage_usec 1000\nnr_periods 10\nnr_throttled 2\nthrottled_usec 100',2)});
+  for(let i=0;i<3;i++)guard.observe(sample(100));
+  assert.equal(guard.reason(),null);
+  for(let i=0;i<3;i++)guard.observe(sample(190));
+  assert.equal(guard.reason(),'sustained-api-cpu');
+  const missing=createResourceGuard({apiCpuQuota:2,requireCgroup:true});
+  for(let i=0;i<3;i++)missing.observe(normalSample());
+  assert.equal(missing.reason(),'missing-resource-telemetry');
+});
+const comparedSample=(cpu,n,phase='steady')=>{
+  const progress={phase,activeRooms:phase==='steady'?40:0,commandsAttempted:n*100,completedRounds:n};
+  return {...normalSample(n*5000),api:{...normalSample().api,cpuPercent:cpu*80,memoryBytes:100,memoryLimitBytes:536870912},
+    cgroup:parseComparisonCgroup((cpu*100000)+' 100000\nusage_usec '+(n*5000000)+'\nnr_periods '+(n*50)+'\nnr_throttled '+(n*10)+'\nthrottled_usec '+(n*1000000),cpu),
+    progressBefore:progress,progressAfter:progress};
+};
+test('matched steady sample windows preserve cgroup deltas, normalized CPU and attempted throughput',()=>{
+  const samples=[comparedSample(2,1,'ramp'),comparedSample(2,2),comparedSample(2,3),comparedSample(2,4,'recovery')];
+  const result=summarizeSteadyWindow(samples,2,40);
+  assert.equal(result.windowMs,5000);assert.equal(result.attemptedCommands,100);assert.equal(result.attemptedCommandsPerSecond,20);
+  assert.equal(result.cgroupDelta.throttledPeriods,10);assert.equal(result.throttledPeriodPercent,20);
+  assert.equal(result.cgroupQuotaUtilizationPercent,50);assert.equal(result.dockerQuotaPercent.p95,80);
+  assert.equal(summarizeSteadyWindow([comparedSample(2,1,'ramp')],2,40),null);
+});
+const comparisonFixture=(lane,abort=false)=>{
+  const r=stageReport(lane);
+  r.configuration={...r.configuration,apiCpuLimit:lane.cpuQuota,rampMs:lane.rampMs,playersPerRoom:4,spikeRooms:0,logicalCpus:4,totalMemoryBytes:16000000000,database:'postgres:17-alpine; disposable'};
+  r.comparison={requestedCpu:lane.cpuQuota,dockerNanoCpus:lane.cpuQuota*1000000000,dockerMemoryBytes:536870912,
+    apiImageId:'sha256:'+'a'.repeat(64),databaseImageId:'sha256:'+'b'.repeat(64),connectionPoolMax:30,profilerEnabled:false,
+    initialCgroup:comparedSample(lane.cpuQuota,1).cgroup,cleanup:{verified:true}};
+  r.resources={samples:Array.from({length:10},(_,i)=>comparedSample(lane.cpuQuota,i+1)),missing:{api:0,database:0,databaseActivity:0,cgroup:0}};
+  if(abort){
+    r.complete=false;r.guardReason='sustained-api-cpu';r.observed.steadyDurationMs=18000;
+    r.scenarios[0].complete=false;r.scenarios[0].commands={expected:110,attempted:100,succeeded:100};
+    r.scenarios[0].errors=[{kind:'scenario',reason:'one-or-more-rooms-failed'},{kind:'scenario',reason:'recovery-or-load-failed',stage:'baseline'}];
+  }
+  return r;
+};
+test('capacity-aborted control still permits a fresh second lane, without claiming both completed',async()=>{
+  const calls=[];
+  const result=await runCpuComparison({revision:'a'.repeat(40),headSha:'b'.repeat(40),now:()=>0,checkpoint:()=>{},
+    execute:async lane=>{calls.push(lane.cpuQuota);return {exitCode:lane.cpuQuota===1?1:0,report:comparisonFixture(lane,lane.cpuQuota===1)};}});
+  assert.deepEqual(calls,[1,2]);assert.equal(result.lanes[0].status,'capacity-aborted');assert.equal(result.lanes[0].workloadComplete,false);
+  assert.equal(result.lanes[1].status,'passed');assert.equal(result.bothWorkloadsComplete,false);assert.equal(result.bothTargetsPassed,false);
+});
+test('integrity or cleanup failure prevents the second lane',async()=>{
+  for(const fail of ['integrity','cleanup']){
+    const calls=[];
+    const result=await runCpuComparison({revision:'a'.repeat(40),headSha:'b'.repeat(40),now:()=>0,checkpoint:()=>{},
+      execute:async lane=>{calls.push(lane.cpuQuota);const report=comparisonFixture(lane,true);if(fail==='integrity')report.scenarios[0].integrityViolations=['cross-room-event'];else report.comparison.cleanup.verified=false;return {exitCode:1,report};}});
+    assert.deepEqual(calls,[1]);assert.ok(result.stopReason);
+  }
+});
+test('CPU comparison workflow requires fresh exact-head opt-in and no profiling or artifact upload',()=>{
+  const workflow=readFileSync(new URL('../.github/workflows/load-smoke.yml',import.meta.url),'utf8');
+  const section=workflow.slice(workflow.indexOf('  cpu-comparison:'));
+  assert.match(section,/github\.event\.action == 'edited'/);
+  assert.match(section,/github\.event\.pull_request\.number == 118/);
+  assert.match(section,/github\.event\.pull_request\.head\.repo\.full_name == github\.repository/);
+  assert.match(section,/!contains\(github\.event\.changes\.body\.from, format\('<!-- isolated-load-cpu-compare:\{0\} -->', github\.event\.pull_request\.head\.sha\)\)/);
+  assert.match(section,/contains\(github\.event\.pull_request\.body, format\('<!-- isolated-load-cpu-compare:\{0\} -->', github\.event\.pull_request\.head\.sha\)\)/);
+  assert.doesNotMatch(section,/dotnet-trace|dotnet-counters|upload-artifact/);
+});
+
+
+test('a capacity guard may leave failed attempted commands but still permits isolated second lane',async()=>{
+  const calls=[];
+  const result=await runCpuComparison({revision:'a'.repeat(40),headSha:'b'.repeat(40),now:()=>0,checkpoint:()=>{},
+    execute:async lane=>{calls.push(lane.cpuQuota);const report=comparisonFixture(lane,lane.cpuQuota===1);
+      if(lane.cpuQuota===1){report.scenarios[0].commands.succeeded=99;report.scenarios[0].errors.push({kind:'commands',reason:'timeout'});}
+      return {exitCode:lane.cpuQuota===1?1:0,report};}});
+  assert.deepEqual(calls,[1,2]);assert.equal(result.lanes[0].status,'capacity-aborted');assert.equal(result.lanes[0].evidence.commands.succeeded,99);
+});
+test('actual source-image or runner mismatch invalidates pair comparison even if both ran',async()=>{
+  const result=await runCpuComparison({revision:'a'.repeat(40),headSha:'b'.repeat(40),now:()=>0,checkpoint:()=>{},
+    execute:async lane=>{const report=comparisonFixture(lane);if(lane.cpuQuota===2)report.comparison.databaseImageId='sha256:'+'c'.repeat(64);return {exitCode:0,report};}});
+  assert.equal(result.matchingControls,false);assert.equal(result.bothWorkloadsComplete,false);assert.equal(result.stopReason,'runner-or-image-controls-mismatch');
+});
+
