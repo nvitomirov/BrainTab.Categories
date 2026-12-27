@@ -17,11 +17,11 @@ Phases 0 and 1 cover the design and local version tooling. Implement later phase
 
 ## Phase 2 — Build and diagnostics (P0)
 
-- [ ] Wire MSBuild, Vite and Docker contexts. Test a clean checkout, a local untagged build and the release image without Git metadata.
-- [ ] Check health response compatibility, structured logs and UI version information. Fail a deliberate mismatch between the browser bundle and API manifest.
-- [ ] Extend the 512 MB [image test](../../scripts/test-render-image.mjs) to assert the full version tuple before and after restart.
+- [x] Wire MSBuild, Vite and Docker contexts. Test a clean checkout, a local untagged build and the release image without Git metadata.
+- [x] Check health response compatibility, structured logs and UI version information. Fail a deliberate mismatch between the browser bundle and API manifest.
+- [x] Extend the 512 MB [image test](../../scripts/test-render-image.mjs) to assert the full version tuple before and after restart.
 
-See [phase-two build identity acceptance](phase-two-evidence.md) for the dedicated local and archived-image proof; confirm passing exact-revision evidence before marking the criteria complete.
+See [phase-two build identity acceptance](phase-two-evidence.md) for the dedicated local and archived-image proof; the acceptance checks passed for [PR #125](https://github.com/nvitomirov/BrainTab.Categories/pull/125) head `b9a8bc830a303fcd17d1530ecef6e0f2a99253f1` (GitHub's tested PR merge candidate `d84a7dcdba87b9570fd6b40b4b4fcc32cd7ca22b`, not a published release). [Dedicated build diagnostics](https://github.com/nvitomirov/BrainTab.Categories/actions/runs/52023270087) confirmed the clean local FE and BE revision, safe structured logging (2/2 focused .NET tests), unknown revision in a no-Git archive without an explicit revision (1/1), exact archive image, stale JS rejection, browser About versions, and the full `0.1.0` product/BE/FE tuple and health/log identity before and after restart with a 512 MiB limit. [Frontend CI](https://github.com/nvitomirov/BrainTab.Categories/actions/runs/52023270148) and [standard PR checks](https://github.com/nvitomirov/BrainTab.Categories/actions/runs/52023270333) passed, including the existing image restart and previous API/client compatibility checks. This records isolated test evidence only; no tag, release, or deployment was performed. Revalidate applicable checks on subsequent commits.
 
 ## Phase 3 — PR validation (P0)
 
