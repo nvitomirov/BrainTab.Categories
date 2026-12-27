@@ -26,5 +26,10 @@
   "frog": "Žaba",
   "koala": "Koala",
   "panda": "Panda",
-  "bear": "Medved"
+  "bear": "Medved",
+  "aboutBuild": "O ovom buildu",
+  "versionInfo": "Proizvod {{productVersion}} · Frontend {{frontendVersion}}",
+  "candidateBuild": "Build sa revizijom",
+  "developmentBuild": "Razvojni build",
+  "revisionLabel": "Revizija:"
 }

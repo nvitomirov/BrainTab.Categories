@@ -8,7 +8,7 @@ Keep [PR checks](../../.github/workflows/pr-checks.yml), [frontend CI](../../.gi
 
 | Workflow | Trigger | Minimum access and result |
 | --- | --- | --- |
-| `version-check.yml` | PR opened, edited, reopened or synchronized | Read contents and PR metadata. Check title, scope, trailers and manifest consistency without environment secrets. |
+| `version-check.yml` and `version-check-head.yml` | PR opened, edited, reopened or synchronized | Trusted metadata audit and PR-head candidate status; contents and PR metadata read only. See [gate onboarding and unresolved required-check proof](pr-impact-gate.md). |
 | `prepare-release.yml` | Push to main, manual reconciliation | Read full history and tags. Limit branch and PR writes to the release job. Update one `chore/release-…` PR or report no bump. |
 | `publish-release.yml` | Merge of an approved release PR into main, manual retry for that SHA | Verify with read-only permissions. Grant contents write only to the publishing job for tags and releases. |
 | `deploy-render.yml` | Manual dispatch from main | Read contents. Only the deployment job receives `categories-test` secrets. |
