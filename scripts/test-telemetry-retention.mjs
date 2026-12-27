@@ -102,16 +102,41 @@ async function pushTrace(collector, traceId, timeMs) {
   const result = await response.json();
   assert.equal(Number(result.partialSuccess?.rejectedSpans ?? 0), 0);
 }
-async function logPresent(loki, cohort) {
+async function logPresent(loki, cohort, queryBounds = bounds, details = false) {
   const query = new URL(loki + '/loki/api/v1/query_range');
   query.searchParams.set('query', '{service_name="retention-probe",age_bucket="' + cohort.name + '"}');
-  query.searchParams.set('start', String(bounds.start));
-  query.searchParams.set('end', String(bounds.end));
+  query.searchParams.set('start', String(queryBounds.start));
+  query.searchParams.set('end', String(queryBounds.end));
   const response = await request(query);
   if (!response?.ok) return null;
   const result = await response.json();
   if (result.status !== 'success' || !Array.isArray(result.data?.result)) return null;
-  return result.data.result.some(row => row.values?.some(v => v[1] === 'Synthetic retention ' + cohort.name));
+  const present = result.data.result.some(row => row.values?.some(v => v[1] === 'Synthetic retention ' + cohort.name));
+  if (!details) return present;
+  // Only aggregate numeric execution statistics; never return labels or log lines.
+  const count = value => Number.isSafeInteger(value) && value >= 0 ? value : null;
+  const stats = result.data.stats;
+  return { present, ingestersReached: count(stats?.ingester?.totalReached),
+    ingesterChunksMatched: count(stats?.ingester?.totalChunksMatched),
+    ingesterLinesSent: count(stats?.ingester?.totalLinesSent),
+    storeChunkRefs: count(stats?.querier?.store?.totalChunksRef),
+    storeChunksDownloaded: count(stats?.querier?.store?.totalChunksDownloaded),
+    splits: count(stats?.summary?.splits) };
+}
+// Loki 3.5.7 querier.go buildQueryIntervals uses the query END and the
+// default 3h ingester lookback; a query ending 22h+ ago excludes ingesters,
+// whereas the original broad query may include them (or be split).
+// See https://github.com/grafana/loki/blob/v3.5.7/pkg/querier/querier.go
+// These bounded probes are diagnostic only; no replacement for broad acceptance.
+async function diagnoseLogQueryPaths(loki, checkpoint) {
+  const read = (cohort, queryBounds) => logPresent(loki, cohort, queryBounds, true).catch(() => null);
+  const observations = await Promise.all(cohorts.map(async cohort => {
+    const narrow = { start: BigInt(cohort.timeMs - 60000) * 1000000n,
+      end: BigInt(cohort.timeMs + 60000) * 1000000n };
+    const [broad, historical] = await Promise.all([read(cohort, bounds), read(cohort, narrow)]);
+    return { cohort: cohort.name, broad, historical };
+  }));
+  console.log(JSON.stringify({ lokiQueryPathDiagnostic: checkpoint, observations }));
 }
 async function tracePresent(tempo, traceId) {
   const response = await request(tempo + '/api/traces/' + traceId);
@@ -206,6 +231,7 @@ try {
     retentionError = error;
   }
   const compacted = measure();
+  await diagnoseLogQueryPaths(loki, 'after bounded retention observation');
   // No raw log lines, tenant labels, paths, or arbitrary metric dimensions:
   // only totals for upstream Loki 3.5.7 compactor metric families are emitted.
   const metricNames = new Set([
