@@ -88,7 +88,7 @@ function invariant(s, condition, label) {
     throw new Error(label);
   }
 }
-export async function runLoad(configuration, revision, { restart, holdPending, guard } = {}) {
+export async function runLoad(configuration, revision, { restart, holdPending, guard, profiler } = {}) {
   parseConfiguration({ LOAD_ORIGIN: configuration.origin, LOAD_DISPOSABLE: 'yes', LOAD_ROOMS: String(configuration.rooms), LOAD_DURATION_MS: String(configuration.durationMs), LOAD_RAMP_MS: String(configuration.rampMs), LOAD_SPIKE_ROOMS: String(configuration.spikeRooms || 0), LOAD_SPIKE_DURATION_MS: String(configuration.spikeDurationMs || 30000) });
   const s = createScenario('baseline');
   const runStarted = performance.now();
@@ -105,6 +105,9 @@ export async function runLoad(configuration, revision, { restart, holdPending, g
   const { HubConnectionBuilder, HubConnectionState, LogLevel } = createRequire(
     new URL('../src/BrainTab.Categories.Web/package.json', import.meta.url))('@microsoft/signalr');
   const rooms = [];
+  let profilePhase='ramp', startedRooms=0, activeRooms=0;
+  profiler?.observe(()=>({phase:profilePhase,activeRooms:profilePhase==='ramp'?startedRooms:activeRooms,
+    commandsAttempted:s.commands.attempted,completedRounds:report.observed.completedRounds}));
   let guardReason=null;
   function checkGuard(){
     if(!guard)return;
@@ -205,6 +208,7 @@ export async function runLoad(configuration, revision, { restart, holdPending, g
     const sent=performance.now();
     room.snapshot=(await call(room.path+'/start',room.actors[0],'POST',command())).snapshot;
     await waitEvent(room,'GameStarted',room.snapshot.round.roundId,sent);
+    startedRooms++;
   }
   async function playRound(room, deadline, first) {
     checkGuard();
@@ -283,7 +287,10 @@ export async function runLoad(configuration, revision, { restart, holdPending, g
     })()));
     await settleAll(baseline.map(startGame));
     const steadyStart=performance.now(), endsAt=steadyStart+configuration.durationMs;
-    let activeRooms=configuration.rooms, firstBaselineExit=null, firstSpikeExit=null, spikeSteadyStart=null;
+    activeRooms=configuration.rooms;
+    let firstBaselineExit=null, firstSpikeExit=null, spikeSteadyStart=null;
+    profilePhase='steady';
+    profiler?.steady();
     report.observed.maxConcurrentRooms=activeRooms;
     const runRoom=async(room,index,phaseEnd,spike=false)=>{
       try { await playRound(room,index===0,true); while(performance.now()<phaseEnd) await playRound(room,false,false); }
@@ -301,6 +308,7 @@ export async function runLoad(configuration, revision, { restart, holdPending, g
       await settleAll(extra.map((room,i)=>runRoom(room,i+configuration.rooms,phaseEnd,true)));
     })());
     const outcomes=await Promise.allSettled(runs);
+    profilePhase='recovery';
     report.observed.steadyTargetRooms=configuration.rooms;
     report.observed.steadyDurationMs=Math.max(0,(firstBaselineExit??steadyStart)-steadyStart);
     if(configuration.spikeRooms) report.observed.spikeOverlapDurationMs=spikeSteadyStart===null?0:Math.max(0,Math.min(firstSpikeExit??spikeSteadyStart,firstBaselineExit??spikeSteadyStart)-spikeSteadyStart);
@@ -343,6 +351,7 @@ export async function runLoad(configuration, revision, { restart, holdPending, g
     s.complete=outcomes.every(o=>o.status==='fulfilled') && s.integrityViolations.length===0 && report.observed.steadyDurationMs>=configuration.durationMs && (!configuration.spikeRooms || (report.observed.maxConcurrentRooms>=configuration.spikeRooms && report.observed.spikeOverlapDurationMs>=configuration.spikeDurationMs));
   } catch(error) { s.errors.push(scenarioFailure(error?.stage ?? failureStage,error)); }
   finally {
+    profilePhase='finalizing';
     if(guard){
       guardReason=guardReason??guard.reason()??(s.errors.length?'scenario-error':s.integrityViolations.length?'integrity-error':null);
       if(guardReason){s.complete=false;report.guardReason=guardReason;}

@@ -5,6 +5,7 @@ import { writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { eventually } from './smoke-render.mjs';
 import { isReady } from './deploy-render.mjs';
+import { createProfiler } from './profile-load.mjs';
 import { createResourceGuard } from './staged-load.mjs';
 import { parseConfiguration, runLoad, pendingGateSql, pendingGateEnableSql, pendingGateReleaseSql, loopbackBinding, parseDockerSample, parseDatabaseSample } from './load-recovery.mjs';
 
@@ -17,13 +18,13 @@ const password = crypto.randomUUID(), connection = 'Host=postgres;Database=postg
 const docker = (...args) => execFileSync('docker', args, {encoding:'utf8', timeout:120_000});
 const execAsync=promisify(execFile);
 const dockerAsync=async(...args)=>(await execAsync('docker',args,{encoding:'utf8',timeout:4000,maxBuffer:65536})).stdout;
-function resourceSampler(guard) {
+function resourceSampler(guard,profiler) {
   const samples=[],started=performance.now();
   let timer, active=true, current=Promise.resolve();
   const sample=async()=>{
     const observation={elapsedMs:performance.now()-started,harnessRssBytes:process.memoryUsage().rss,api:null,database:null,databaseActivity:null};
     const results=await Promise.allSettled([dockerAsync('stats','--no-stream','--format','{{json .}}',api,db),
-      dockerAsync('exec',db,'psql','-U','postgres','-Atc',"SELECT count(*),count(*) FILTER (WHERE wait_event_type='Lock') FROM pg_stat_activity WHERE datname=current_database() AND backend_type='client backend' AND pid<>pg_backend_pid()")]);
+      dockerAsync('exec',db,'psql','-U','postgres','-Atc',"SELECT count(*),count(*) FILTER (WHERE wait_event_type='Lock') FROM pg_stat_activity WHERE datname=current_database() AND backend_type='client backend' AND pid<>pg_backend_pid()"),...(profiler?[profiler.cgroup()]:[])]);
     if(results[0].status==='fulfilled') {
       try {
         const rows=results[0].value.trim().split(/\r?\n/).map(line=>JSON.parse(line));
@@ -34,6 +35,7 @@ function resourceSampler(guard) {
       } catch { /* unavailable */ }
     }
     if(results[1].status==='fulfilled') {try {observation.databaseActivity=parseDatabaseSample(results[1].value);} catch { /* unavailable */ }}
+    if(profiler){observation.cgroup=results[2]?.status==='fulfilled'?results[2].value:null;observation.progress=profiler.sampleProgress();}
     samples.push(observation);
     guard?.observe(observation);
     if(active) timer=setTimeout(tick,5000);
@@ -53,6 +55,7 @@ async function reservePort() {
   await new Promise((resolve,reject)=>listener.close(error=>error?reject(error):resolve()));
   return port;
 }
+let profiler;
 try {
   docker('network','create',prefix);
   docker('run','-d','--name',db,'--network',prefix,'--network-alias','postgres','-e','POSTGRES_PASSWORD='+password,'postgres:17-alpine');
@@ -65,8 +68,15 @@ try {
   // Create gate before API startup; no DDL is needed while workers hold database locks.
   sql(pendingGateSql);
   const port=await reservePort();
+  if(process.env.LOAD_PROFILE==='yes'){
+    assert.equal(process.env.LOAD_PROFILE_PR,'118');
+    assert.equal(process.env.LOAD_DISPOSABLE,'yes');
+    assert.equal(process.env.LOAD_GUARDED,'yes');
+    assert.ok(['20','40'].includes(process.env.LOAD_ROOMS));
+    profiler=createProfiler({docker,api,image,prefix});
+  }
   docker('run','-d','--name',api,'--network',prefix,'--memory','512m','--cpus','1',
-    '-p',loopbackBinding(port),...env,image);
+    '-p',loopbackBinding(port),...env,...(profiler?.apiArgs??[]),image);
   const origin='http://127.0.0.1:'+port;
   assert.equal(docker('port',api,'8080/tcp').trim(),'127.0.0.1:'+port);
   await eventually(()=>isReady(origin,revision));
@@ -75,11 +85,13 @@ try {
   cfg.apiCpuLimit=1;
   cfg.database='postgres:17-alpine; disposable';
   const guard=process.env.LOAD_GUARDED==='yes'?createResourceGuard():null;
-  const stopSampling=resourceSampler(guard);
+  if(profiler)await profiler.attach();
+  const stopSampling=resourceSampler(guard,profiler);
   let report;
   try { report=await runLoad(cfg,revision,{
-    guard,
+    guard,profiler,
     holdPending: async()=>{
+      if(profiler)await profiler.finish();
       // This trigger exists only in the disposable database. Hold the next submit event regardless of dispatcher polling speed.
       await staged('pending-gate-enable',()=>sql(pendingGateEnableSql));
     },
@@ -100,7 +112,9 @@ try {
     }
   }); } finally {
     const resources=await stopSampling();
+    if(profiler)await profiler.finish();
     if(report){
+      if(profiler)report.profile=profiler.profile;
       report.resources=resources;
       if(guard?.reason()){report.guardReason=guard.reason();report.complete=false;}
     }
@@ -113,5 +127,7 @@ try {
   for (const name of [api,db]) {
     try { docker('rm','-f',name); } catch { }
   }
+  const diagnosticsClean=profiler?profiler.cleanup():true;
   try { docker('network','rm',prefix); } catch { }
+  if(profiler){console.log(JSON.stringify({diagnosticsCleanupVerified:diagnosticsClean}));assert.ok(diagnosticsClean,'Isolated diagnostic cleanup not verified');}
 }

@@ -175,3 +175,53 @@ test('staged job requires a fresh exact-head opt-in on same-repo PR 118 and norm
   assert.match(workflow,/timeout-minutes: 60/);
 });
 
+
+
+import { parseCpuStat, cpuStatDelta, summarizeRuntimeCounters, parseTraceTopN, profilerPlan, validateProfileEvidence } from '../scripts/profile-load.mjs';
+test('profile plan remains bounded at 80 and 160 players',()=>{
+  assert.deepEqual(profilerPlan(),[{rooms:20,rampMs:20000,durationMs:120000},{rooms:40,rampMs:40000,durationMs:120000}]);
+});
+test('cgroup counters verify 1 CPU and preserve monotonic deltas, not percentages guessed from quota',()=>{
+  const a=parseCpuStat('usage_usec 1000\nnr_periods 10\nnr_throttled 2\nthrottled_usec 100\n','100000 100000');
+  const b=parseCpuStat('usage_usec 3000\nnr_periods 20\nnr_throttled 6\nthrottled_usec 900\n','100000 100000');
+  assert.deepEqual(cpuStatDelta(a,b),{usageUsec:2000,periods:10,throttledPeriods:4,throttledUsec:800});
+  assert.equal(cpuStatDelta(b,a),null);
+  assert.throws(()=>parseCpuStat('usage_usec 1000','50000 100000'));
+});
+test('counter summary filters known runtime series and separates counter-only from trace window',()=>{
+  const event=(time,name,value,provider='System.Runtime')=>({timestamp:new Date(time).toISOString(),provider,name,value,tags:'private'});
+  const doc={Events:[event(1000,'CPU Usage (%)',12),event(2500,'CPU Usage (%)',82),event(2600,'GC Heap Size (MB)',10),event(2700,'ThreadPool Queue Length',4),event(2500,'secret-counter',100),event(2500,'CPU Usage (%)',999,'other')]};
+  const s=summarizeRuntimeCounters(doc,{counterStart:0,loadStart:500,steadyStart:500,traceStart:2000,traceEnd:4000,loadEnd:5000});
+  assert.equal(s.counterOnlySteady.cpu.count,1);assert.equal(s.trace.cpu.max,82);assert.equal(s.trace.gcHeap.max,10);assert.equal(s.trace.threadPoolQueue.max,4);
+  assert.ok(!JSON.stringify(s).includes('private'));assert.ok(!JSON.stringify(s).includes('secret-counter'));
+});
+test('trace parser emits bounded method names and explicit thread-time percentages, not arguments',()=>{
+  const rows=parseTraceTopN('Top 10 Functions (Exclusive) Inclusive Exclusive\nSystem.Threading.Monitor.Wait(secret parameters)   20.2%   15.1%\nBrainTab.Worker.Run() 7% 3%\n/private/path() 99% 99%');
+  assert.deepEqual(rows,[{method:'System.Threading.Monitor.Wait',inclusiveThreadTimePercent:20.2,exclusiveThreadTimePercent:15.1,possiblyWaiting:true},{method:'BrainTab.Worker.Run',inclusiveThreadTimePercent:7,exclusiveThreadTimePercent:3,possiblyWaiting:false}]);
+});
+test('profiling evidence requires attach, both counter and trace samples with actual workload and verified quota',()=>{
+  const good={attached:true,quotaVerified:true,trace:{status:'collected',methods:[{method:'X'}],start:{phase:'steady',activeRooms:20},end:{phase:'steady',activeRooms:20},durationMs:25000},counters:{trace:{cpu:{count:2},gcHeap:{count:2},threadPoolQueue:{count:2}}}};
+  assert.equal(validateProfileEvidence(good,20),true);
+  assert.equal(validateProfileEvidence({...good,attached:false},20),false);
+  assert.equal(validateProfileEvidence({...good,trace:{...good.trace,start:{phase:'ramp',activeRooms:10}}},20),false);
+  assert.equal(validateProfileEvidence({...good,quotaVerified:false},20),false);
+});
+test('profile CI opt-in cannot run on ordinary commits, forks or other PRs and preserves staged guard',()=>{
+  const workflow=readFileSync(new URL('../.github/workflows/load-smoke.yml',import.meta.url),'utf8');
+  const section=workflow.slice(workflow.indexOf('  profile-load:'));
+  assert.match(section,/github\.event\.action == 'edited'/);
+  assert.match(section,/github\.event\.pull_request\.number == 118/);
+  assert.match(section,/github\.event\.pull_request\.head\.repo\.full_name == github\.repository/);
+  assert.match(section,/!contains\(github\.event\.changes\.body\.from, format\('<!-- isolated-load-profile:\{0\} -->', github\.event\.pull_request\.head\.sha\)\)/);
+  assert.match(section,/contains\(github\.event\.pull_request\.body, format\('<!-- isolated-load-profile:\{0\} -->', github\.event\.pull_request\.head\.sha\)\)/);
+  assert.match(section,/10\.0\.745401/);
+  assert.doesNotMatch(section,/upload-artifact|docker\.sock|--privileged/);
+});
+
+
+test('numbered and truncated topN output is summarized without parameter text',()=>{
+  const rows=parseTraceTopN('1. Worker.Process(secret value...          16.2%     6.7%\n2. Monitor.Wait()       13%       10%');
+  assert.equal(rows.length,2);assert.equal(rows[0].method,'Worker.Process');assert.equal(rows[0].exclusiveThreadTimePercent,6.7);
+  assert.ok(!JSON.stringify(rows).includes('secret'));
+});
+
