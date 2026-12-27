@@ -1,0 +1,24 @@
+# Local-only optional alert routing; layer over compose.observability.yaml.
+services:
+  prometheus:
+    volumes:
+      - ../observability/prometheus/pilot-prometheus.yaml:/etc/prometheus/prometheus.yml:ro
+      - ../observability/prometheus/pilot-alerts.yaml:/etc/prometheus/pilot-alerts.yaml:ro
+  alertmanager:
+    image: prom/alertmanager:v0.30.1
+    command: ["--config.file=/etc/alertmanager/alertmanager.yml", "--cluster.listen-address=", "--storage.path=/alertmanager"]
+    mem_limit: 128m
+    networks: [monitoring]
+    volumes:
+      - ../observability/alertmanager/alertmanager.yaml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager-data:/alertmanager
+  alert-receiver:
+    image: node:24-alpine
+    command: ["node", "/fixture/receiver.mjs"]
+    mem_limit: 64m
+    networks: [monitoring]
+    read_only: true
+    volumes:
+      - ../scripts/pilot-alert-receiver.mjs:/fixture/receiver.mjs:ro
+volumes:
+  alertmanager-data:
