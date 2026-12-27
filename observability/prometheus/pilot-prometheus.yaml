@@ -1,0 +1,39 @@
+global:
+  scrape_interval: 5s
+  scrape_timeout: 4s
+  external_labels:
+    environment: local-fixture
+    service: categories
+rule_files:
+  - /etc/prometheus/worker-alerts.yaml
+  - /etc/prometheus/pilot-alerts.yaml
+scrape_configs:
+  - job_name: collector
+    honor_labels: true
+    static_configs:
+      - targets: ["collector:8889"]
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["alertmanager:9093"]
+  alert_relabel_configs:
+    - source_labels: [alertname]
+      regex: BrainTabSlowCommands
+      target_label: incident
+      replacement: availability
+    - source_labels: [alertname]
+      regex: BrainTabRoundExpirationDelayed|BrainTabOutboxBacklog
+      target_label: incident
+      replacement: workers
+    - source_labels: [severity]
+      regex: critical
+      target_label: owner_role
+      replacement: designated-responder
+    - source_labels: [severity]
+      regex: high
+      target_label: owner_role
+      replacement: service-owner
+    - source_labels: [severity]
+      regex: warning
+      target_label: owner_role
+      replacement: review-queue
