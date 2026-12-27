@@ -200,11 +200,13 @@ test('trace parser emits bounded method names and explicit thread-time percentag
   assert.deepEqual(rows,[{method:'System.Threading.Monitor.Wait',inclusiveThreadTimePercent:20.2,exclusiveThreadTimePercent:15.1,possiblyWaiting:true},{method:'BrainTab.Worker.Run',inclusiveThreadTimePercent:7,exclusiveThreadTimePercent:3,possiblyWaiting:false}]);
 });
 test('profiling evidence requires attach, both counter and trace samples with actual workload and verified quota',()=>{
-  const good={attached:true,quotaVerified:true,trace:{status:'collected',methods:[{method:'X'}],start:{phase:'steady',activeRooms:20},end:{phase:'steady',activeRooms:20},durationMs:25000},counters:{trace:{cpu:{count:2},gcHeap:{count:2},threadPoolQueue:{count:2}}}};
+  const good={attached:true,quotaVerified:true,preflightCheck:{status:'passed'},counterStatus:'collected',counterExitCode:0,trace:{status:'collected',methods:[{method:'X'}],start:{phase:'steady',activeRooms:20},end:{phase:'steady',activeRooms:20},durationMs:25000},counters:{trace:{cpu:{count:2},gcHeap:{count:2},threadPoolQueue:{count:2}}}};
   assert.equal(validateProfileEvidence(good,20),true);
   assert.equal(validateProfileEvidence({...good,attached:false},20),false);
   assert.equal(validateProfileEvidence({...good,trace:{...good.trace,start:{phase:'ramp',activeRooms:10}}},20),false);
   assert.equal(validateProfileEvidence({...good,quotaVerified:false},20),false);
+  assert.equal(validateProfileEvidence({...good,counterExitCode:124},20),false);
+  assert.equal(validateProfileEvidence({...good,preflightCheck:{status:'failed'}},20),false);
 });
 test('profile CI opt-in cannot run on ordinary commits, forks or other PRs and preserves staged guard',()=>{
   const workflow=readFileSync(new URL('../.github/workflows/load-smoke.yml',import.meta.url),'utf8');
@@ -223,5 +225,48 @@ test('numbered and truncated topN output is summarized without parameter text',(
   const rows=parseTraceTopN('1. Worker.Process(secret value...          16.2%     6.7%\n2. Monitor.Wait()       13%       10%');
   assert.equal(rows.length,2);assert.equal(rows[0].method,'Worker.Process');assert.equal(rows[0].exclusiveThreadTimePercent,6.7);
   assert.ok(!JSON.stringify(rows).includes('secret'));
+});
+
+
+
+import { counterCollectArgs, counterFailureReason, validateCounterDocument, counterHelpSupported } from '../scripts/profile-load.mjs';
+test('counter invocation uses native finite duration and a strictly longer emergency timeout',()=>{
+  const args=counterCollectArgs('/diag/dotnet-diagnostic-1-123-socket','/out/probe.json',12);
+  assert.ok(args[2].includes('--duration "$2"'));
+  assert.ok(!args[2].includes('counter.pid'));
+  assert.equal(args[4],'42');
+  assert.equal(args[5],'00:00:00:12');
+  assert.throws(()=>counterCollectArgs('/tmp/other.sock','/out/probe.json',12));
+  assert.throws(()=>counterCollectArgs('/diag/dotnet-diagnostic-1-123-socket','/tmp/probe.json',12));
+  assert.throws(()=>counterCollectArgs('/diag/dotnet-diagnostic-1-123-socket','/out/probe.json',0));
+});
+test('preflight classification never serializes collector arguments, paths or raw errors',()=>{
+  const cases=[
+    [{code:3,stderr:'Unrecognized command or argument /secret'},'collector-arguments'],
+    [{code:1,stderr:'Failed to connect to diagnostic port /secret'},'collector-attach'],
+    [{code:1,stderr:'UnauthorizedAccessException: Access to the path /out/probe.json denied secret'},'collector-write'],
+    [{code:124,stderr:'secret'},'collector-timeout'],
+    [{code:null,killed:true,stderr:'secret'},'collector-timeout'],
+    [{code:2,stdout:'secret'},'collector-tracing'],
+    [{code:5,stdout:'secret'},'collector-failed'],
+    [{code:0,stdout:'secret'},null]
+  ];
+  for(const [result,reason] of cases)assert.equal(counterFailureReason(result),reason);
+});
+test('pinned tool help must expose all collector flags before attaching',()=>{
+  assert.equal(counterHelpSupported({code:0,stdout:'--duration --diagnostic-port --format --output --refresh-interval --counters'}),true);
+  assert.equal(counterHelpSupported({code:0,stdout:'--diagnostic-port --format --output'}),false);
+  assert.equal(counterHelpSupported({code:1,stdout:'--duration --diagnostic-port --format --output --refresh-interval --counters'}),false);
+});
+test('preflight JSON requires multiple real numerical CPU, heap and queue samples in probe window',()=>{
+  const event=(time,name,value,provider='System.Runtime')=>({timestamp:new Date(time).toISOString(),provider,name,value});
+  const row=[event(2000,'CPU Usage (%)',0),event(2000,'GC Heap Size (MB)',1),event(2000,'ThreadPool Queue Length',0)];
+  const actual={Events:[...row,...row.map(x=>({...x,timestamp:new Date(4000).toISOString()}))]};
+  assert.equal(validateCounterDocument(actual,1000,5000).reason,null);
+  assert.equal(validateCounterDocument({Events:row},1000,5000).reason,'collector-samples-insufficient');
+  assert.equal(validateCounterDocument({Events:[...row,...row]},1000,5000).reason,'collector-samples-insufficient');
+  assert.equal(validateCounterDocument({Events:[...row,...row]},3000,5000).reason,'collector-samples-insufficient');
+  assert.equal(validateCounterDocument({Events:[]},1000,5000).reason,'collector-format');
+  assert.equal(validateCounterDocument({Events:[...row,...row.map(x=>({...x,timestamp:new Date(4000).toISOString(),value:'1'}))]},1000,5000).reason,'collector-samples-insufficient');
 });
 

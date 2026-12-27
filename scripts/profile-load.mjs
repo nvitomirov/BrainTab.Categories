@@ -36,6 +36,46 @@ const counters=[
   ['gen0',/^Gen 0 GC Count\b/i],['gen1',/^Gen 1 GC Count\b/i],['gen2',/^Gen 2 GC Count\b/i],
   ['monitorLocks',/^Monitor Lock Contention Count\b/i],['workingSet',/^Working Set\b/i],['jitTime',/^Time spent in JIT\b/i]];
 const selected='EventCounters\\System.Runtime[cpu-usage,gc-heap-size,time-in-gc,alloc-rate,threadpool-thread-count,threadpool-queue-length,threadpool-completed-items-count,gen-0-gc-count,gen-1-gc-count,gen-2-gc-count,monitor-lock-contention-count,working-set,time-in-jit]';
+
+const socketPattern=/^\/diag\/dotnet-diagnostic-\d+-\d+-socket$/;
+export function counterCollectArgs(socket,output,seconds){
+  if(!socketPattern.test(socket)||!/^\/out\/(?:probe|load)\.json$/.test(output)||!Number.isInteger(seconds)||seconds<8||seconds>180)throw new Error('Invalid isolated counter configuration');
+  const duration='00:00:'+String(Math.floor(seconds/60)).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0');
+  return ['sh','-c',
+    'ulimit -f 8192; exec timeout -k 10 "$1" /tools/dotnet-counters collect --duration "$2" --diagnostic-port "$3,connect" --refresh-interval 2 --counters "$4" --format json --output "$5"',
+    'sh',String(seconds+30),duration,socket,selected,output];
+}
+export function counterFailureReason(result){
+  if(result?.code===0)return null;
+  if(result?.errorKind==='output-limit')return 'collector-output-limit';
+  if(result?.killed||[124,137].includes(result?.code))return 'collector-timeout';
+  const detail=(String(result?.stderr??'')+' '+String(result?.stdout??'')).slice(0,8192);
+  if(/(?:\/out\/|output file|write file|write to file).*(?:denied|unauthori[sz]ed|read.only|no space|failed)|(?:unauthori[sz]ed|permission denied|read.only|no space|could not write|failed to write).*\/out\//i.test(detail))return 'collector-write';
+  if(result?.code===3||/unrecognized command|unrecognized argument|unmatched argument|cannot parse argument|invalid argument|error parsing --counters|not a valid output format|only one of the --|must specify either --/i.test(detail))return 'collector-arguments';
+  if(result?.code===1||/failed to connect|unable to connect|diagnostic port|diagnostics server|target process|permission denied|socket.*not found/i.test(detail))return 'collector-attach';
+  if(result?.code===2)return 'collector-tracing';
+  if(result?.code===4)return 'collector-platform';
+  return 'collector-failed';
+}
+export function counterHelpSupported(result){
+  return result?.code===0&&['--duration','--diagnostic-port','--format','--output','--refresh-interval','--counters'].every(flag=>result.stdout?.includes(flag));
+}
+export function validateCounterDocument(document,start,end){
+  if(!Array.isArray(document?.Events)||!document.Events.length||document.Events.length>10000)return {reason:'collector-format'};
+  const summary=summarizeRuntimeCounters(document,{counterStart:start,loadStart:Infinity,steadyStart:Infinity,traceStart:null,traceEnd:null,loadEnd:end}).idle;
+  const required=['cpu','gcHeap','threadPoolQueue'];
+  const timestamps=Object.fromEntries(required.map(k=>[k,new Set()]));
+  for(const row of document.Events){
+    if(row?.provider!=='System.Runtime'||typeof row.name!=='string'||!Number.isFinite(row.value)||row.value<0)continue;
+    const k=counters.find(([,re])=>re.test(row.name))?.[0];
+    const time=Date.parse(row.timestamp);
+    if(Object.hasOwn(timestamps,k)&&Number.isFinite(time)&&time>=start&&time<=end)timestamps[k].add(time);
+  }
+  if(!required.every(k=>timestamps[k].size>=2&&summary[k]?.count>=2))return {reason:'collector-samples-insufficient'};
+  return {reason:null,summary};
+}
+const preflightError=reason=>Object.assign(new Error('Isolated profiler preflight failed: '+reason),{diagnosticReason:reason});
+
 export function summarizeRuntimeCounters(document,windows){
   const events=Array.isArray(document?.Events)?document.Events:[];
   const result={idle:{},ramp:{},counterOnlySteady:{},trace:{},afterTrace:{}};
@@ -72,7 +112,7 @@ export function parseTraceTopN(text){
   return output;
 }
 export function validateProfileEvidence(profile,rooms){
-  return profile?.attached===true&&profile.quotaVerified===true&&profile.trace?.status==='collected'&&
+  return profile?.attached===true&&profile.quotaVerified===true&&profile.preflightCheck?.status==='passed'&&profile.counterStatus==='collected'&&profile.counterExitCode===0&&profile.trace?.status==='collected'&&
     profile.trace.durationMs>=20000&&profile.trace.durationMs<=50000&&profile.trace.methods?.length>0&&
     profile.trace.start?.phase==='steady'&&profile.trace.end?.phase==='steady'&&profile.trace.start.activeRooms===rooms&&profile.trace.end.activeRooms===rooms&&
     ['cpu','gcHeap','threadPoolQueue'].every(k=>profile.counters?.trace?.[k]?.count>=2);
@@ -93,10 +133,25 @@ export function createProfiler({docker,api,image,prefix}){
   }catch(error){try{docker('volume','rm',volume);}catch{}throw error;}
   const apiArgs=['--mount','source='+volume+',target=/diag','-e','TMPDIR=/diag','-e','DOTNET_EventPipeThreadSamplingRate=5'];
   const run=async(args,timeout=10000)=>{
-    try{const r=await exec('docker',['exec',side,...args],{encoding:'utf8',timeout,maxBuffer:1024*1024});return {code:0,stdout:r.stdout};}
-    catch(error){return {code:Number.isInteger(error.code)?error.code:null,stdout:''};}
+    try{const r=await exec('docker',['exec',side,...args],{encoding:'utf8',timeout,maxBuffer:1024*1024});return {code:0,stdout:r.stdout,stderr:r.stderr};}
+    catch(error){return {code:Number.isInteger(error.code)?error.code:null,stdout:typeof error.stdout==='string'?error.stdout.slice(0,8192):'',stderr:typeof error.stderr==='string'?error.stderr.slice(0,8192):'',
+      killed:error.killed===true,errorKind:error.code==='ERR_CHILD_PROCESS_STDIO_MAXBUFFER'?'output-limit':null};}
   };
-  const read=async path=>{const r=await run(['cat',path]);if(r.code!==0)throw new Error('Missing diagnostic output');return JSON.parse(r.stdout);};
+  const read=async path=>{
+    if(!/^\/out\/(?:probe|load)\.json$/.test(path))throw preflightError('collector-format');
+    const exists=await run(['test','-f',path]);
+    if(exists.code!==0)throw preflightError(exists.killed?'collector-timeout':'collector-output-missing');
+    const readable=await run(['test','-r',path]);
+    if(readable.code!==0)throw preflightError(readable.killed?'collector-timeout':'collector-output-unreadable');
+    const nonempty=await run(['test','-s',path]);
+    if(nonempty.code!==0)throw preflightError(nonempty.killed?'collector-timeout':'collector-output-empty');
+    const r=await run(['cat',path]);
+    if(r.code!==0)throw preflightError(r.killed?'collector-timeout':r.errorKind==='output-limit'?'collector-output-limit':'collector-output-unreadable');
+    let doc;
+    try{doc=JSON.parse(r.stdout);}catch{throw preflightError('collector-format');}
+    if(!Array.isArray(doc?.Events)||!doc.Events.length||doc.Events.length>10000)throw preflightError('collector-format');
+    return doc;
+  };
   const cgroup=async()=>{
     try{const r=await exec('docker',['exec',api,'sh','-c','cat /sys/fs/cgroup/cpu.max; cat /sys/fs/cgroup/cpu.stat'],{encoding:'utf8',timeout:4000,maxBuffer:8192});
       const [quota,...stats]=r.stdout.trim().split(/\r?\n/);return parseCpuStat(stats.join('\n'),quota);
@@ -107,35 +162,67 @@ export function createProfiler({docker,api,image,prefix}){
   const windows={counterStart:0,loadStart:Infinity,steadyStart:Infinity,traceStart:null,traceEnd:null,loadEnd:Infinity};
   let steadyCpu,traceCpu,traceEndCpu;
   const getSnapshot=()=>({...reader(),atMs:Date.now()});
-  const counterArgs=(output,seconds)=>['sh','-c',
-    'ulimit -f 8192; timeout -s TERM -k 10 "$1" /tools/dotnet-counters collect --diagnostic-port "$2,connect" --refresh-interval 2 --counters "$3" --format json --output "$4" & p=$!; printf "%s" "$p" > /out/counter.pid; wait "$p"',
-    'sh',String(seconds),socket,selected,output];
   const attach=async()=>{
-    if(docker('exec',api,'id','-u').trim()!==uid||docker('exec',api,'id','-g').trim()!==gid)throw new Error('API identity changed');
-    docker('run','-d','--name',side,'--network','none','--user',uid+':'+gid,'--cap-drop','ALL','--security-opt','no-new-privileges','--memory','512m','--cpus','1','--read-only',
-      '--tmpfs','/tmp:rw,nosuid,nodev,size=16m,uid='+uid+',gid='+gid,'--tmpfs','/out:rw,nosuid,nodev,size=64m,uid='+uid+',gid='+gid,
-      '--mount','source='+volume+',target=/diag,readonly','-e','DOTNET_CLI_HOME=/tmp','-e','HOME=/tmp','--entrypoint','sh',sidecarImage,'-c','sleep 900');
-    assert.equal(docker('exec',side,'id','-u').trim(),uid);
-    assert.equal(docker('exec',side,'id','-g').trim(),gid);
-    const sockets=(await run(['find','/diag','-maxdepth','1','-type','s','-name','dotnet-diagnostic-*-socket'])).stdout.trim().split(/\r?\n/);
-    if(sockets.length!==1||!/^\/diag\/dotnet-diagnostic-\d+-\d+-socket$/.test(sockets[0]))throw new Error('Expected unique diagnostic socket');
-    socket=sockets[0];
-    const probe=await run(counterArgs('/out/probe.json',8),22000);
-    const probeData=await read('/out/probe.json');
-    const probeSummary=summarizeRuntimeCounters(probeData,{counterStart:0,loadStart:Infinity,steadyStart:Infinity,traceStart:null,traceEnd:null,loadEnd:Infinity});
-    if(![0,124,130].includes(probe.code)||!['cpu','gcHeap','threadPoolQueue'].every(key=>probeSummary.idle[key]?.count>0))throw new Error('Diagnostic counter attach not proven');
-    profile.attached=true;
-    profile.preflight=probeSummary.idle;
-    // Verify Docker constraint as well as the actual cgroup v2 counters (when mounted).
-    const inspected=docker('inspect','--format','{{.HostConfig.NanoCpus}}|{{.HostConfig.Memory}}',api).trim();
-    if(inspected!=='1000000000|536870912')throw new Error('Unexpected API CPU/memory limits');
-    profile.quotaVerified=true;
-    profile.cgroupV2Available=Boolean(await cgroup());
-    await run(['rm','-f','/out/probe.json','/out/counter.pid']);
-    windows.counterStart=Date.now();
-    counterPromise=run(counterArgs('/out/load.json',190),205000);
-    await sleep(5000); // counters-only idle interval, before any player setup
-    windows.loadStart=Date.now();
+    const check={status:'pending',sidecarIdentityVerified:false,outputWritable:false,toolVersionVerified:false,helpVerified:false,socketVerified:false,exitCode:null};
+    profile.preflightCheck=check;
+    let phase='collector-attach';
+    try{
+      if(docker('exec',api,'id','-u').trim()!==uid||docker('exec',api,'id','-g').trim()!==gid)throw preflightError('collector-identity');
+      docker('run','-d','--name',side,'--network','none','--user',uid+':'+gid,'--cap-drop','ALL','--security-opt','no-new-privileges','--memory','512m','--cpus','1','--read-only',
+        '--tmpfs','/tmp:rw,nosuid,nodev,size=16m,uid='+uid+',gid='+gid,'--tmpfs','/out:rw,nosuid,nodev,size=64m,uid='+uid+',gid='+gid,
+        '--mount','source='+volume+',target=/diag,readonly','-e','DOTNET_CLI_HOME=/tmp','-e','HOME=/tmp','--entrypoint','sh',sidecarImage,'-c','sleep 900');
+      phase='collector-identity';
+      if(docker('exec',side,'id','-u').trim()!==uid||docker('exec',side,'id','-g').trim()!==gid)throw preflightError('collector-identity');
+      check.sidecarIdentityVerified=true;
+      phase='collector-write';
+      const writable=await run(['sh','-c','set -eu; printf %s probe > /out/write-probe; test "$(cat /out/write-probe)" = probe; rm /out/write-probe']);
+      if(writable.code!==0)throw preflightError(writable.killed?'collector-timeout':'collector-write');
+      check.outputWritable=true;
+      phase='collector-arguments';
+      const version=await run(['/tools/dotnet-counters','--version'],15000);
+      if(version.code!==0||!version.stdout.includes(toolVersion))throw preflightError(version.killed?'collector-timeout':'collector-arguments');
+      check.toolVersionVerified=true;
+      const help=await run(['/tools/dotnet-counters','collect','--help'],15000);
+      if(!counterHelpSupported(help))throw preflightError(help.killed?'collector-timeout':'collector-arguments');
+      check.helpVerified=true;
+      phase='collector-attach';
+      const found=await run(['find','/diag','-maxdepth','1','-type','s','-name','dotnet-diagnostic-*-socket']);
+      const sockets=found.stdout.trim().split(/\r?\n/);
+      if(found.code!==0||sockets.length!==1||!socketPattern.test(sockets[0]))throw preflightError(found.killed?'collector-timeout':'collector-attach');
+      socket=sockets[0];check.socketVerified=true;
+      const probeStarted=Date.now();
+      const probe=await run(counterCollectArgs(socket,'/out/probe.json',12),60000);
+      check.exitCode=probe.code;
+      check.elapsedMs=Date.now()-probeStarted;
+      const failed=counterFailureReason(probe);
+      if(failed)throw preflightError(failed);
+      phase='collector-format';
+      // A successful native duration exit precedes any attempt to read the finalized JSON.
+      const probeData=await read('/out/probe.json');
+      const probeSummary=validateCounterDocument(probeData,probeStarted,Date.now());
+      if(probeSummary.reason)throw preflightError(probeSummary.reason);
+      profile.attached=true;
+      profile.preflight=probeSummary.summary;
+      phase='collector-quota';
+      const inspected=docker('inspect','--format','{{.HostConfig.NanoCpus}}|{{.HostConfig.Memory}}',api).trim();
+      if(inspected!=='1000000000|536870912')throw preflightError('collector-quota');
+      profile.quotaVerified=true;
+      profile.cgroupV2Available=Boolean(await cgroup());
+      await run(['rm','-f','/out/probe.json']);
+      check.status='passed';
+      console.log('Profiler preflight: '+JSON.stringify(check));
+      windows.counterStart=Date.now();
+      // Finish naturally after the early steady trace, before a normal recovery phase.
+      // If a guard aborts early, wait for native export while the isolated API still exists.
+      const seconds=process.env.LOAD_ROOMS==='20'?105:135;
+      counterPromise=run(counterCollectArgs(socket,'/out/load.json',seconds),(seconds+48)*1000);
+      await sleep(5000);
+      windows.loadStart=Date.now();
+    }catch(error){
+      check.status='failed';check.reason=error?.diagnosticReason??phase;
+      console.log('Profiler preflight: '+JSON.stringify(check));
+      throw preflightError(check.reason);
+    }
   };
   const observe=readProgress=>{reader=readProgress;};
   const steady=()=>{
@@ -161,11 +248,18 @@ export function createProfiler({docker,api,image,prefix}){
     windows.loadEnd=Date.now();
     clearTimeout(traceTimer);
     const endCpu=await cgroup();
-    // Signal just the dedicated timeout process, allowing the exporter to close JSON.
+    // Wait for native finite duration and normal exporter Stop; never treat a timeout as successful.
     if(counterPromise){
-      await run(['sh','-c','if test -s /out/counter.pid; then p=$(cat /out/counter.pid); case "$p" in *[!0-9]*|"") exit 1;; esac; kill -TERM "$p" 2>/dev/null || true; fi']);
-      await Promise.race([counterPromise,sleep(12000)]);
-      try{profile.counters=summarizeRuntimeCounters(await read('/out/load.json'),windows);}catch{profile.counterStatus='unavailable-or-incomplete';}
+      const collected=await counterPromise;
+      profile.counterExitCode=collected.code;
+      const failed=counterFailureReason(collected);
+      if(failed)profile.counterStatus=failed;
+      else{
+        try{
+          profile.counters=summarizeRuntimeCounters(await read('/out/load.json'),windows);
+          profile.counterStatus='collected';
+        }catch(error){profile.counterStatus=error?.diagnosticReason??'collector-format';}
+      }
     }
     await tracePromise;
     profile.cpuWindows={counterOnlySteady:cpuStatDelta(steadyCpu,traceCpu),trace:cpuStatDelta(traceCpu,traceEndCpu),wholeSteady:cpuStatDelta(steadyCpu,endCpu)};
