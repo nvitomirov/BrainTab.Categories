@@ -17,10 +17,13 @@ project, with isolated loopback listeners and external test-only tmpfs volumes o
 for Tempo and 64 MiB for Loki. No existing monitoring volume is used.
 
 The rehearsal seeds synthetic log/trace cohorts with a reference clock and ages 26, 24
-and 22 hours. It initially gives both stores a 48-hour seed grace; the temporary
-configuration keeps 24-hour retention during policy enforcement, and shortens only
-test compaction, polling, and block-flush intervals. Tempo's historical-ingestion time
-slack is increased for the disposable probes. These are not proposed production settings.
+and 22 hours. Tempo initially has a 48-hour seed grace. Loki keeps its 24-hour
+retention period from ingestion, because Loki 3.5.7 documents retention-period
+changes as non-retroactive; its compactor retention is disabled during seeding,
+then enabled after all cohorts are persisted and observed. Both stores enforce
+24-hour retention, with shortened test compaction, polling and block-flush intervals.
+Tempo's historical-ingestion time slack is increased for the disposable probes.
+These are not proposed production settings.
 The trace batches are separated until matching stored block metadata exists; every
 cohort must be queryable before enforcing retention. The first two cohorts must
 then disappear while the newer control remains queryable. The boundary cohort starts
@@ -28,6 +31,10 @@ at nominally 24 hours; wall time elapses during ingestion/compaction, so it beco
 older than 24 hours. This is an observed boundary crossing, not a hard promise of
 deletion exactly at equality. Compare measured whole-volume and payload-directory sizes
 before and after compaction; metadata can increase even while old payloads expire.
+Loki query absence and aggregate storage sizes do not prove physical deletion of each
+individual chunk. The rehearsal reports only allowlisted, aggregated compactor metric
+families and a metric-availability flag; missing metrics are not zero, do not prove
+compaction ran, and cannot substitute for cohort acceptance.
 
 The same active Tempo service is then subjected to an actual ENOSPC fill on its
 16 MiB tmpfs only. Release the test filler file, require a fresh trace to be queryable
@@ -42,7 +49,7 @@ If any historical cohort was not first accepted and queryable, a store is unavai
 or metadata does not show the expected age separation, report the test as incomplete,
 not expired. Do not wait unboundedly or reduce the 24-hour policy to claim a pass.
 
-Background: [Loki retention](https://grafana.com/docs/loki/latest/operations/storage/retention/),
+Background: [Loki 3.5.7 retention](https://github.com/grafana/loki/blob/v3.5.7/docs/sources/operations/storage/retention.md),
 [Tempo 2.9 ingester](https://github.com/grafana/tempo/blob/v2.9.0/modules/ingester/config.go),
 [Tempo 2.9 storage configuration](https://github.com/grafana/tempo/blob/v2.9.0/tempodb/config.go)
 and [Tempo WAL historical range slack](https://github.com/grafana/tempo/blob/v2.9.0/tempodb/wal/wal.go).
@@ -52,7 +59,7 @@ and [Tempo WAL historical range slack](https://github.com/grafana/tempo/blob/v2.
 | Environment | Retention, quotas and access | Status |
 | --- | --- | --- |
 | Local Compose (current) | Loki and Tempo 24h; Prometheus 24h and 512 MiB retention target, not a hard filesystem bound. The optional Collector uses bounded synthetic labels and 100% synthetic trace sampling. Grafana local admin credentials, loopback. | Existing local config; do not treat as production policy. |
-| Disposable rehearsal | 24h enforced after seed grace; 16 MiB Tempo/64 MiB Loki tmpfs hard limits, three bounded age cohorts. Synthetic identifiers/answers only. | Test only. |
+| Disposable rehearsal | 24h enforced after Tempo seed grace and Loki compactor enablement; 16 MiB Tempo/64 MiB Loki tmpfs hard limits, three bounded age cohorts. Synthetic identifiers/answers only. | Test only. |
 | Hosted test/pilot | Proposed: start at 24h log/trace retention, a small operator-approved fixed telemetry budget/disk with warning at 80%; separate trace sampling from always-counted aggregate metrics. Only authorized operators may read diagnostics. Confirm provider-specific storage/retention, cardinality limits and access roles in OBS-17. | Pending explicit owner decision; hosted export remains disabled. |
 | Production | Collect measured daily bytes and ingestion/label counts in a controlled pilot before proposing retention, storage budget, trace sample rate and access groups. Require explicit retention/access approval, retention evidence, quota/alert and deletion verification. | Not selected or activated. |
 
