@@ -270,3 +270,44 @@ test('preflight JSON requires multiple real numerical CPU, heap and queue sample
   assert.equal(validateCounterDocument({Events:[...row,...row.map(x=>({...x,timestamp:new Date(4000).toISOString(),value:'1'}))]},1000,5000).reason,'collector-samples-insufficient');
 });
 
+
+
+import { parseFileLimit, fileLimitAllows, boundedOutputSize, classifyLimitComparison, traceCollectArgs } from '../scripts/profile-load.mjs';
+test('effective file-size limits are parsed as bytes, not inferred from shell block units',()=>{
+  assert.deepEqual(parseFileLimit('Max file size             4194304              4194304              bytes\n'),{softBytes:4194304,hardBytes:4194304});
+  assert.deepEqual(parseFileLimit('Max file size             unlimited            unlimited            bytes\n'),{softBytes:'unlimited',hardBytes:'unlimited'});
+  assert.equal(parseFileLimit('Max file size 8192 8192 blocks'),null);
+  assert.equal(parseFileLimit('Max file size 9999 1 bytes'),null);
+  assert.equal(fileLimitAllows({softBytes:'unlimited',hardBytes:'unlimited'},64*1024*1024),true);
+  assert.equal(fileLimitAllows({softBytes:4194304,hardBytes:4194304},64*1024*1024),false);
+  assert.equal(fileLimitAllows(null,64*1024*1024),false);
+});
+test('normal counter and trace commands do not impose the suspected low file-size limit',()=>{
+  const socket='/diag/dotnet-diagnostic-1-123-socket';
+  const normal=counterCollectArgs(socket,'/out/probe.json',12);
+  const low=counterCollectArgs(socket,'/out/probe.json',12,{legacyLimit:true});
+  assert.doesNotMatch(normal[2],/ulimit -f/);
+  assert.match(low[2],/ulimit -f 8192/);
+  assert.match(normal[2],/Max file size|\/proc\/self\/limits/);
+  assert.deepEqual(normal.slice(3),low.slice(3));
+  const trace=traceCollectArgs(socket);
+  assert.doesNotMatch(trace[2],/ulimit -f/);
+  assert.match(trace[2],/--duration 00:00:00:25/);
+});
+test('exit153 is a file-size-signal-compatible outcome, not proof of a signal from the collector',()=>{
+  assert.equal(counterFailureReason({code:153,stderr:'private'}),'collector-file-limit-suspected');
+  assert.equal(counterFailureReason({code:null,signal:'SIGXFSZ'}),'collector-file-limit-suspected');
+  const low={exitCode:153,limit:{softBytes:4194304,hardBytes:4194304},samplesVerified:false};
+  const normal={exitCode:0,limit:{softBytes:'unlimited',hardBytes:'unlimited'},samplesVerified:true};
+  const control={exitCode:153,limit:{softBytes:4194304,hardBytes:4194304},bytes:4194304};
+  assert.equal(classifyLimitComparison(low,normal,control),'low-limit-failure-normal-pass-with-control');
+  assert.equal(classifyLimitComparison(low,{...normal,samplesVerified:false},control),'inconclusive');
+  assert.equal(classifyLimitComparison({...low,exitCode:0,samplesVerified:true},normal,control),'legacy-limit-not-reproduced');
+});
+test('counter and trace file reads require explicit positive size within the bounded budget',()=>{
+  assert.equal(boundedOutputSize('2500\n',1024*1024),2500);
+  assert.throws(()=>boundedOutputSize('0',1024*1024));
+  assert.throws(()=>boundedOutputSize('1048577',1024*1024));
+  assert.throws(()=>boundedOutputSize('not bytes',1024*1024));
+});
+

@@ -38,15 +38,55 @@ const counters=[
 const selected='EventCounters\\System.Runtime[cpu-usage,gc-heap-size,time-in-gc,alloc-rate,threadpool-thread-count,threadpool-queue-length,threadpool-completed-items-count,gen-0-gc-count,gen-1-gc-count,gen-2-gc-count,monitor-lock-contention-count,working-set,time-in-jit]';
 
 const socketPattern=/^\/diag\/dotnet-diagnostic-\d+-\d+-socket$/;
-export function counterCollectArgs(socket,output,seconds){
-  if(!socketPattern.test(socket)||!/^\/out\/(?:probe|load)\.json$/.test(output)||!Number.isInteger(seconds)||seconds<8||seconds>180)throw new Error('Invalid isolated counter configuration');
+const sidecarOutputBudget=64*1024*1024;
+const counterOutputBudget=1024*1024;
+const traceOutputBudget=32*1024*1024;
+const printEffectiveLimit="awk '/^Max file size[[:space:]]/ {print; found=1} END {if(!found) exit 1}' /proc/self/limits || exit 125; ";
+export function parseFileLimit(output){
+  const rows=String(output??'').split(/\r?\n/).filter(line=>/^Max file size[ \t]/.test(line));
+  if(rows.length!==1)return null;
+  const match=rows[0].match(/^Max file size\s+(\d+|unlimited)\s+(\d+|unlimited)\s+bytes\s*$/);
+  if(!match)return null;
+  const limit=token=>token==='unlimited'?token:Number(token);
+  const softBytes=limit(match[1]),hardBytes=limit(match[2]);
+  if([softBytes,hardBytes].some(x=>x!=='unlimited'&&(!Number.isSafeInteger(x)||x<0)))return null;
+  if(hardBytes!=='unlimited'&&(softBytes==='unlimited'||softBytes>hardBytes))return null;
+  return {softBytes,hardBytes};
+}
+export function fileLimitAllows(limit,bytes){
+  return Boolean(limit)&&Number.isSafeInteger(bytes)&&bytes>0&&[limit.softBytes,limit.hardBytes].every(x=>x==='unlimited'||(Number.isSafeInteger(x)&&x>=bytes));
+}
+export function boundedOutputSize(text,maxBytes){
+  if(!/^[0-9]+$/.test(String(text).trim()))throw new Error('Invalid isolated output size');
+  const size=Number(String(text).trim());
+  if(!Number.isSafeInteger(size)||size<=0||size>maxBytes)throw new Error('Isolated output outside bounded size');
+  return size;
+}
+export function counterCollectArgs(socket,output,seconds,{legacyLimit=false}={}){
+  if(!socketPattern.test(socket)||!/^\/out\/(?:probe|load)\.json$/.test(output)||!Number.isInteger(seconds)||seconds<8||seconds>180||typeof legacyLimit!=='boolean'||(legacyLimit&&output!=='/out/probe.json'))throw new Error('Invalid isolated counter configuration');
   const duration='00:00:'+String(Math.floor(seconds/60)).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0');
-  return ['sh','-c',
-    'ulimit -f 8192; exec timeout -k 10 "$1" /tools/dotnet-counters collect --duration "$2" --diagnostic-port "$3,connect" --refresh-interval 2 --counters "$4" --format json --output "$5"',
+  return ['sh','-c','ulimit -c 0; '+(legacyLimit?'ulimit -f 8192 || exit 125; ':'')+printEffectiveLimit+
+    'exec timeout -k 10 "$1" /tools/dotnet-counters collect --duration "$2" --diagnostic-port "$3,connect" --refresh-interval 2 --counters "$4" --format json --output "$5"',
     'sh',String(seconds+30),duration,socket,selected,output];
+}
+export function traceCollectArgs(socket){
+  if(!socketPattern.test(socket))throw new Error('Invalid isolated trace socket');
+  return ['sh','-c','ulimit -c 0; '+printEffectiveLimit+
+    'exec timeout -s INT -k 8 45 /tools/dotnet-trace collect --diagnostic-port "$1,connect" --profile dotnet-sampled-thread-time,dotnet-common --buffersize 32 --duration 00:00:00:25 --output /out/load.nettrace','sh',socket];
+}
+export function classifyLimitComparison(low,normal,control){
+  if(normal?.exitCode!==0||normal.samplesVerified!==true||!fileLimitAllows(normal.limit,sidecarOutputBudget))return 'inconclusive';
+  if(low?.exitCode===0&&low.samplesVerified===true)return 'legacy-limit-not-reproduced';
+  const finite=low?.limit?.softBytes;
+  if(low?.exitCode===153&&Number.isSafeInteger(finite)&&finite>0&&finite<sidecarOutputBudget){
+    return control?.exitCode===153&&control.limit?.softBytes===finite&&control.bytes===finite?
+      'low-limit-failure-normal-pass-with-control':'low-limit-failure-normal-pass-without-control';
+  }
+  return 'inconclusive';
 }
 export function counterFailureReason(result){
   if(result?.code===0)return null;
+  if(result?.code===153||result?.signal==='SIGXFSZ')return 'collector-file-limit-suspected';
   if(result?.errorKind==='output-limit')return 'collector-output-limit';
   if(result?.killed||[124,137].includes(result?.code))return 'collector-timeout';
   const detail=(String(result?.stderr??'')+' '+String(result?.stdout??'')).slice(0,8192);
@@ -135,22 +175,63 @@ export function createProfiler({docker,api,image,prefix}){
   const run=async(args,timeout=10000)=>{
     try{const r=await exec('docker',['exec',side,...args],{encoding:'utf8',timeout,maxBuffer:1024*1024});return {code:0,stdout:r.stdout,stderr:r.stderr};}
     catch(error){return {code:Number.isInteger(error.code)?error.code:null,stdout:typeof error.stdout==='string'?error.stdout.slice(0,8192):'',stderr:typeof error.stderr==='string'?error.stderr.slice(0,8192):'',
-      killed:error.killed===true,errorKind:error.code==='ERR_CHILD_PROCESS_STDIO_MAXBUFFER'?'output-limit':null};}
+      killed:error.killed===true,signal:['SIGXFSZ','SIGKILL','SIGTERM','SIGINT'].includes(error.signal)?error.signal:null,errorKind:error.code==='ERR_CHILD_PROCESS_STDIO_MAXBUFFER'?'output-limit':null};}
   };
-  const read=async path=>{
-    if(!/^\/out\/(?:probe|load)\.json$/.test(path))throw preflightError('collector-format');
+  const outputSize=async(path,maxBytes)=>{
+    if(!/^\/out\/(?:probe\.json|load\.json|load\.nettrace|file-limit-control\.bin)$/.test(path))throw preflightError('collector-format');
     const exists=await run(['test','-f',path]);
     if(exists.code!==0)throw preflightError(exists.killed?'collector-timeout':'collector-output-missing');
     const readable=await run(['test','-r',path]);
     if(readable.code!==0)throw preflightError(readable.killed?'collector-timeout':'collector-output-unreadable');
     const nonempty=await run(['test','-s',path]);
     if(nonempty.code!==0)throw preflightError(nonempty.killed?'collector-timeout':'collector-output-empty');
+    const stat=await run(['stat','-c','%s',path]);
+    if(stat.code!==0)throw preflightError(stat.killed?'collector-timeout':'collector-output-unreadable');
+    try{return boundedOutputSize(stat.stdout,maxBytes);}catch{throw preflightError('collector-output-limit');}
+  };
+  const read=async path=>{
+    if(!/^\/out\/(?:probe|load)\.json$/.test(path))throw preflightError('collector-format');
+    await outputSize(path,counterOutputBudget);
     const r=await run(['cat',path]);
-    if(r.code!==0)throw preflightError(r.killed?'collector-timeout':r.errorKind==='output-limit'?'collector-output-limit':'collector-output-unreadable');
+    if(r.code!==0)throw preflightError(r.errorKind==='output-limit'?'collector-output-limit':r.killed?'collector-timeout':'collector-output-unreadable');
     let doc;
     try{doc=JSON.parse(r.stdout);}catch{throw preflightError('collector-format');}
     if(!Array.isArray(doc?.Events)||!doc.Events.length||doc.Events.length>10000)throw preflightError('collector-format');
     return doc;
+  };
+  const removeOutput=async(path)=>{
+    const deleted=await run(['rm','-f',path]);
+    const absent=await run(['test','!','-e',path]);
+    if(deleted.code!==0||absent.code!==0)throw preflightError('collector-output-cleanup');
+  };
+  const inspectLimit=async()=>{
+    const result=await run(['sh','-c',printEffectiveLimit+'exit 0']);
+    return result.code===0?parseFileLimit(result.stdout):null;
+  };
+  const limitControl=async()=>{
+    // Nine MiB is safely below the 64 MiB private tmpfs even if the legacy cap is not effective.
+    const result=await run(['sh','-c','ulimit -c 0; ulimit -f 8192 || exit 125; '+printEffectiveLimit+
+      'exec dd if=/dev/zero of=/out/file-limit-control.bin bs=1048576 count=9 status=none'],12000);
+    const evidence={exitCode:result.code,signal:result.signal??null,limit:parseFileLimit(result.stdout),reason:counterFailureReason(result),bytes:null};
+    try{evidence.bytes=await outputSize('/out/file-limit-control.bin',9*1024*1024);}catch(error){evidence.outputReason=error.diagnosticReason??'collector-format';}
+    await removeOutput('/out/file-limit-control.bin');
+    return evidence;
+  };
+  const probeCounters=async(socket,legacyLimit)=>{
+    const started=Date.now();
+    const result=await run(counterCollectArgs(socket,'/out/probe.json',12,{legacyLimit}),60000);
+    const evidence={exitCode:result.code,signal:result.signal??null,limit:parseFileLimit(result.stdout),elapsedMs:Date.now()-started,
+      reason:counterFailureReason(result),samplesVerified:false,outputBytes:null};
+    if(evidence.reason)return {evidence};
+    if(!evidence.limit||(!legacyLimit&&!fileLimitAllows(evidence.limit,sidecarOutputBudget)))return {evidence:{...evidence,reason:'collector-file-limit-unverified-or-low'}};
+    try{
+      evidence.outputBytes=await outputSize('/out/probe.json',counterOutputBudget);
+      const document=await read('/out/probe.json');
+      const validated=validateCounterDocument(document,started,Date.now());
+      evidence.reason=validated.reason;
+      evidence.samplesVerified=validated.reason===null;
+      return {evidence,summary:validated.summary};
+    }catch(error){return {evidence:{...evidence,reason:error.diagnosticReason??'collector-format'}};}
   };
   const cgroup=async()=>{
     try{const r=await exec('docker',['exec',api,'sh','-c','cat /sys/fs/cgroup/cpu.max; cat /sys/fs/cgroup/cpu.stat'],{encoding:'utf8',timeout:4000,maxBuffer:8192});
@@ -190,25 +271,32 @@ export function createProfiler({docker,api,image,prefix}){
       const sockets=found.stdout.trim().split(/\r?\n/);
       if(found.code!==0||sockets.length!==1||!socketPattern.test(sockets[0]))throw preflightError(found.killed?'collector-timeout':'collector-attach');
       socket=sockets[0];check.socketVerified=true;
-      const probeStarted=Date.now();
-      const probe=await run(counterCollectArgs(socket,'/out/probe.json',12),60000);
-      check.exitCode=probe.code;
-      check.elapsedMs=Date.now()-probeStarted;
-      const failed=counterFailureReason(probe);
-      if(failed)throw preflightError(failed);
-      phase='collector-format';
-      // A successful native duration exit precedes any attempt to read the finalized JSON.
-      const probeData=await read('/out/probe.json');
-      const probeSummary=validateCounterDocument(probeData,probeStarted,Date.now());
-      if(probeSummary.reason)throw preflightError(probeSummary.reason);
+      phase='collector-file-limit-unverified-or-low';
+      check.inheritedFileLimit=await inspectLimit();
+      if(!fileLimitAllows(check.inheritedFileLimit,sidecarOutputBudget))throw preflightError(phase);
+      // Run the independent capped synthetic control and one legacy-limit collector only
+      // in the first (80-player) container, before any player exists.
+      if(process.env.LOAD_ROOMS==='20'){
+        check.limitControl=await limitControl();
+        const low=await probeCounters(socket,true);
+        check.legacyCollector=low.evidence;
+        await removeOutput('/out/probe.json');
+        await sleep(1000); // let an abruptly exited collector release its local session
+      }
+      const normal=await probeCounters(socket,false);
+      check.normalCollector=normal.evidence;
+      check.exitCode=normal.evidence.exitCode;
+      check.elapsedMs=normal.evidence.elapsedMs;
+      check.limitComparison=check.legacyCollector?classifyLimitComparison(check.legacyCollector,normal.evidence,check.limitControl):'normal-probe-only';
+      if(normal.evidence.reason||!normal.evidence.samplesVerified)throw preflightError(normal.evidence.reason??'collector-samples-insufficient');
       profile.attached=true;
-      profile.preflight=probeSummary.summary;
+      profile.preflight=normal.summary;
       phase='collector-quota';
       const inspected=docker('inspect','--format','{{.HostConfig.NanoCpus}}|{{.HostConfig.Memory}}',api).trim();
       if(inspected!=='1000000000|536870912')throw preflightError('collector-quota');
       profile.quotaVerified=true;
       profile.cgroupV2Available=Boolean(await cgroup());
-      await run(['rm','-f','/out/probe.json']);
+      await removeOutput('/out/probe.json');
       check.status='passed';
       console.log('Profiler preflight: '+JSON.stringify(check));
       windows.counterStart=Date.now();
@@ -233,10 +321,15 @@ export function createProfiler({docker,api,image,prefix}){
         profile.trace.start=getSnapshot();
         if(profile.trace.start.phase!=='steady')return;
         windows.traceStart=Date.now();traceCpu=await cgroup();
-        const trace=await run(['sh','-c','ulimit -f 65536; timeout -s INT -k 8 45 /tools/dotnet-trace collect --diagnostic-port "$1,connect" --profile dotnet-sampled-thread-time,dotnet-common --buffersize 32 --duration 00:00:00:25 --output /out/load.nettrace','sh',socket],55000);
+        const trace=await run(traceCollectArgs(socket),55000);
         windows.traceEnd=Date.now();profile.trace.end=getSnapshot();traceEndCpu=await cgroup();
         profile.trace.durationMs=windows.traceEnd-windows.traceStart;
-        if(trace.code!==0){profile.trace.status='capture-failed';return;}
+        profile.trace.exitCode=trace.code;
+        profile.trace.fileLimit=parseFileLimit(trace.stdout);
+        if(trace.code!==0){profile.trace.status=counterFailureReason(trace)==='collector-file-limit-suspected'?'capture-file-limit-suspected':'capture-failed';return;}
+        if(!fileLimitAllows(profile.trace.fileLimit,sidecarOutputBudget)){profile.trace.status='capture-limit-unverified-or-low';return;}
+        try{profile.trace.outputBytes=await outputSize('/out/load.nettrace',traceOutputBudget);}
+        catch{profile.trace.status='capture-output-outside-bound';return;}
         const report=await run(['/tools/dotnet-trace','report','/out/load.nettrace','topN','-n','12'],30000);
         profile.trace.methods=report.code===0?parseTraceTopN(report.stdout):[];
         profile.trace.status=profile.trace.methods.length?'collected':'summary-unavailable';
@@ -252,7 +345,8 @@ export function createProfiler({docker,api,image,prefix}){
     if(counterPromise){
       const collected=await counterPromise;
       profile.counterExitCode=collected.code;
-      const failed=counterFailureReason(collected);
+      profile.counterFileLimit=parseFileLimit(collected.stdout);
+      const failed=counterFailureReason(collected)??(!fileLimitAllows(profile.counterFileLimit,sidecarOutputBudget)?'collector-file-limit-unverified-or-low':null);
       if(failed)profile.counterStatus=failed;
       else{
         try{
