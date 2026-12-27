@@ -3,8 +3,10 @@ name: Isolated load smoke
 on:
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, edited]
     paths:
       - 'scripts/load-recovery.mjs'
+      - 'scripts/staged-load.mjs'
       - 'scripts/test-load-recovery.mjs'
       - 'tests/load-recovery.test.mjs'
       - '.github/workflows/load-smoke.yml'
@@ -37,6 +39,7 @@ permissions:
 
 jobs:
   isolated-load:
+    if: github.event_name == 'workflow_dispatch' || github.event.action != 'edited'
     runs-on: ubuntu-latest
     timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 60 || 15 }}
     env:
@@ -84,3 +87,36 @@ jobs:
           path: load-report-*.json
           if-no-files-found: warn
           retention-days: 7
+
+  staged-load:
+    if: >-
+      ${{ github.event_name == 'pull_request'
+          && github.event.action == 'edited'
+          && github.event.pull_request.number == 118
+          && github.event.pull_request.head.repo.full_name == github.repository
+          && github.event.pull_request.head.ref == 'chore/isolated-load-recovery'
+          && github.event.changes.body.from != null
+          && !contains(github.event.changes.body.from, format('<!-- isolated-load-staged:{0} -->', github.event.pull_request.head.sha))
+          && contains(github.event.pull_request.body, format('<!-- isolated-load-staged:{0} -->', github.event.pull_request.head.sha)) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      DEPLOY_REVISION: ${{ github.sha }}
+      LOAD_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      LOAD_STAGED_PR: '118'
+      LOAD_DISPOSABLE: 'yes'
+    steps:
+      - run: echo "LOAD_JOB_STARTED_MS=$(date +%s%3N)" >> "$GITHUB_ENV"
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+      - run: node --test tests/load-recovery.test.mjs
+      - run: npm ci --prefix src/BrainTab.Categories.Web
+      - run: docker build --build-arg "BUILD_REVISION=$DEPLOY_REVISION" -f docker/render/Dockerfile -t categories-load:test .
+      - name: Opt-in isolated plateaus and target endurance
+        run: node scripts/staged-load.mjs
+      # The bounded JSON evidence checkpoints are retained in the job log.
+      # Do not allocate additional artifact storage for the opt-in trial.

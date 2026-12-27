@@ -5,6 +5,7 @@ import { writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { eventually } from './smoke-render.mjs';
 import { isReady } from './deploy-render.mjs';
+import { createResourceGuard } from './staged-load.mjs';
 import { parseConfiguration, runLoad, pendingGateSql, pendingGateEnableSql, pendingGateReleaseSql, loopbackBinding, parseDockerSample, parseDatabaseSample } from './load-recovery.mjs';
 
 const revision = process.env.DEPLOY_REVISION;
@@ -16,7 +17,7 @@ const password = crypto.randomUUID(), connection = 'Host=postgres;Database=postg
 const docker = (...args) => execFileSync('docker', args, {encoding:'utf8', timeout:120_000});
 const execAsync=promisify(execFile);
 const dockerAsync=async(...args)=>(await execAsync('docker',args,{encoding:'utf8',timeout:4000,maxBuffer:65536})).stdout;
-function resourceSampler() {
+function resourceSampler(guard) {
   const samples=[],started=performance.now();
   let timer, active=true, current=Promise.resolve();
   const sample=async()=>{
@@ -34,6 +35,7 @@ function resourceSampler() {
     }
     if(results[1].status==='fulfilled') {try {observation.databaseActivity=parseDatabaseSample(results[1].value);} catch { /* unavailable */ }}
     samples.push(observation);
+    guard?.observe(observation);
     if(active) timer=setTimeout(tick,5000);
   };
   function tick(){current=sample();}
@@ -72,9 +74,11 @@ try {
   cfg.apiMemoryLimitBytes=512*1024*1024;
   cfg.apiCpuLimit=1;
   cfg.database='postgres:17-alpine; disposable';
-  const stopSampling=resourceSampler();
+  const guard=process.env.LOAD_GUARDED==='yes'?createResourceGuard():null;
+  const stopSampling=resourceSampler(guard);
   let report;
   try { report=await runLoad(cfg,revision,{
+    guard,
     holdPending: async()=>{
       // This trigger exists only in the disposable database. Hold the next submit event regardless of dispatcher polling speed.
       await staged('pending-gate-enable',()=>sql(pendingGateEnableSql));
@@ -96,10 +100,14 @@ try {
     }
   }); } finally {
     const resources=await stopSampling();
-    if(report) report.resources=resources;
+    if(report){
+      report.resources=resources;
+      if(guard?.reason()){report.guardReason=guard.reason();report.complete=false;}
+    }
   }
   writeFileSync(process.env.LOAD_REPORT||'load-report.json',JSON.stringify(report,null,2)+'\n');
-  console.log(JSON.stringify(report,null,2));
+  if(process.env.LOAD_QUIET_REPORT!=='yes')console.log(JSON.stringify(report,null,2));
+  else console.log(JSON.stringify({complete:report.complete,guardReason:report.guardReason??null,observed:{maxConcurrentRooms:report.observed.maxConcurrentRooms,steadyDurationMs:report.observed.steadyDurationMs,completedRounds:report.observed.completedRounds}},null,2));
   assert.ok(report.complete,'One or more load/recovery invariants failed or measurement incomplete');
 } finally {
   for (const name of [api,db]) {

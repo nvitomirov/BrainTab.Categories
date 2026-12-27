@@ -102,3 +102,76 @@ test('Docker and database samples expose only bounded numeric telemetry',()=>{
   assert.deepEqual(parseDatabaseSample('12|2'),{connections:12,lockWaiters:2});
   assert.throws(()=>parseDatabaseSample('1|2|private'));
 });
+
+
+import { createResourceGuard, stagedTrialPlan, assessStage, runStagedTrial } from '../scripts/staged-load.mjs';
+const normalSample=(elapsedMs=0)=>({elapsedMs,api:{cpuPercent:20,memoryBytes:100,memoryLimitBytes:512},database:{cpuPercent:20,memoryBytes:10,memoryLimitBytes:512},databaseActivity:{connections:30,lockWaiters:0}});
+test('staged trial preserves explicit 80/160/240 plateaus and a 30 minute 400-player run',()=>{
+  assert.deepEqual(stagedTrialPlan().map(s=>[s.rooms,s.durationMs]),[[20,120000],[40,120000],[60,120000],[100,1800000]]);
+  assert.ok(stagedTrialPlan().every(s=>s.rampMs<=600000));
+});
+test('guard tolerates one CPU peak and idle pooled clients but aborts sustained saturation',()=>{
+  const guard=createResourceGuard();
+  guard.observe({...normalSample(),api:{...normalSample().api,cpuPercent:99}});
+  guard.observe(normalSample());
+  assert.equal(guard.reason(),null);
+  for(let i=0;i<3;i++) guard.observe({...normalSample(),api:{...normalSample().api,cpuPercent:95}});
+  assert.equal(guard.reason(),'sustained-api-cpu');
+});
+test('guard trips sustained memory and lock waits, and missing measurements',()=>{
+  for (const [patch,reason] of [[{api:{...normalSample().api,memoryBytes:470}},'sustained-api-memory'],[{databaseActivity:{connections:30,lockWaiters:3}},'sustained-database-locks'],[{database:null},'missing-resource-telemetry']]) {
+    const guard=createResourceGuard();
+    for(let i=0;i<3;i++) guard.observe({...normalSample(),...patch});
+    assert.equal(guard.reason(),reason);
+  }
+});
+const stageReport=(stage)=>({complete:true,revision:'a'.repeat(40), configuration:{rooms:stage.rooms,apiCpuLimit:1,apiMemoryLimitBytes:536870912,durationMs:stage.durationMs},
+  observed:{maxConcurrentRooms:stage.rooms,steadyDurationMs:stage.durationMs,completedRounds:stage.rooms},scenarios:[{complete:true,errors:[],integrityViolations:[],commands:{expected:100,attempted:100,succeeded:100},recoveries:{expected:10,attempted:10,succeeded:10},transitionLatencyMs:[500],latencySummary:{command:{count:100,p95:100},event:{count:100,p95:500},transition:{count:1,p95:500}}}],
+  resources:{samples:Array.from({length:Math.floor(stage.durationMs/10000)},(_,i)=>normalSample(i*10000)),missing:{api:0,database:0,databaseActivity:0}}});
+test('stage evidence never treats absent, incomplete, wrong identity, counts or latency as passing',()=>{
+  const stage=stagedTrialPlan()[0];const good=stageReport(stage);
+  assert.equal(assessStage(stage,good,'a'.repeat(40)),null);
+  assert.ok(assessStage(stage,null,'a'.repeat(40)));
+  assert.ok(assessStage(stage,{...good,complete:false},'a'.repeat(40)));
+  assert.ok(assessStage(stage,good,'b'.repeat(40)));
+  assert.ok(assessStage(stage,{...good,resources:null},'a'.repeat(40)));
+  assert.ok(assessStage(stage,{...good,observed:{...good.observed,maxConcurrentRooms:19}},'a'.repeat(40)));
+  const slow=structuredClone(good);slow.scenarios[0].latencySummary.command.p95=501;
+  assert.ok(assessStage(stage,slow,'a'.repeat(40)));
+});
+test('runner stops at earliest failed stage and checkpoints incomplete status before launch',async()=>{
+  const calls=[],snapshots=[];
+  const result=await runStagedTrial({revision:'a'.repeat(40),headSha:'b'.repeat(40),now:()=>0,
+    execute:async(stage)=>{calls.push(stage.rooms); return {exitCode:stage.rooms===40?1:0,report:stageReport(stage)};},
+    checkpoint:r=>snapshots.push(structuredClone(r))});
+  assert.deepEqual(calls,[20,40]);assert.equal(result.complete,false);
+  assert.equal(result.stages[0].status,'passed');assert.equal(result.stages[1].status,'failed');
+  assert.equal(snapshots[0].complete,false);assert.equal(snapshots[1].activeStage,20);
+  assert.equal(result.activeStage,null);
+});
+test('runner reserves cleanup time and refuses a stage that cannot finish within budget',async()=>{
+  let calls=0;const times=[0,60*60*1000];
+  const result=await runStagedTrial({revision:'a'.repeat(40),headSha:'b'.repeat(40),now:()=>times.shift()??60*60*1000,
+    execute:async()=>{calls++;},checkpoint:()=>{}});
+  assert.equal(calls,0);assert.equal(result.complete,false);assert.equal(result.abortReason,'insufficient-time-budget');
+});
+
+import {readFileSync} from 'node:fs';
+
+test('stage rejects missing or non-finite duration rather than passing undefined evidence',()=>{
+  const stage=stagedTrialPlan()[0], good=stageReport(stage);
+  delete good.observed.steadyDurationMs;
+  assert.equal(assessStage(stage,good,'a'.repeat(40)),'missing-steady-plateau');
+});
+test('staged job requires a fresh exact-head opt-in on same-repo PR 118 and normal smoke skips edits',()=>{
+  const workflow=readFileSync(new URL('../.github/workflows/load-smoke.yml',import.meta.url),'utf8');
+  assert.match(workflow,/types: \[opened, synchronize, reopened, edited\]/);
+  assert.match(workflow,/github\.event\.action != 'edited'/);
+  assert.match(workflow,/github\.event\.pull_request\.number == 118/);
+  assert.match(workflow,/github\.event\.pull_request\.head\.repo\.full_name == github\.repository/);
+  assert.match(workflow,/github\.event\.pull_request\.head\.ref == 'chore\/isolated-load-recovery'/);
+  assert.match(workflow,/!contains\(github\.event\.changes\.body\.from, format\('<!-- isolated-load-staged:\{0\} -->', github\.event\.pull_request\.head\.sha\)\)/);
+  assert.match(workflow,/contains\(github\.event\.pull_request\.body, format\('<!-- isolated-load-staged:\{0\} -->', github\.event\.pull_request\.head\.sha\)\)/);
+  assert.match(workflow,/timeout-minutes: 60/);
+});
+

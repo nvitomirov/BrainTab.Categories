@@ -88,7 +88,7 @@ function invariant(s, condition, label) {
     throw new Error(label);
   }
 }
-export async function runLoad(configuration, revision, { restart, holdPending } = {}) {
+export async function runLoad(configuration, revision, { restart, holdPending, guard } = {}) {
   parseConfiguration({ LOAD_ORIGIN: configuration.origin, LOAD_DISPOSABLE: 'yes', LOAD_ROOMS: String(configuration.rooms), LOAD_DURATION_MS: String(configuration.durationMs), LOAD_RAMP_MS: String(configuration.rampMs), LOAD_SPIKE_ROOMS: String(configuration.spikeRooms || 0), LOAD_SPIKE_DURATION_MS: String(configuration.spikeDurationMs || 30000) });
   const s = createScenario('baseline');
   const runStarted = performance.now();
@@ -105,6 +105,12 @@ export async function runLoad(configuration, revision, { restart, holdPending } 
   const { HubConnectionBuilder, HubConnectionState, LogLevel } = createRequire(
     new URL('../src/BrainTab.Categories.Web/package.json', import.meta.url))('@microsoft/signalr');
   const rooms = [];
+  let guardReason=null;
+  function checkGuard(){
+    if(!guard)return;
+    guardReason=guardReason??guard.reason()??(s.errors.length?'scenario-error':s.integrityViolations.length?'integrity-error':null);
+    if(guardReason)throw new Error('Guarded isolated test aborted');
+  }
   let plannedCommands = 0, plannedRecoveries = 0;
   async function settleAll(promises) {
     const outcomes=await Promise.allSettled(promises);
@@ -115,7 +121,8 @@ export async function runLoad(configuration, revision, { restart, holdPending } 
   const cohort = chooseReconnects(totalRooms * 4, configuration.reconnectFraction);
   report.observed.reconnectCohortSize = cohort.size;
   report.observed.reconnectCohortFraction = cohort.size / (totalRooms * 4);
-  async function call(path, actor, method = 'GET', body, count = method !== 'GET') {
+  async function call(path, actor, method = 'GET', body, count = method !== 'GET', cleaning = false) {
+    if(!cleaning)checkGuard();
     const action = async () => {
       const headers = { 'Content-Type': 'application/json' };
       if (actor.cookie) headers.Cookie = actor.cookie;
@@ -134,6 +141,7 @@ export async function runLoad(configuration, revision, { restart, holdPending } 
     return count ? recordAttempt(s, 'commands', action) : action();
   }
   async function connect(room, actor) {
+    checkGuard();
     actor.hub = new HubConnectionBuilder().withUrl(configuration.origin + '/hubs/game',
       { headers: { Cookie: actor.cookie } }).configureLogging(LogLevel.None).build();
     for (const event of ['GameStarted', 'RoundStarted', 'ResultsReady', 'RoundReviewStarted', 'AnswersSubmitted']) {
@@ -154,13 +162,14 @@ export async function runLoad(configuration, revision, { restart, holdPending } 
   async function waitEvent(room, event, roundId, from, measure = true) {
     await settleAll(room.actors.map(async actor => {
       try {
-        const receipt = await poll(() => actor.events.find(e => e.event === event &&
-          e.roundId === String(roundId).toLowerCase() && e.time >= from));
+        const receipt = await poll(() => { checkGuard(); return actor.events.find(e => e.event === event &&
+          e.roundId === String(roundId).toLowerCase() && e.time >= from); });
         if (measure) s.eventLatencyMs.push(receipt.time - from);
       } catch (error) { s.missingLatency.event++; throw error; }
     }));
   }
   async function recover(room, actor, stop = true) {
+    checkGuard();
     await recordAttempt(s, 'recoveries', async () => {
       if (stop) await actor.hub.stop();
       if (actor.hub.state !== HubConnectionState.Disconnected) await actor.hub.stop();
@@ -171,6 +180,7 @@ export async function runLoad(configuration, revision, { restart, holdPending } 
     });
   }
   async function setup(index) {
+    checkGuard();
     const room = { actors: Array.from({length:4}, (_, player) => ({tab:crypto.randomUUID(), events:[], index: index*4+player})) };
     rooms.push(room);
     await settleAll(room.actors.map(actor=>call('/api/profile',actor,'POST',{ nickname:'Load '+String(actor.index).padStart(4,'0'),avatar:'fox' })));
@@ -197,6 +207,7 @@ export async function runLoad(configuration, revision, { restart, holdPending } 
     await waitEvent(room,'GameStarted',room.snapshot.round.roundId,sent);
   }
   async function playRound(room, deadline, first) {
+    checkGuard();
     const cycleStarted=performance.now();
     const round=room.snapshot.round, path=room.path+'/rounds/'+round.roundId;
     plannedCommands += deadline ? 36 : 44;
@@ -258,8 +269,8 @@ export async function runLoad(configuration, revision, { restart, holdPending } 
     for (const actor of room.actors) clearInterval(actor.heartbeat);
     await Promise.allSettled(room.actors.map(a=>a.hub?.stop()));
     if(room.code) {
-      await call(room.path+'/finish',room.actors[0],'POST',command(),false).catch(()=>{});
-      await Promise.allSettled(room.actors.map(a=>call(room.path+'/leave',a,'POST',command(),false)));
+      await call(room.path+'/finish',room.actors[0],'POST',command(),false,true).catch(()=>{});
+      await Promise.allSettled(room.actors.map(a=>call(room.path+'/leave',a,'POST',command(),false,true)));
     }
   }
   let failureStage='baseline';
@@ -294,6 +305,7 @@ export async function runLoad(configuration, revision, { restart, holdPending } 
     report.observed.steadyDurationMs=Math.max(0,(firstBaselineExit??steadyStart)-steadyStart);
     if(configuration.spikeRooms) report.observed.spikeOverlapDurationMs=spikeSteadyStart===null?0:Math.max(0,Math.min(firstSpikeExit??spikeSteadyStart,firstBaselineExit??spikeSteadyStart)-spikeSteadyStart);
     if(outcomes.some(o=>o.status==='rejected')) s.errors.push({kind:'scenario',reason:'one-or-more-rooms-failed'});
+    checkGuard();
     if (restart && outcomes.every(o=>o.status==='fulfilled')) {
       const before=rooms.filter(room=>!room.cleaned).map(room=>({room,snapshot:room.snapshot}));
       let pending;
@@ -327,9 +339,14 @@ export async function runLoad(configuration, revision, { restart, holdPending } 
         if(pending?.room===room) invariant(s,view.round.myAnswers?.some(a=>a.answer===pending.answer) && view.round.submittedAt,'lost-submission-after-pending-restart');
       }
     }
+    checkGuard();
     s.complete=outcomes.every(o=>o.status==='fulfilled') && s.integrityViolations.length===0 && report.observed.steadyDurationMs>=configuration.durationMs && (!configuration.spikeRooms || (report.observed.maxConcurrentRooms>=configuration.spikeRooms && report.observed.spikeOverlapDurationMs>=configuration.spikeDurationMs));
   } catch(error) { s.errors.push(scenarioFailure(error?.stage ?? failureStage,error)); }
   finally {
+    if(guard){
+      guardReason=guardReason??guard.reason()??(s.errors.length?'scenario-error':s.integrityViolations.length?'integrity-error':null);
+      if(guardReason){s.complete=false;report.guardReason=guardReason;}
+    }
     for (const room of rooms) await cleanup(room);
     for(const [kind,planned,latency] of [['commands',plannedCommands,'command'],['recoveries',plannedRecoveries,'recovery']]) {
       const counts=s[kind]; counts.missing=Math.max(0,planned-counts.attempted); counts.expected=counts.attempted+counts.missing; s.missingLatency[latency]+=counts.missing;
