@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { retentionCohorts, classifyRetention, hasDistinctTimedBlock } from '../scripts/telemetry-retention-evidence.mjs';
 
 test('creates distinct records on both sides of the 24-hour threshold', () => {
@@ -24,4 +25,28 @@ test('a retained or delayed outage block cannot count as a fresh persisted block
   const known = new Set([retained.path]);
   assert.equal(hasDistinctTimedBlock([retained, outage, mixed], known, timeMs), false);
   assert.equal(hasDistinctTimedBlock([retained, outage, mixed, fresh], known, timeMs), true);
+});
+
+
+test('retention rehearsal executes seed restart and both query-path diagnostic checkpoints', () => {
+  const script = readFileSync(new URL('../scripts/test-telemetry-retention.mjs', import.meta.url), 'utf8');
+  // Regress literal escaped newlines inside a // comment swallowing the seed restart.
+  const lines = script.split('\n').map(line => line.trim());
+  const checkpoints = [
+    "stage('persist and reopen Loki index under seed policy');",
+    "compose('stop', '-t', '60', 'loki');",
+    "compose('start', 'loki');",
+    "60000, 'all historical logs after seed restart');",
+    "await diagnoseLogQueryPaths(loki, 'persisted seed baseline');",
+    "stage('enforce configured 24-hour retention');",
+    'configure(true);',
+    "compose('restart', 'loki', 'tempo');",
+    "await diagnoseLogQueryPaths(loki, 'after bounded retention observation');"
+  ];
+  let previous = -1;
+  for (const checkpoint of checkpoints) {
+    const index = lines.indexOf(checkpoint);
+    assert.ok(index > previous, 'missing or out-of-order executable checkpoint: ' + checkpoint);
+    previous = index;
+  }
 });
