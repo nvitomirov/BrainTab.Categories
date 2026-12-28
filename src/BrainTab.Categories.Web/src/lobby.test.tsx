@@ -452,7 +452,8 @@ it('keeps disambiguated input labels and saves each answer by its own category I
   const second = screen.getByRole<HTMLInputElement>('textbox', { name: /^city \(ručna\)/ });
   expect(first.value).toBe('Atina');
   expect(second.value).toBe('Apatin');
-  expect(screen.getByRole('textbox', { name: /^Country / })).toBeTruthy();
+  expect(screen.getByRole('textbox', { name: /^Country/ })).toBeTruthy();
+  expect(screen.getByText('Country')).toBeTruthy();
   const respond = (url: string, init: RequestInit) => Promise.resolve(Response.json({
     ...JSON.parse(String(init.body)), mock: false, roomCode: room.roomCode, roundId: round.roundId,
     columnId: url.split('/').at(-1),
