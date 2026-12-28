@@ -36,9 +36,9 @@ export function categoryLabels(columns: readonly RoomColumn[]): Map<string, stri
     let ordinal = sameOrigin.findIndex(item => item.id === column.id) + 1;
     let label = sameOrigin.length === 1
       ? t('common:categoryDisambiguated', { name: column.name, qualifier })
-      : t('common:categoryDisambiguatedOrdinal', { name: column.name, qualifier, ordinal });
+      : t('common:categoryDisambiguatedOrdinal', { name: column.name, qualifier, index: ordinal });
     while (used.has(categoryNameKey(label))) {
-      label = t('common:categoryDisambiguatedOrdinal', { name: column.name, qualifier, ordinal });
+      label = t('common:categoryDisambiguatedOrdinal', { name: column.name, qualifier, index: ordinal });
       ordinal++;
     }
     used.add(categoryNameKey(label));

@@ -10,5 +10,5 @@
   "categoryDefault": "podrazumevana",
   "categoryCustom": "ručna",
   "categoryDisambiguated": "{{name}} ({{qualifier}})",
-  "categoryDisambiguatedOrdinal": "{{name}} ({{qualifier}} {{ordinal}})"
+  "categoryDisambiguatedOrdinal": "{{name}} ({{qualifier}} {{index}})"
 }
