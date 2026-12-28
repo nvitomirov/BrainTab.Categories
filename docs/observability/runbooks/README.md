@@ -17,7 +17,7 @@ Record the affected environment, UTC interval, release revision, affected operat
 ## Workers
 
 1. Confirm the instance should be awake and is still exporting. Check [worker gauges](../metrics-catalog.md) by instance and worker. A database-free host reports disabled workers. Check the startup window before investigating a missing first timestamp. If the entire stream is missing, follow [Telemetry](#telemetry).
-2. For overdue rounds, compare deadlines with committed review starts. Check database locks and capacity before scaling. For outbox lag, compare retry schedules, publication errors and event IDs across attempts.
+2. For overdue rounds, compare deadlines with committed review starts. Check database locks and capacity before scaling. For Outbox lag, compare retry schedules, publication errors and event IDs across attempts. Check `outbox_backlog_sample_available` before interpreting a last-known backlog snapshot; zero availability means stale, not an empty queue. Inspect bounded `OutboxBacklogSampleFailed` events separately from dispatch health.
 3. Restore the dependency or failed worker. Preserve pending records and use the existing retry path. Avoid manual publication and edits to finalized results.
 4. Verify that the last success advances and `worker_stalled` returns to 0, including on empty polls. Check that the queue drains, each round enters review once, late answers stay rejected and repeated deliveries cause no duplicate effects.
 
