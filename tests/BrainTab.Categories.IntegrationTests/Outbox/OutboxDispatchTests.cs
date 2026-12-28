@@ -1,4 +1,7 @@
 using System.Diagnostics;
+using System.Data.Common;
+using System.Diagnostics.Metrics;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using BrainTab.Categories.Infrastructure.Diagnostics;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -621,6 +624,8 @@ public class OutboxDispatchTests
         var dispatched = events.Single(e => e.GetProperty("eventName").GetString() == "OutboxMessageDispatched");
         Assert.That(dispatched.GetProperty("outboxMessageId").GetGuid(), Is.EqualTo(messageId));
         Assert.That(dispatched.GetProperty("durationMs").GetDouble(), Is.GreaterThanOrEqualTo(0));
+        foreach (var property in new[] { "transactionOpenMs", "claimMs", "preClaimMs", "queueAgeMs" })
+            Assert.That(dispatched.GetProperty(property).GetDouble(), Is.GreaterThanOrEqualTo(0), property);
         var idle = events.Single(e => e.GetProperty("eventName").GetString() == "Idle");
         Assert.That(idle.TryGetProperty("outboxMessageId", out _), Is.False);
     }
@@ -735,6 +740,115 @@ public class OutboxDispatchTests
         }
 
         (await ReadProcessedAtAsync(messageId)).Should().Be(ProcessedAt);
+    }
+
+
+    [Test]
+    public async Task DispatchHotPathDoesNotQueryBacklogAggregate()
+    {
+        var capture = new OutboxCommandCapture();
+        var options = new DbContextOptionsBuilder<CategoriesDbContext>()
+            .UseNpgsql(_postgres!.GetConnectionString()).AddInterceptors(capture).Options;
+        await using var database = new CategoriesDbContext(options);
+        var id = Guid.NewGuid();
+        await database.Database.ExecuteSqlAsync($"""
+            INSERT INTO outbox_messages (id, event_type, payload, occurred_at)
+            VALUES ({id}, 'TestEvent', '[1]', {StartedAt})
+            """);
+        capture.Reads.Clear();
+        var handler = new TestOutboxHandler("TestEvent");
+        var dispatcher = new OutboxDispatcher(database, [handler], new TestClock());
+
+        Assert.That(await dispatcher.DispatchNextAsync(), Is.True);
+        Assert.That(await dispatcher.DispatchNextAsync(), Is.False);
+        Assert.That(handler.Received, Is.EqualTo(new[] { (id, "[1]") }));
+        Assert.That(capture.Reads.Count(sql => sql.Contains("FOR UPDATE SKIP LOCKED", StringComparison.OrdinalIgnoreCase)), Is.EqualTo(2));
+        Assert.That(capture.Reads.Count(sql => sql.Contains("outbox_messages", StringComparison.OrdinalIgnoreCase)
+            && sql.Contains("min(", StringComparison.OrdinalIgnoreCase)), Is.Zero,
+            "The dispatch claim must not scan the backlog aggregate.");
+    }
+
+    [Test, NonParallelizable]
+    public async Task IndependentBacklogSamplerReportsPendingAndIdleWithoutResettingLastKnownOnFailure()
+    {
+        await using var database = new CategoriesDbContext(_options);
+        await database.Database.ExecuteSqlAsync($"""
+            INSERT INTO outbox_messages (id, event_type, payload, occurred_at, processed_at, next_attempt_at, invalid_at)
+            VALUES ({Guid.NewGuid()}, 'TestEvent', '[1]', {StartedAt}, NULL, NULL, NULL),
+                   ({Guid.NewGuid()}, 'UnsupportedEvent', '[2]', {StartedAt.AddSeconds(1)}, NULL, {ProcessedAt.AddSeconds(60)}, NULL),
+                   ({Guid.NewGuid()}, 'TestEvent', '[3]', {StartedAt.AddSeconds(-30)}, {ProcessedAt}, NULL, NULL),
+                   ({Guid.NewGuid()}, 'TestEvent', '[4]', {StartedAt.AddSeconds(-40)}, NULL, NULL, {ProcessedAt})
+            """);
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddDbContext<CategoriesDbContext>(o => o.UseNpgsql(_postgres!.GetConnectionString()));
+        services.AddSingleton<TimeProvider>(new TestClock());
+        services.AddOutboxProcessing();
+        await using var provider = services.BuildServiceProvider();
+        var workers = provider.GetServices<IHostedService>().ToArray();
+        Assert.That(workers.Count(w => w.GetType().Name == "OutboxWorker"), Is.EqualTo(1));
+        var sampler = workers.Single(w => w.GetType().Name == "OutboxBacklogWorker");
+        long? pending = null, available = null;
+        double? age = null;
+        using var listener = new MeterListener();
+        listener.InstrumentPublished = (instrument, current) =>
+        {
+            if (instrument.Meter.Name == "BrainTab.Categories.Game" &&
+                instrument.Name is "outbox_pending_messages" or "outbox_oldest_message_age_seconds" or "outbox_backlog_sample_available")
+                current.EnableMeasurementEvents(instrument);
+        };
+        listener.SetMeasurementEventCallback<long>((instrument, value, tags, _) =>
+        {
+            Assert.That(tags.Length, Is.Zero);
+            if (instrument.Name == "outbox_pending_messages") pending = value;
+            if (instrument.Name == "outbox_backlog_sample_available") available = value;
+        });
+        listener.SetMeasurementEventCallback<double>((instrument, value, tags, _) =>
+        {
+            Assert.That(tags.Length, Is.Zero);
+            if (instrument.Name == "outbox_oldest_message_age_seconds") age = value;
+        });
+        listener.Start();
+        bool Snapshot(long expectedAvailable, long expectedPending, double expectedAge)
+        {
+            pending = available = null;
+            age = null;
+            listener.RecordObservableInstruments();
+            return available == expectedAvailable && pending == expectedPending && age == expectedAge;
+        }
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        var renamed = false;
+        await sampler.StartAsync(timeout.Token);
+        try
+        {
+            Assert.That(() => Snapshot(1, 2, 5), Is.True.After(10000, 50));
+            await database.Database.ExecuteSqlRawAsync("ALTER TABLE outbox_messages RENAME TO outbox_messages_sampling_offline", timeout.Token);
+            renamed = true;
+            Assert.That(() => Snapshot(0, 2, 5), Is.True.After(10000, 50),
+                "A failed sample is explicitly unavailable and must not report false idle.");
+            await database.Database.ExecuteSqlRawAsync("ALTER TABLE outbox_messages_sampling_offline RENAME TO outbox_messages", timeout.Token);
+            renamed = false;
+            await database.Database.ExecuteSqlRawAsync("DELETE FROM outbox_messages", timeout.Token);
+            Assert.That(() => Snapshot(1, 0, 0), Is.True.After(10000, 50));
+        }
+        finally
+        {
+            await sampler.StopAsync(CancellationToken.None);
+            if (renamed)
+                await database.Database.ExecuteSqlRawAsync("ALTER TABLE outbox_messages_sampling_offline RENAME TO outbox_messages");
+        }
+        Assert.That(((BackgroundService)sampler).ExecuteTask!.IsCompletedSuccessfully, Is.True);
+    }
+
+    private sealed class OutboxCommandCapture : DbCommandInterceptor
+    {
+        public List<string> Reads { get; } = [];
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command,
+            CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            Reads.Add(command.CommandText);
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
     }
 
     private ServiceProvider CreateServices(IGameStartedPublisher publisher, TestClock? clock = null, ILoggerFactory? factory = null)
