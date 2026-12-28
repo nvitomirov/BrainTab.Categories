@@ -88,7 +88,7 @@ public class OutboxDispatchTests
         services.AddSingleton(probe);
         services.AddOutboxProcessing<LifecycleFailureHandler>();
         await using var provider = services.BuildServiceProvider();
-        var worker = provider.GetServices<IHostedService>().Single();
+        var worker = provider.GetServices<IHostedService>().Single(service => service.GetType().Name == "OutboxWorker");
         using var output = new StringWriter();
         var original = Console.Out;
         try
@@ -682,7 +682,7 @@ public class OutboxDispatchTests
             return allowRetryToFinish.Task.WaitAsync(cancellationToken);
         });
         await using var provider = CreateServices(publisher);
-        var worker = provider.GetServices<IHostedService>().Single();
+        var worker = provider.GetServices<IHostedService>().Single(service => service.GetType().Name == "OutboxWorker");
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
 
         await worker.StartAsync(timeout.Token);

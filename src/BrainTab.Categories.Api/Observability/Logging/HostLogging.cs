@@ -82,7 +82,11 @@ internal static class HostLogging
                 if (value is ScalarValue field && (workerSource?.Value, key, field.Value) switch
                 {
                     ("BrainTab.Categories.Infrastructure.Persistence.Outbox.OutboxDispatcher",
-                        "ageMs" or "durationMs", double ms) => double.IsFinite(ms) && ms >= 0,
+                        "ageMs" or "durationMs" or "transactionOpenMs" or "claimMs" or "preClaimMs" or "queueAgeMs", double ms) => double.IsFinite(ms) && ms >= 0,
+                    ("BrainTab.Categories.Infrastructure.Persistence.Outbox.OutboxBacklogWorker",
+                        "oldestAgeMs" or "durationMs", double ms) => double.IsFinite(ms) && ms >= 0,
+                    ("BrainTab.Categories.Infrastructure.Persistence.Outbox.OutboxBacklogWorker",
+                        "pendingCount", long count) => count >= 0,
                     ("BrainTab.Categories.Infrastructure.Persistence.Outbox.OutboxDispatcher",
                         "nextAttemptAt", DateTimeOffset) => true,
                     ("BrainTab.Categories.Infrastructure.Persistence.Outbox.OutboxDispatcher" or
@@ -155,7 +159,7 @@ internal static class HostLogging
                     or "RoundReviewStarted" or "RoundReviewCompleted" or "ResultsReady" or "PlayerReady") => true,
                 ("attemptNumber", int attempt) => attempt > 0,
                 ("errorCode", "internal_error" or "dependency_unavailable" or "operation_timeout" or
-                    "outbox_commit_failed" or "outbox_poll_failed" or "outbox_payload_invalid" or "outbox_publish_failed" or "round_scan_failed" or
+                    "outbox_commit_failed" or "outbox_poll_failed" or "outbox_backlog_sample_failed" or "outbox_payload_invalid" or "outbox_publish_failed" or "round_scan_failed" or
                     "round_transition_failed" or "room_lifecycle_sweep_failed" or "migration_failed" or "startup_failed") => true,
                 _ => false
             };

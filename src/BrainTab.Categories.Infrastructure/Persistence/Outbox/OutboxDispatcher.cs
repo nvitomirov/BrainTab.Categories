@@ -23,23 +23,19 @@ public sealed class OutboxDispatcher(
     {
         if (_handlers.Count == 0)
         {
-            GameTelemetry.SetOutboxBacklog(0, TimeSpan.Zero);
             health?.FailPendingPoll();
             return false;
         }
 
+        var preClaimStarted = Stopwatch.GetTimestamp();
         var now = clock.GetUtcNow();
-        var backlog = await database.OutboxMessages
-            .Where(message => message.ProcessedAt == null && message.InvalidAt == null)
-            .GroupBy(_ => 1)
-            .Select(group => new { Count = group.LongCount(), Oldest = group.Min(message => message.OccurredAt) })
-            .SingleOrDefaultAsync(cancellationToken);
-        GameTelemetry.SetOutboxBacklog(backlog?.Count ?? 0,
-            backlog is null ? TimeSpan.Zero : now - backlog.Oldest);
-
         var eventTypes = _handlers.Keys.ToArray();
+        var transactionStarted = Stopwatch.GetTimestamp();
         await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
+        // Includes connection acquisition/open and transaction begin, not isolated pool wait.
+        var transactionOpenMs = Stopwatch.GetElapsedTime(transactionStarted).TotalMilliseconds;
 
+        var claimStarted = Stopwatch.GetTimestamp();
         var messages = await database.OutboxMessages
             .FromSql($"""
                 SELECT id, event_type, payload, trace_parent, occurred_at, processed_at,
@@ -54,6 +50,8 @@ public sealed class OutboxDispatcher(
                 """)
             .AsTracking()
             .ToListAsync(cancellationToken);
+        var claimMs = Stopwatch.GetElapsedTime(claimStarted).TotalMilliseconds;
+        var preClaimMs = Stopwatch.GetElapsedTime(preClaimStarted).TotalMilliseconds;
         var message = messages.SingleOrDefault();
         health?.Succeeded(message is not null);
         if (message is null)
@@ -61,6 +59,8 @@ public sealed class OutboxDispatcher(
             return false;
         }
 
+        // Occurred-to-claim age includes any intentional retry deferral; it is not just lock/pool wait.
+        var queueAgeMs = Math.Max(0, (clock.GetUtcNow() - message.OccurredAt).TotalMilliseconds);
         message.AttemptCount++;
         using var activity = new Activity("Outbox.Dispatch").SetIdFormat(ActivityIdFormat.W3C).Start();
         using var scope = logger?.BeginScope(new Dictionary<string, object>
@@ -87,9 +87,9 @@ public sealed class OutboxDispatcher(
                 logger?.LogWarning("{eventName} {errorCode} {nextAttemptAt}",
                     "OutboxRetryScheduled", "operation_timeout", retry);
             else
-                logger?.LogInformation("{eventName} {ageMs} {durationMs}", "OutboxMessageDispatched",
-                    Math.Max(0, (clock.GetUtcNow() - message.OccurredAt).TotalMilliseconds),
-                    Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+                logger?.LogInformation("{eventName} {ageMs} {durationMs} {transactionOpenMs} {claimMs} {preClaimMs} {queueAgeMs}",
+                    "OutboxMessageDispatched", Math.Max(0, (clock.GetUtcNow() - message.OccurredAt).TotalMilliseconds),
+                    Stopwatch.GetElapsedTime(started).TotalMilliseconds, transactionOpenMs, claimMs, preClaimMs, queueAgeMs);
 
             return true;
         }

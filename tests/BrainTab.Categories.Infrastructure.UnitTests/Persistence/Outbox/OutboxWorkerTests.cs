@@ -10,6 +10,19 @@ namespace BrainTab.Categories.Infrastructure.UnitTests.Persistence.Outbox;
 
 public class OutboxWorkerTests
 {
+    [Test]
+    public async Task RepeatedRegistrationHasExactlyOneDispatcherAndOneIndependentSampler()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddOutboxProcessing();
+        services.AddOutboxProcessing();
+        await using var provider = services.BuildServiceProvider();
+        var workers = provider.GetServices<IHostedService>().ToArray();
+        workers.OfType<OutboxWorker>().Should().ContainSingle();
+        workers.OfType<OutboxBacklogWorker>().Should().ContainSingle();
+    }
+
     [TestCase(false, TestName = "Worker_PollsInANewScopeWhenThereIsNoWork")]
     [TestCase(true, TestName = "Worker_RetriesInANewScopeWhenDispatcherResolutionFails")]
     public async Task Worker_UsesANewScopeForTheNextAttempt(bool failFirstAttempt)
@@ -37,7 +50,7 @@ public class OutboxWorkerTests
         });
 
         await using var provider = services.BuildServiceProvider(validateScopes: true);
-        var worker = (BackgroundService)provider.GetRequiredService<IHostedService>();
+        var worker = provider.GetServices<IHostedService>().OfType<OutboxWorker>().Single();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         await worker.StartAsync(timeout.Token);
 

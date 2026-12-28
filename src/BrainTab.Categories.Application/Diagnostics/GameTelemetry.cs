@@ -22,6 +22,7 @@ public static class GameTelemetry
     private static double roundOldestAge;
     private static long outboxPending;
     private static double outboxOldestAge;
+    private static long outboxBacklogAvailable;
 
     static GameTelemetry()
     {
@@ -33,6 +34,8 @@ public static class GameTelemetry
             () => new Measurement<long>(Volatile.Read(ref outboxPending)));
         TelemetryMeter.CreateObservableGauge("outbox_oldest_message_age_seconds",
             () => new Measurement<double>(Volatile.Read(ref outboxOldestAge)), "s");
+        TelemetryMeter.CreateObservableGauge("outbox_backlog_sample_available",
+            () => new Measurement<long>(Volatile.Read(ref outboxBacklogAvailable)));
     }
 
     public static void RecordRoomCreated() => RoomsCreated.Add(1);
@@ -64,7 +67,11 @@ public static class GameTelemetry
     {
         Volatile.Write(ref outboxPending, Math.Max(0, pending));
         Volatile.Write(ref outboxOldestAge, Seconds(oldestAge));
+        Volatile.Write(ref outboxBacklogAvailable, 1);
     }
+
+    public static void SetOutboxBacklogUnavailable()
+        => Volatile.Write(ref outboxBacklogAvailable, 0);
 
     private static double Seconds(TimeSpan value) => Math.Max(0, value.TotalSeconds);
 }
