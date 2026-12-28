@@ -109,7 +109,8 @@ function evidenceFor(lane,r){
       databasePeakMemoryBytes:maxNumeric(samples.map(x=>x.database?.memoryBytes)),peakDatabaseConnections:maxNumeric(samples.map(x=>x.databaseActivity?.connections)),
       peakDatabaseLockWaiters:maxNumeric(samples.map(x=>x.databaseActivity?.lockWaiters)),
       steadyWindow:summarizeSteadyWindow(samples,lane.cpuQuota,lane.rooms),observedLoadWindow:summarizeObservedWindow(samples,lane.cpuQuota)},
-    appComponentMetrics:{available:false,reason:'in-process meters have no network exporter in this image; no instrumentation or exporter added'}};
+    appComponentMetrics:{available:false,reason:'in-process meters have no network exporter in this image; no instrumentation or exporter added'},
+    ...(r.latencyDiagnostics?{latencyDiagnostics:r.latencyDiagnostics}:{})};
 }
 export async function runCpuComparison({revision,headSha,execute,checkpoint,now=Date.now,deadlineMs,mode='comparison'}){
   if(!['comparison','progression'].includes(mode)||!sha.test(revision)||!sha.test(headSha))throw new Error('Exact isolated CPU trial mode, revision and source head required');

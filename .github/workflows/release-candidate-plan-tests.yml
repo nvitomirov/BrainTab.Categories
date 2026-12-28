@@ -1,0 +1,25 @@
+name: Release candidate planner fixtures
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/release-candidate-plan-tests.yml'
+      - 'scripts/release-candidate-plan.mjs'
+      - 'scripts/version.mjs'
+      - 'tests/release-candidate-plan.test.mjs'
+      - 'tests/version.test.mjs'
+permissions:
+  contents: read
+jobs:
+  planner:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24'
+      - run: node scripts/version.mjs check
+      - run: node --test tests/version.test.mjs tests/release-candidate-plan.test.mjs

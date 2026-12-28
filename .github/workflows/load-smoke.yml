@@ -6,6 +6,7 @@ on:
     types: [opened, synchronize, reopened, edited]
     paths:
       - 'scripts/load-recovery.mjs'
+      - 'scripts/load-latency-diagnostics.mjs'
       - 'scripts/staged-load.mjs'
       - 'scripts/profile-load.mjs'
       - 'scripts/cpu-comparison.mjs'

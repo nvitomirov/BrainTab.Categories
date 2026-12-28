@@ -473,3 +473,73 @@ test('two-CPU progression requires a fresh exact-head opt-in distinct from compa
   assert.match(section,/timeout-minutes: 25/);assert.match(section,/LOAD_CPU_PROGRESSION: 'yes'/);
   assert.doesNotMatch(section,/dotnet-trace|dotnet-counters|upload-artifact/);
 });
+
+test('latency diagnostic receipts preserve aggregate counts and exclude deadline samples without exposing unknown labels',async()=>{
+  const {createEventReceiptDiagnostics}=await import('../scripts/load-latency-diagnostics.mjs');
+  const d=createEventReceiptDiagnostics(summarizeLatency);
+  d.record('GameStarted','ramp',10,true);
+  d.record('GameStarted','ramp',20,true);
+  d.record('RoundReviewStarted','steady',15,false);
+  d.record('RoundReviewStarted','steady',null,false);
+  d.record('ResultsReady','steady',null,true);
+  d.record('RoundStarted','steady',100,true);
+  d.record('secret-room-uuid','steady',1,true);
+  const r=d.summary(4,2);
+  assert.equal(r.groups.GameStarted.ramp.latency.count,2);
+  assert.equal(r.groups.GameStarted.ramp.latency.p95,20);
+  assert.equal(r.groups.RoundReviewStarted.steady.excluded,1);
+  assert.equal(r.groups.RoundReviewStarted.steady.missingUnmeasured,1);
+  assert.equal(r.groups.ResultsReady.steady.missingMeasured,1);
+  assert.equal(r.reconciled,false);assert.equal(r.unclassified,1);
+  assert.doesNotMatch(JSON.stringify(r),/secret-room-uuid/);
+  const clean=createEventReceiptDiagnostics(summarizeLatency);
+  clean.record('GameStarted','ramp',10,true);clean.record('RoundStarted','steady',null,true);
+  assert.equal(clean.summary(1,1).reconciled,true);
+});
+test('phase event-loop histogram is count-qualified and converted from ns to ms; no absent zero',async()=>{
+  const {summarizeLoopHistogram}=await import('../scripts/load-latency-diagnostics.mjs');
+  assert.deepEqual(summarizeLoopHistogram({count:0}),{count:0,p50Ms:null,p95Ms:null,p99Ms:null});
+  assert.deepEqual(summarizeLoopHistogram({count:3,percentile:n=>n*1000000}),{count:3,p50Ms:50,p95Ms:95,p99Ms:99});
+});
+test('existing sanitized Outbox log aggregates only exact revision, known event and clock window',async()=>{
+  const {createOutboxLogDiagnostics}=await import('../scripts/load-latency-diagnostics.mjs');
+  const windows={ramp:{startEpochMs:1000,endEpochMs:2000},steady:{startEpochMs:2000,endEpochMs:3000},recovery:{startEpochMs:3000,endEpochMs:4000}};
+  const revision='a'.repeat(40);
+  const d=createOutboxLogDiagnostics(windows,revision,summarizeLatency);
+  const entry={eventName:'OutboxMessageDispatched',SourceContext:'BrainTab.Categories.Infrastructure.Persistence.Outbox.OutboxDispatcher',processRole:'api',revision,
+    '@t':new Date(2000).toISOString(),outboxEventType:'RoundStarted',ageMs:600,durationMs:10,roomId:'private-id',outboxMessageId:'private-outbox'};
+  d.line(JSON.stringify(entry));d.line(JSON.stringify({...entry,'@t':new Date(3000).toISOString(),ageMs:1200}));
+  d.line(JSON.stringify({...entry,outboxEventType:'private-type'}));
+  d.line(JSON.stringify({...entry,durationMs:'invalid'}));
+  d.line(JSON.stringify({...entry,revision:'b'.repeat(40)}));d.line(JSON.stringify({...entry,eventName:'HttpRequestCompleted'}));
+  const r=d.summary(true,null);
+  assert.equal(r.count,2);assert.equal(r.invalidCount,3);assert.equal(r.groups.RoundStarted.steady.ageMs.p95,600);
+  assert.equal(r.groups.RoundStarted.recovery.durationMs.p95,10);
+  assert.doesNotMatch(JSON.stringify(r),/private-id|private-outbox|private-type/);
+  assert.equal(d.summary(false,'log-timeout').complete,false);
+});
+test('outbox and DB samples distinguish null/missing, zero pending, and peak sampled lock waiters by phase',async()=>{
+  const {parseOutboxBacklogSample,summarizeDatabaseDiagnostics}=await import('../scripts/load-latency-diagnostics.mjs');
+  assert.deepEqual(parseOutboxBacklogSample('0|0'),{pending:0,oldestAgeMs:0});
+  assert.deepEqual(parseOutboxBacklogSample('15|100'),{pending:15,oldestAgeMs:100});
+  assert.equal(parseOutboxBacklogSample('0|5'),null);assert.equal(parseOutboxBacklogSample('not data'),null);
+  const r=summarizeDatabaseDiagnostics([
+    {progressBefore:{phase:'steady'},progressAfter:{phase:'steady'},databaseActivity:{connections:30,lockWaiters:4},databaseOutbox:{pending:15,oldestAgeMs:100}},
+    {progressBefore:{phase:'steady'},progressAfter:{phase:'steady'},databaseActivity:{connections:30,lockWaiters:10},databaseOutbox:null},
+    {progressBefore:{phase:'ramp'},progressAfter:{phase:'steady'},databaseActivity:{connections:30,lockWaiters:99},databaseOutbox:{pending:0,oldestAgeMs:0}},
+    {progressBefore:{phase:'ramp'},progressAfter:{phase:'ramp'},databaseActivity:null,databaseOutbox:{pending:0,oldestAgeMs:0}}
+  ],summarizeLatency);
+  assert.equal(r.phases.steady.lockWaiters.p99,10);assert.equal(r.phases.steady.lockSamplesNonzero,2);
+  assert.equal(r.phases.steady.backlogMissing,1);assert.equal(r.phases.ramp.backlogPending.p95,0);
+  assert.equal(r.crossPhaseSamples,1);assert.equal(r.connectionAcquisition.available,false);
+});
+test('diagnostics are isolated progression-only, preserve original aggregate timing and contain no raw docker log emission',()=>{
+  const loader=readFileSync(new URL('../scripts/load-recovery.mjs',import.meta.url),'utf8');
+  const wrapper=readFileSync(new URL('../scripts/test-load-recovery.mjs',import.meta.url),'utf8');
+  const workflow=readFileSync(new URL('../.github/workflows/load-smoke.yml',import.meta.url),'utf8');
+  assert.match(loader,/if \(measure\) s\.eventLatencyMs\.push\(receipt\.time - from\)/);
+  assert.match(loader,/receiptDiagnostics\?\.record\(event, phase, receipt\.time - from, measure\)/);
+  assert.match(wrapper,/Boolean\(comparisonLane\)&&process\.env\.LOAD_CPU_PROGRESSION==='yes'/);
+  assert.match(workflow,/'scripts\/load-latency-diagnostics\.mjs'/);
+  assert.doesNotMatch(wrapper,/console\.log\([^\n]*docker\(['"]logs/);
+});

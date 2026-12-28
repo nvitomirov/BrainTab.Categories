@@ -4,6 +4,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { writeFileSync } from 'node:fs';
 import os from 'node:os';
+import {createEventReceiptDiagnostics,createPhaseDiagnostics} from './load-latency-diagnostics.mjs';
 
 const integer = (value, fallback, min, max) => {
   const number = value === undefined ? fallback : Number(value);
@@ -88,9 +89,11 @@ function invariant(s, condition, label) {
     throw new Error(label);
   }
 }
-export async function runLoad(configuration, revision, { restart, holdPending, guard, profiler } = {}) {
+export async function runLoad(configuration, revision, { restart, holdPending, guard, profiler, latencyDiagnostics=false } = {}) {
   parseConfiguration({ LOAD_ORIGIN: configuration.origin, LOAD_DISPOSABLE: 'yes', LOAD_ROOMS: String(configuration.rooms), LOAD_DURATION_MS: String(configuration.durationMs), LOAD_RAMP_MS: String(configuration.rampMs), LOAD_SPIKE_ROOMS: String(configuration.spikeRooms || 0), LOAD_SPIKE_DURATION_MS: String(configuration.spikeDurationMs || 30000) });
   const s = createScenario('baseline');
+  const receiptDiagnostics=latencyDiagnostics?createEventReceiptDiagnostics(summarizeLatency):null;
+  const phaseDiagnostics=latencyDiagnostics?createPhaseDiagnostics():null;
   const runStarted = performance.now();
   const report = { schemaVersion: 1, revision, configuration: { ...configuration,
     logicalCpus: os.cpus().length, totalMemoryBytes: os.totalmem(), minimumRoundCycleMs: 15000 },
@@ -162,13 +165,14 @@ export async function runLoad(configuration, revision, { restart, holdPending, g
       if (actor.hub.state === HubConnectionState.Connected) void actor.hub.invoke('Heartbeat').catch(() => {});
     }, 10_000);
   }
-  async function waitEvent(room, event, roundId, from, measure = true) {
+  async function waitEvent(room, event, roundId, from, measure = true, phase = profilePhase) {
     await settleAll(room.actors.map(async actor => {
       try {
         const receipt = await poll(() => { checkGuard(); return actor.events.find(e => e.event === event &&
           e.roundId === String(roundId).toLowerCase() && e.time >= from); });
         if (measure) s.eventLatencyMs.push(receipt.time - from);
-      } catch (error) { s.missingLatency.event++; throw error; }
+        receiptDiagnostics?.record(event, phase, receipt.time - from, measure);
+      } catch (error) { s.missingLatency.event++; receiptDiagnostics?.record(event,phase,null,measure);throw error; }
     }));
   }
   async function recover(room, actor, stop = true) {
@@ -205,14 +209,14 @@ export async function runLoad(configuration, revision, { restart, holdPending, g
     return room;
   }
   async function startGame(room) {
-    const sent=performance.now();
+    const phase=profilePhase,sent=performance.now();
     room.snapshot=(await call(room.path+'/start',room.actors[0],'POST',command())).snapshot;
-    await waitEvent(room,'GameStarted',room.snapshot.round.roundId,sent);
+    await waitEvent(room,'GameStarted',room.snapshot.round.roundId,sent,true,phase);
     startedRooms++;
   }
   async function playRound(room, deadline, first) {
     checkGuard();
-    const cycleStarted=performance.now();
+    const phase=profilePhase,cycleStarted=performance.now();
     const round=room.snapshot.round, path=room.path+'/rounds/'+round.roundId;
     plannedCommands += deadline ? 36 : 44;
     await settleAll(room.actors.map(async (actor,i)=>{
@@ -234,7 +238,7 @@ export async function runLoad(configuration, revision, { restart, holdPending, g
         assert.deepEqual(await call(path+'/submit',actor,'POST',body),reply);
       }
     }
-    await waitEvent(room,'RoundReviewStarted',round.roundId,reviewStart,!deadline);
+    await waitEvent(room,'RoundReviewStarted',round.roundId,reviewStart,!deadline,phase);
     if (deadline) {
       const observed=Date.now()-Date.parse(round.endsAt);
       if (observed < 0) s.missingLatency.transition++;
@@ -252,7 +256,7 @@ export async function runLoad(configuration, revision, { restart, holdPending, g
         assert.deepEqual(await call(votePath,actor,'POST',body),reply);
       }
     }
-    await waitEvent(room,'ResultsReady',round.roundId,from);
+    await waitEvent(room,'ResultsReady',round.roundId,from,true,phase);
     const results=await call(path+'/results',room.actors[0]);
     invariant(s,results.players.length===4 && new Set(results.players.map(p=>p.playerId)).size===4 &&
       results.players.every(p=>room.actors.some(a=>a.memberId===p.playerId) && p.total===10 && p.cells.length===1 && p.cells[0].points===10),
@@ -265,7 +269,7 @@ export async function runLoad(configuration, revision, { restart, holdPending, g
       const view=await call(room.path,room.actors[0]);
       return view.phase==='answering' && view.round.number===round.number+1 ? view:null;
     });
-    await waitEvent(room,'RoundStarted',room.snapshot.round.roundId,nextFrom);
+    await waitEvent(room,'RoundStarted',room.snapshot.round.roundId,nextFrom,true,phase);
   }
   async function cleanup(room) {
     if (room.cleaned) return;
@@ -279,6 +283,7 @@ export async function runLoad(configuration, revision, { restart, holdPending, g
   }
   let failureStage='baseline';
   try {
+    phaseDiagnostics?.change('ramp');
     // Prepare every baseline lobby before the steady window begins. Track when all active rooms begin and when the first exits.
     plannedCommands=totalRooms*9;
     plannedRecoveries=cohort.size+(restart ? configuration.rooms*4 : 0);
@@ -290,6 +295,7 @@ export async function runLoad(configuration, revision, { restart, holdPending, g
     activeRooms=configuration.rooms;
     let firstBaselineExit=null, firstSpikeExit=null, spikeSteadyStart=null;
     profilePhase='steady';
+    phaseDiagnostics?.change('steady');
     profiler?.steady();
     report.observed.maxConcurrentRooms=activeRooms;
     const runRoom=async(room,index,phaseEnd,spike=false)=>{
@@ -309,6 +315,7 @@ export async function runLoad(configuration, revision, { restart, holdPending, g
     })());
     const outcomes=await Promise.allSettled(runs);
     profilePhase='recovery';
+    phaseDiagnostics?.change('recovery');
     report.observed.steadyTargetRooms=configuration.rooms;
     report.observed.steadyDurationMs=Math.max(0,(firstBaselineExit??steadyStart)-steadyStart);
     if(configuration.spikeRooms) report.observed.spikeOverlapDurationMs=spikeSteadyStart===null?0:Math.max(0,Math.min(firstSpikeExit??spikeSteadyStart,firstBaselineExit??spikeSteadyStart)-spikeSteadyStart);
@@ -352,6 +359,7 @@ export async function runLoad(configuration, revision, { restart, holdPending, g
   } catch(error) { s.errors.push(scenarioFailure(error?.stage ?? failureStage,error)); }
   finally {
     profilePhase='finalizing';
+    phaseDiagnostics?.finish();
     if(guard){
       guardReason=guardReason??guard.reason()??(s.errors.length?'scenario-error':s.integrityViolations.length?'integrity-error':null);
       if(guardReason){s.complete=false;report.guardReason=guardReason;}
@@ -365,6 +373,7 @@ export async function runLoad(configuration, revision, { restart, holdPending, g
     report.observed.commandsPerSecond=s.commands.attempted/(report.observed.elapsedMs/1000);
     report.complete=s.complete;
     s.latencySummary=Object.fromEntries(['command','event','transition','lobby','recovery'].map(k=>[k,summarizeLatency(s[k+'LatencyMs'])]));
+    if(receiptDiagnostics)report.latencyDiagnostics={schemaVersion:1,receipts:receiptDiagnostics.summary(s.eventLatencyMs.length,s.missingLatency.event),nodeEventLoop:phaseDiagnostics.summary()};
   }
   return report;
 }

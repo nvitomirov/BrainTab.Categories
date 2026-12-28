@@ -8,12 +8,14 @@ import { isReady } from './deploy-render.mjs';
 import { createProfiler } from './profile-load.mjs';
 import { comparisonConfig, parseComparisonCgroup } from './cpu-comparison.mjs';
 import { createResourceGuard } from './staged-load.mjs';
-import { parseConfiguration, runLoad, pendingGateSql, pendingGateEnableSql, pendingGateReleaseSql, loopbackBinding, parseDockerSample, parseDatabaseSample } from './load-recovery.mjs';
+import { parseConfiguration, runLoad, pendingGateSql, pendingGateEnableSql, pendingGateReleaseSql, loopbackBinding, parseDockerSample, parseDatabaseSample, summarizeLatency } from './load-recovery.mjs';
+import {outboxBacklogSql,parseOutboxBacklogSample,summarizeDatabaseDiagnostics,collectOutboxLogs} from './load-latency-diagnostics.mjs';
 
 const revision = process.env.DEPLOY_REVISION;
 assert.match(revision || '', /^[0-9a-f]{40}$/);
 const comparisonLane=comparisonConfig(process.env);
 const apiCpuQuota=comparisonLane?.cpuQuota??1;
+const latencyDiagnostics=Boolean(comparisonLane)&&process.env.LOAD_CPU_PROGRESSION==='yes';
 const image = 'categories-load:test';
 const prefix = 'categories-load-' + crypto.randomUUID().slice(0,12);
 const db = prefix + '-db', api = prefix + '-api';
@@ -27,8 +29,16 @@ function resourceSampler(guard,profiler,comparisonObserver) {
   const sample=async()=>{
     const observation={elapsedMs:performance.now()-started,harnessRssBytes:process.memoryUsage().rss,api:null,database:null,databaseActivity:null};
     if(comparisonObserver)observation.progressBefore=comparisonObserver.sampleProgress();
+    if(latencyDiagnostics)observation.databaseOutbox=null;
+    const activitySql="SELECT count(*),count(*) FILTER (WHERE wait_event_type='Lock') FROM pg_stat_activity WHERE datname=current_database() AND backend_type='client backend' AND pid<>pg_backend_pid()";
+    const sampleDatabase=async()=>{
+      const query=latencyDiagnostics?'SELECT activity.connections,activity.lock_waiters,backlog.pending,backlog.oldest_age_ms FROM ('+activitySql+
+        ') AS activity(connections,lock_waiters) CROSS JOIN ('+outboxBacklogSql+') AS backlog(pending,oldest_age_ms)':activitySql;
+      try{return await dockerAsync('exec',db,'psql','-U','postgres','-Atc',query);}
+      catch(error){if(!latencyDiagnostics)throw error;return dockerAsync('exec',db,'psql','-U','postgres','-Atc',activitySql);}
+    };
     const results=await Promise.allSettled([dockerAsync('stats','--no-stream','--format','{{json .}}',api,db),
-      dockerAsync('exec',db,'psql','-U','postgres','-Atc',"SELECT count(*),count(*) FILTER (WHERE wait_event_type='Lock') FROM pg_stat_activity WHERE datname=current_database() AND backend_type='client backend' AND pid<>pg_backend_pid()"),...((profiler||comparisonObserver)?[(profiler??comparisonObserver).cgroup()]:[])]);
+      sampleDatabase(),...((profiler||comparisonObserver)?[(profiler??comparisonObserver).cgroup()]:[])]);
     if(results[0].status==='fulfilled') {
       try {
         const rows=results[0].value.trim().split(/\r?\n/).map(line=>JSON.parse(line));
@@ -38,7 +48,12 @@ function resourceSampler(guard,profiler,comparisonObserver) {
         }
       } catch { /* unavailable */ }
     }
-    if(results[1].status==='fulfilled') {try {observation.databaseActivity=parseDatabaseSample(results[1].value);} catch { /* unavailable */ }}
+    // One disposable query normally returns both aggregates; fallback preserves original activity evidence.
+    if(results[1].status==='fulfilled'){
+      const values=results[1].value.trim().split('|');
+      try {observation.databaseActivity=parseDatabaseSample(latencyDiagnostics&&values.length===4?values.slice(0,2).join('|'):results[1].value);} catch { /* unavailable */ }
+      if(latencyDiagnostics&&values.length===4)observation.databaseOutbox=parseOutboxBacklogSample(values.slice(2).join('|'));
+    }
     if(profiler){observation.cgroup=results[2]?.status==='fulfilled'?results[2].value:null;observation.progress=profiler.sampleProgress();}
     if(comparisonObserver){observation.cgroup=results[2]?.status==='fulfilled'?results[2].value:null;observation.progressAfter=comparisonObserver.sampleProgress();observation.progressAfterElapsedMs=performance.now()-started;}
     samples.push(observation);
@@ -112,7 +127,7 @@ try {
   const stopSampling=resourceSampler(guard,profiler,comparisonObserver);
   let report;
   try { report=await runLoad(cfg,revision,{
-    guard,profiler:profiler??comparisonObserver,
+    guard,profiler:profiler??comparisonObserver,latencyDiagnostics,
     holdPending: async()=>{
       if(profiler)await profiler.finish();
       // This trigger exists only in the disposable database. Hold the next submit event regardless of dispatcher polling speed.
@@ -140,6 +155,10 @@ try {
       if(profiler)report.profile=profiler.profile;
       if(comparisonLane){report.comparison=comparisonIdentity;comparisonReport=report;}
       report.resources=resources;
+      if(latencyDiagnostics&&report.latencyDiagnostics){
+        report.latencyDiagnostics.database=summarizeDatabaseDiagnostics(resources.samples,summarizeLatency);
+        report.latencyDiagnostics.outboxLogs=await collectOutboxLogs(api,report.latencyDiagnostics.nodeEventLoop.windows,revision,summarizeLatency);
+      }
       if(guard?.reason()){report.guardReason=guard.reason();report.complete=false;}
     }
   }
