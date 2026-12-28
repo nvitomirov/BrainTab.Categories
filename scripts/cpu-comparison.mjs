@@ -16,7 +16,7 @@ export function cpuProgressionPlan(){
 export function comparisonConfig(env){
   if(env.LOAD_CPU_PROGRESSION==='yes'){
     const lane=cpuProgressionPlan().find(x=>env.LOAD_ROOMS===String(x.rooms)&&env.LOAD_RAMP_MS===String(x.rampMs));
-    if(env.LOAD_CPU_COMPARISON==='yes'||env.LOAD_CPU_PROGRESS_PR!=='118'||env.LOAD_DISPOSABLE!=='yes'||env.LOAD_GUARDED!=='yes'||
+    if(env.LOAD_CPU_COMPARISON==='yes'||env.LOAD_CPU_PROGRESS_PR!=='133'||env.LOAD_DISPOSABLE!=='yes'||env.LOAD_GUARDED!=='yes'||
         !lane||env.LOAD_DURATION_MS!=='120000'||env.LOAD_SPIKE_ROOMS!=='0'||env.LOAD_CPU_LIMIT!=='2'||env.LOAD_PROFILE==='yes')
       throw new Error('Exact isolated two-CPU progression configuration required');
     return lane;
@@ -153,7 +153,7 @@ export async function runCpuComparison({revision,headSha,execute,checkpoint,now=
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   const progression=process.env.LOAD_CPU_PROGRESSION==='yes',mode=progression?'progression':'comparison';
   const pr=progression?process.env.LOAD_CPU_PROGRESS_PR:process.env.LOAD_CPU_COMPARE_PR;
-  if(pr!=='118'||process.env.LOAD_DISPOSABLE!=='yes'||!sha.test(process.env.LOAD_HEAD_SHA??'')||!sha.test(process.env.DEPLOY_REVISION??'')||
+  if(pr!==(progression?'133':'118')||process.env.LOAD_DISPOSABLE!=='yes'||!sha.test(process.env.LOAD_HEAD_SHA??'')||!sha.test(process.env.DEPLOY_REVISION??'')||
       (progression&&process.env.LOAD_CPU_COMPARISON==='yes'))throw new Error('Exact isolated CPU trial opt-in required');
   const started=Number(process.env.LOAD_CPU_JOB_STARTED_MS);
   if(!Number.isSafeInteger(started)||started>Date.now()||Date.now()-started>20*60000)throw new Error('Invalid comparison job start');

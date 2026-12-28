@@ -414,7 +414,7 @@ test('actual source-image or runner mismatch invalidates pair comparison even if
 
 
 test('two-CPU progression only admits the fixed short 240 and 400 player plateaus',()=>{
-  const env={LOAD_CPU_PROGRESSION:'yes',LOAD_CPU_PROGRESS_PR:'118',LOAD_DISPOSABLE:'yes',LOAD_GUARDED:'yes',LOAD_ROOMS:'60',LOAD_RAMP_MS:'60000',LOAD_DURATION_MS:'120000',LOAD_SPIKE_ROOMS:'0',LOAD_CPU_LIMIT:'2'};
+  const env={LOAD_CPU_PROGRESSION:'yes',LOAD_CPU_PROGRESS_PR:'133',LOAD_DISPOSABLE:'yes',LOAD_GUARDED:'yes',LOAD_ROOMS:'60',LOAD_RAMP_MS:'60000',LOAD_DURATION_MS:'120000',LOAD_SPIKE_ROOMS:'0',LOAD_CPU_LIMIT:'2'};
   assert.deepEqual(comparisonConfig(env),{cpuQuota:2,rooms:60,rampMs:60000,durationMs:120000,memoryBytes:536870912});
   assert.equal(comparisonConfig({...env,LOAD_ROOMS:'100',LOAD_RAMP_MS:'100000'}).rooms,100);
   for(const bad of [{LOAD_ROOMS:'40'},{LOAD_DURATION_MS:'1800000'},{LOAD_RAMP_MS:'300000'},{LOAD_SPIKE_ROOMS:'100'},{LOAD_CPU_LIMIT:'1'},{LOAD_CPU_PROGRESS_PR:'119'},{LOAD_DISPOSABLE:'no'},{LOAD_GUARDED:'no'},{LOAD_PROFILE:'yes'},{LOAD_CPU_COMPARISON:'yes'}])
@@ -563,4 +563,20 @@ test('candidate Outbox log timing measures all four new bounded fields and caden
   assert.equal(g.queueAgeMs.p95,1990);assert.equal(r.timingMissing.transactionOpenMs,1);
   assert.equal(b.samples,2);assert.equal(b.failures,1);assert.equal(b.successSpacingMs.p95,5100);assert.equal(b.pending.p50,0);
   assert.equal(r.backlogSampler.invalidCount,1);assert.doesNotMatch(JSON.stringify(r),/private-id|private-payload/);
+});
+
+test('candidate-only workflow pins PR, product base, source branch and one fresh opt-in',()=>{
+  const workflow=readFileSync(new URL('../.github/workflows/outbox-candidate-load.yml',import.meta.url),'utf8');
+  const section=workflow.slice(workflow.indexOf('  candidate-progression:'));
+  assert.match(workflow,/branches: \[fix\/outbox-backlog-sampling\]/);
+  assert.match(section,/github\.event\.pull_request\.number == 133/);
+  assert.match(section,/github\.event\.pull_request\.base\.sha == '30a91356313284d8d8455807f8060643876e04e7'/);
+  assert.match(section,/github\.event\.pull_request\.head\.repo\.full_name == github\.repository/);
+  assert.match(section,/github\.event\.pull_request\.head\.ref == 'chore\/outbox-load-candidate'/);
+  assert.match(section,/github\.event\.action == 'edited'/);
+  assert.match(section,/!contains\(github\.event\.changes\.body\.from, format\('<!-- isolated-outbox-candidate:\{0\} -->', github\.event\.pull_request\.head\.sha\)\)/);
+  assert.match(section,/contains\(github\.event\.pull_request\.body, format\('<!-- isolated-outbox-candidate:\{0\} -->', github\.event\.pull_request\.head\.sha\)\)/);
+  assert.match(section,/timeout-minutes: 25/);assert.match(section,/LOAD_CPU_PROGRESS_PR: '133'/);
+  assert.match(section,/LOAD_CPU_PROGRESSION: 'yes'/);assert.match(section,/LOAD_DISPOSABLE: 'yes'/);
+  assert.doesNotMatch(workflow,/pull_request_target|workflow_dispatch|upload-artifact|dotnet-trace|dotnet-counters|secrets\./);
 });

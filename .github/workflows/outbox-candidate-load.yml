@@ -1,0 +1,65 @@
+name: Isolated Outbox candidate evaluation
+
+on:
+  pull_request:
+    branches: [fix/outbox-backlog-sampling]
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+
+jobs:
+  candidate-tests:
+    if: >-
+      ${{ github.event_name == 'pull_request'
+          && github.event.pull_request.number == 133
+          && github.event.pull_request.head.repo.full_name == github.repository
+          && github.event.pull_request.head.ref == 'chore/outbox-load-candidate'
+          && github.event.pull_request.base.ref == 'fix/outbox-backlog-sampling'
+          && github.event.pull_request.base.sha == '30a91356313284d8d8455807f8060643876e04e7'
+          && github.event.action != 'edited' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+      - run: node --test tests/load-recovery.test.mjs
+
+  candidate-progression:
+    if: >-
+      ${{ github.event_name == 'pull_request'
+          && github.event.pull_request.number == 133
+          && github.event.pull_request.head.repo.full_name == github.repository
+          && github.event.pull_request.head.ref == 'chore/outbox-load-candidate'
+          && github.event.pull_request.base.ref == 'fix/outbox-backlog-sampling'
+          && github.event.pull_request.base.sha == '30a91356313284d8d8455807f8060643876e04e7'
+          && github.event.action == 'edited'
+          && github.event.changes.body.from != null
+          && !contains(github.event.changes.body.from, format('<!-- isolated-outbox-candidate:{0} -->', github.event.pull_request.head.sha))
+          && contains(github.event.pull_request.body, format('<!-- isolated-outbox-candidate:{0} -->', github.event.pull_request.head.sha)) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      DEPLOY_REVISION: ${{ github.sha }}
+      LOAD_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      LOAD_CPU_PROGRESS_PR: '133'
+      LOAD_CPU_PROGRESSION: 'yes'
+      LOAD_DISPOSABLE: 'yes'
+    steps:
+      - run: echo "LOAD_CPU_JOB_STARTED_MS=$(date +%s%3N)" >> "$GITHUB_ENV"
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+      - run: node --test tests/load-recovery.test.mjs
+      - run: npm ci --prefix src/BrainTab.Categories.Web
+      - run: docker build --build-arg "BUILD_REVISION=$DEPLOY_REVISION" -f docker/render/Dockerfile -t categories-load:test .
+      - name: Sequential isolated candidate 240 and 400 player plateaus
+        run: node scripts/cpu-comparison.mjs
+      # Bounded aggregate evidence checkpoints only; no new artifacts.
