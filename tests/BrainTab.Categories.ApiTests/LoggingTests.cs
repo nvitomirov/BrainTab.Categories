@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Net.Http.Json;
 using System.Text.Json;
 using BrainTab.Categories.Api.Realtime;
 using BrainTab.Categories.Application.Abstractions;
@@ -65,6 +66,8 @@ public class LoggingTests
     {
         var original = Console.Out;
         using var output = new StringWriter();
+        string? expectedRelease = null;
+        string? expectedRevision = null;
         try
         {
             Console.SetOut(output);
@@ -75,12 +78,18 @@ public class LoggingTests
             using var client = host.CreateClient();
             using var response = await client.GetAsync("/api/health?token=" + Secret);
             response.EnsureSuccessStatusCode();
+            var health = await response.Content.ReadFromJsonAsync<JsonElement>();
+            expectedRelease = health.GetProperty("releaseVersion").GetString();
+            expectedRevision = health.GetProperty("revision").GetString();
         }
         finally
         {
             Console.SetOut(original);
         }
 
+        Assert.That(expectedRelease, Is.Not.Empty);
+        Assert.That(expectedRevision, Is.Not.Empty);
+        Assert.That(output.ToString(), Does.Not.Contain(Secret));
         var events = Parse(output.ToString());
         Assert.That(events.Select(e => e.GetProperty("serviceInstanceId").GetString()).Distinct().Count(), Is.EqualTo(1));
         foreach (var entry in events)
@@ -88,6 +97,8 @@ public class LoggingTests
             Assert.That(entry.GetProperty("serviceName").GetString(), Is.EqualTo("braintab-categories-api"));
             Assert.That(entry.GetProperty("environment").GetString(), Is.Not.Empty);
             Assert.That(entry.GetProperty("serviceVersion").GetString(), Is.Not.Empty);
+            Assert.That(entry.GetProperty("releaseVersion").GetString(), Is.EqualTo(expectedRelease));
+            Assert.That(entry.GetProperty("revision").GetString(), Is.EqualTo(expectedRevision));
             Assert.That(entry.GetProperty("processRole").GetString(), Is.EqualTo("api"));
         }
         foreach (var name in new[] { "HostStarted", "ProviderProbe", "HostStopped" })
