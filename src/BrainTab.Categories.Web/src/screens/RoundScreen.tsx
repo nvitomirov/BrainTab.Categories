@@ -5,6 +5,72 @@ import React from 'react';
 type ConnectionStatus = 'connecting' | 'connected' | 'reconnecting';
 import type { RoomStateView } from '../shared/gameTypes';
 import { MaterialIcon } from './BrandAndAvatars';
+import { answerError, type AnswerError } from '../features/round/answerValidation';
+
+interface AnswerInputProps {
+  value: string;
+  disabled: boolean;
+  letter: string;
+  onUpdate: (value: string) => void;
+}
+
+function AnswerInput({ value, disabled, letter, onUpdate }: AnswerInputProps) {
+  const [composition, setComposition] = React.useState<string | null>(null);
+  const composing = React.useRef(false);
+  const [error, setError] = React.useState<AnswerError | null>(null);
+  const feedbackId = React.useId();
+
+  React.useLayoutEffect(() => {
+    if (disabled) {
+      composing.current = false;
+      setComposition(null);
+      setError(null);
+    }
+  }, [disabled]);
+
+  function commit(next: string) {
+    if (disabled) return;
+    const invalid = answerError(next);
+    setError(invalid);
+    // Reject the attempted edit as a whole; do not truncate the current answer
+    // or start a save for an incomplete/over-limit value.
+    if (!invalid && next !== value) onUpdate(next);
+  }
+
+  return <>
+    <input
+      type="text"
+      value={composition ?? value}
+      disabled={disabled}
+      placeholder={t('game:placeholder', { letter })}
+      aria-describedby={error ? feedbackId : undefined}
+      onChange={event => {
+        if (composing.current) setComposition(event.currentTarget.value);
+        else commit(event.currentTarget.value);
+      }}
+      onCompositionStart={event => {
+        if (disabled) return;
+        composing.current = true;
+        setComposition(event.currentTarget.value);
+        setError(null);
+      }}
+      onCompositionEnd={event => {
+        if (!composing.current) return;
+        composing.current = false;
+        setComposition(null);
+        commit(event.currentTarget.value);
+      }}
+      onBlur={() => {
+        // A cancelled composition must never become a persisted draft.
+        if (!composing.current) return;
+        composing.current = false;
+        setComposition(null);
+      }}
+      className="min-w-0 w-full rounded-md bg-surface-container-low border border-outline-variant px-4 py-2.5 font-body text-body-lg text-on-surface focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
+    />
+    {error && <span id={feedbackId} role="alert" className="font-label text-label-sm text-error">{t(`errors:${error}`)}</span>}
+  </>;
+}
 
 interface RoundScreenProps {
   roomVersion?: number;
@@ -117,15 +183,8 @@ export const RoundScreen: React.FC<RoundScreenProps> = ({
                   {!filled ? t('game:pending') : pendingColumns.has(category) ? t('game:entered') : t('game:saved')}
                 </span>
               </div>
-              <input
-                type="text"
-                maxLength={60}
-                value={val}
-                onChange={(e) => onUpdateAnswer(category, e.target.value)}
-                disabled={locked || retry || conflicts?.has(category)}
-                placeholder={t('game:placeholder', { letter: room.letter })}
-                className="min-w-0 w-full rounded-md bg-surface-container-low border border-outline-variant px-4 py-2.5 font-body text-body-lg text-on-surface focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
-              />
+              <AnswerInput value={val} disabled={!!(locked || retry || conflicts?.has(category))}
+                letter={room.letter} onUpdate={value => onUpdateAnswer(category, value)} />
             </label>
           );
         })}

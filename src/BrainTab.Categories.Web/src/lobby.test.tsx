@@ -1440,6 +1440,114 @@ it.each([['Atina', ''], ['', 'Atina']])('recovers an edit before debounce on rel
   await waitFor(() => expect(sessionStorage.getItem('roundDraft')).toBeNull());
 });
 
+it.each([['ASCII', 'A'], ['Serbian', 'ž'], ['astral (U+20000)', '\u{20000}']])(
+  'accepts 100 Unicode scalar values in a real answer field (%s)', async (_label, character) => {
+    const request = visit('/room/ABC123', answering());
+    const input = await screen.findByRole<HTMLInputElement>('textbox');
+    const answer = character.repeat(100);
+    expect(input.maxLength < 0 || input.maxLength >= answer.length).toBe(true);
+    request.mockImplementationOnce(saved);
+    fireEvent.change(input, { target: { value: answer } });
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(4));
+    expect(JSON.parse(request.mock.calls[3][1].body).answer).toBe(answer);
+    await waitFor(() => expect(input.closest('label')?.textContent).toContain('Sačuvano'));
+    expect(input.value).toBe(answer);
+  });
+
+it('rejects a 101st scalar or an oversized paste without changing an accepted answer or another field', async () => {
+  const answer = '\u{20000}'.repeat(100);
+  const columns = [...room.configuration.columns, { id: 'country', name: 'Država' }];
+  const request = visit('/room/ABC123', Response.json({
+    ...active, configuration: { ...room.configuration, columns },
+    round: { ...round, myAnswers: [{ columnId: 'city', answer }, { columnId: 'country', answer: 'Austrija' }] },
+  }));
+  const [city, country] = await screen.findAllByRole<HTMLInputElement>('textbox');
+  expect(city.value).toBe(answer);
+  fireEvent.input(city, { target: { value: answer + 'A' }, inputType: 'insertText' });
+  expect(city.value).toBe(answer);
+  expect(city.closest('label')?.textContent).toContain('Odgovor je predugačak.');
+  fireEvent.paste(city, { clipboardData: { getData: () => 'ž'.repeat(101) } });
+  fireEvent.input(city, { target: { value: 'ž'.repeat(101) }, inputType: 'insertFromPaste' });
+  expect(city.value).toBe(answer);
+  expect(country.value).toBe('Austrija');
+  expect(country.closest('label')?.textContent).toContain('Sačuvano');
+  expect(sessionStorage.getItem('roundDraft')).toBeNull();
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 350)); });
+  expect(request).toHaveBeenCalledTimes(3);
+
+  // A valid replacement after a rejected paste still works.
+  request.mockImplementationOnce(saved);
+  const replacement = 'ž'.repeat(100);
+  fireEvent.paste(city, { clipboardData: { getData: () => replacement } });
+  fireEvent.input(city, { target: { value: replacement }, inputType: 'insertFromPaste' });
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(4));
+  expect(JSON.parse(request.mock.calls[3][1].body).answer).toBe(replacement);
+  await waitFor(() => expect(city.closest('label')?.textContent).not.toContain('Odgovor je predugačak.'));
+});
+
+it('defers IME input until the committed 100-scalar value and saves it once', async () => {
+  const base = 'A'.repeat(99);
+  const request = visit('/room/ABC123', answering(base));
+  const input = await screen.findByRole<HTMLInputElement>('textbox');
+  const committed = base + '\u{20000}';
+  fireEvent.compositionStart(input);
+  // Intermediate conversion text can temporarily contain more scalars.
+  fireEvent.change(input, { target: { value: base + 'zhong' } });
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 350)); });
+  expect(request).toHaveBeenCalledTimes(3);
+  expect(sessionStorage.getItem('roundDraft')).toBeNull();
+  request.mockImplementationOnce(saved);
+  fireEvent.compositionEnd(input, { target: { value: committed }, data: '\u{20000}' });
+  fireEvent.input(input, { target: { value: committed }, inputType: 'insertText' });
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(4));
+  expect(JSON.parse(request.mock.calls[3][1].body).answer).toBe(committed);
+  expect(input.value).toBe(committed);
+  await waitFor(() => expect(sessionStorage.getItem('roundDraft')).toBeNull());
+});
+
+it('rejects an over-limit IME commit without splitting a surrogate pair or saving an intermediate value', async () => {
+  const base = '\u{20000}'.repeat(100);
+  const request = visit('/room/ABC123', answering(base));
+  const input = await screen.findByRole<HTMLInputElement>('textbox');
+  fireEvent.compositionStart(input);
+  fireEvent.change(input, { target: { value: base + '\u{20000}' } });
+  fireEvent.compositionEnd(input, { target: { value: base + '\u{20000}' }, data: '\u{20000}' });
+  fireEvent.input(input, { target: { value: base + '\u{20000}' }, inputType: 'insertText' });
+  expect(input.value).toBe(base);
+  expect(input.closest('label')?.textContent).toContain('Odgovor je predugačak.');
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 350)); });
+  expect(request).toHaveBeenCalledTimes(3);
+  expect(sessionStorage.getItem('roundDraft')).toBeNull();
+});
+
+it('restores an unsent 100-astral-character answer intact across reload and reconnection', async () => {
+  const answer = '\u{20000}'.repeat(100);
+  const first = await typeDraft(answer);
+  cleanup();
+  expect(first).toHaveBeenCalledTimes(3);
+  const request = visit('/room/ABC123', answering());
+  request.mockImplementationOnce(saved);
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(4));
+  expect(JSON.parse(request.mock.calls[3][1].body).answer).toBe(answer);
+  const input = await screen.findByRole<HTMLInputElement>('textbox');
+  expect(input.value).toBe(answer);
+  await waitFor(() => expect(sessionStorage.getItem('roundDraft')).toBeNull());
+  const [, , refresh, status] = vi.mocked(watchRoom).mock.calls.at(-1)!;
+  act(() => status('offline'));
+  fireEvent.change(input, { target: { value: answer + 'A' } });
+  expect(input.value).toBe(answer);
+  expect(sessionStorage.getItem('roundDraft')).toBeNull();
+
+  // The real SignalR reconnect reads the current personalized snapshot before
+  // it declares the connection online; reproduce that ordering in the mock.
+  act(() => status('synchronizing'));
+  request.mockResolvedValueOnce(answering(answer));
+  await act(async () => { expect(await refresh()).not.toBe(false); });
+  act(() => status('online'));
+  await waitFor(() => expect(screen.getByRole<HTMLInputElement>('textbox').value).toBe(answer));
+  expect(request.mock.calls.filter(([, init]) => init?.method === 'PUT')).toHaveLength(1);
+});
+
 it('keeps saved labels on other answers while editing and clearing a field', async () => {
   const columns = [...room.configuration.columns, { id: 'country', name: 'Država' }, { id: 'river', name: 'Reka' }];
   const myAnswers = [{ columnId: 'country', answer: 'Austrija' }, { columnId: 'river', answer: 'Amazon' }];
