@@ -47,12 +47,12 @@ export async function verifyBuildTuple(origin) {
 }
 
 export async function verifyStaticSite(origin, revision) {
-  const home = await fetch(new URL('/', origin));
+  const home = await fetch(new URL('/', origin), { redirect: 'error' });
   assert.equal(home.status, 200);
   const html = await home.text();
   assert.match(html, /<html/i);
-  for (const path of ['/join/ABC123', '/room/ABC123']) {
-    const page = await fetch(new URL(path, origin));
+  for (const path of ['/join/ABC123', '/join/ABC123?source=pilot', '/room/ABC123']) {
+    const page = await fetch(new URL(path, origin), { redirect: 'error' });
     assert.equal(page.status, 200);
     assert.equal(await page.text(), html);
     assert.match(page.headers.get('cache-control'), /no-cache/);
