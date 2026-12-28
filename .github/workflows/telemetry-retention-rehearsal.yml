@@ -1,0 +1,26 @@
+name: Telemetry retention rehearsal
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/telemetry-retention-rehearsal.yml'
+      - 'scripts/test-telemetry-retention.mjs'
+      - 'scripts/telemetry-retention-evidence.mjs'
+      - 'tests/telemetry-retention-evidence.test.mjs'
+permissions:
+  contents: read
+jobs:
+  retention:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+      - run: node --test tests/telemetry-retention-evidence.test.mjs
+      - run: node --check scripts/test-telemetry-retention.mjs
+      - name: Verify historical expiry and same-disk recovery
+        run: node scripts/test-telemetry-retention.mjs
