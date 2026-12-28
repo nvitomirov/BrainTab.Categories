@@ -6,5 +6,9 @@
   "avatar": "{{name}} avatar",
   "avatarLabel": "Avatar {{nickname}}",
   "unexpectedError": "Nešto je pošlo po zlu.",
-  "recover": "Pokušaj ponovo ili se vrati na početnu stranicu."
+  "recover": "Pokušaj ponovo ili se vrati na početnu stranicu.",
+  "categoryDefault": "podrazumevana",
+  "categoryCustom": "ručna",
+  "categoryDisambiguated": "{{name}} ({{qualifier}})",
+  "categoryDisambiguatedOrdinal": "{{name}} ({{qualifier}} {{ordinal}})"
 }
