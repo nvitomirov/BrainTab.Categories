@@ -26,5 +26,10 @@
   "frog": "Frog",
   "koala": "Koala",
   "panda": "Panda",
-  "bear": "Bear"
+  "bear": "Bear",
+  "aboutBuild": "About this build",
+  "versionInfo": "Product {{productVersion}} · Frontend {{frontendVersion}}",
+  "candidateBuild": "Revision build",
+  "developmentBuild": "Development build",
+  "revisionLabel": "Revision:"
 }
