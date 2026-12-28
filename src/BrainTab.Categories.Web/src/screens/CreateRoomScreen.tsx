@@ -6,6 +6,7 @@ import { HomeButton } from './HomeButton';
 import { MaterialIcon } from './BrandAndAvatars';
 import type { GameLanguage, LanguageOption, RoomColumn } from '../api/rooms';
 import { GameLanguageField } from './GameLanguageField';
+import { categoryLabels, categoryNameKey } from '../shared/categoryLabels';
 
 interface CreateRoomScreenProps {
   languages: LanguageOption[];
@@ -35,6 +36,7 @@ export const CreateRoomScreen: React.FC<CreateRoomScreenProps> = ({
   const [custom, setCustom] = useState<RoomColumn[]>([]);
   const [selected, setSelected] = useState(() => language.columns.map(c => c.id));
   const allCategories = [...language.columns, ...custom];
+  const labels = categoryLabels(allCategories);
   const [customInput, setCustomInput] = useState('');
   const [validationError, setValidationError] = useState(false);
 
@@ -48,8 +50,8 @@ export const CreateRoomScreen: React.FC<CreateRoomScreenProps> = ({
   const handleAddCustom = () => {
     const val = customInput.trim();
     if (!val) return;
-    const key = val.normalize().toLowerCase();
-    const matches = allCategories.filter(c => c.name.trim().normalize().toLowerCase() === key);
+    const key = categoryNameKey(val);
+    const matches = allCategories.filter(c => categoryNameKey(c.name) === key);
     const existing = matches.find(c => !selected.includes(c.id)) ?? matches[0];
     const id = existing?.id ?? 'custom-' + crypto.randomUUID();
     if (!existing) setCustom(prev => [...prev, { id, name: val }]);
@@ -183,7 +185,7 @@ export const CreateRoomScreen: React.FC<CreateRoomScreenProps> = ({
                   }
                 >
                   {active && <MaterialIcon name="check" className="text-title-md" />}
-                  <span>{name}</span>
+                  <span className="min-w-0 break-words">{labels.get(id) ?? name}</span>
                 </button>
               );
             })}

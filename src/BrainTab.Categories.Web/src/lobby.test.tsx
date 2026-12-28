@@ -320,12 +320,13 @@ it.each([0, 1])('reselects the unchecked City at index %i after switching langua
   };
   add('City');
   fireEvent.click(screen.getByRole('radio', { name: 'English' }));
-  const cities = screen.getAllByText('City');
+  const cities = ['City (podrazumevana)', 'City (ručna)'].map(name => screen.getByRole('button', { name }));
   fireEvent.click(cities[index]);
-  expect(cities[index].closest('button')?.getAttribute('aria-pressed')).toBe('false');
+  expect(cities[index].getAttribute('aria-pressed')).toBe('false');
   add('  CITY  ');
-  expect(screen.getAllByText('City').map(label => label.closest('button')?.getAttribute('aria-pressed')))
+  expect(['City (podrazumevana)', 'City (ručna)'].map(name => screen.getByRole('button', { name }).getAttribute('aria-pressed')))
     .toEqual(['true', 'true']);
+  expect(screen.queryByRole('button', { name: 'CITY' })).toBeNull();
 
   request.mockRejectedValueOnce(new TypeError('connection lost'));
   fireEvent.click(screen.getByText('Napravi sobu'));
@@ -348,7 +349,8 @@ it('keeps selections, draft and custom IDs across game language changes', async 
   const english = screen.getByRole('radio', { name: 'English' });
   fireEvent.click(english);
   expect(screen.getByText('A–Z · 26 slova')).toBeTruthy();
-  expect(screen.getAllByText('City')).toHaveLength(2);
+  expect(screen.getByRole('button', { name: 'City (podrazumevana)' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'City (ručna)' })).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Country' }).getAttribute('aria-pressed')).toBe('false');
   fireEvent.click(screen.getByRole('radio', { name: 'Srpski' }));
   expect(screen.getByText('A–Ž · 30 slova')).toBeTruthy();
@@ -395,6 +397,118 @@ it('shows English room rules and columns to a guest in the Serbian interface', a
   expect(screen.getByText('City')).toBeTruthy();
   expect(screen.getByText('Reka')).toBeTruthy();
   expect(screen.queryByText('Grad')).toBeNull();
+});
+
+const collisionColumns = [{ id: 'city', name: 'City' }, { id: 'custom-city', name: 'city' }, { id: 'country', name: 'Country' }];
+const collisionLabels = ['City (podrazumevana)', 'city (ručna)'];
+const collisionConfiguration = { ...room.configuration, gameLanguage: 'en', alphabet: catalog[1].alphabet, columns: collisionColumns };
+
+it('disambiguates City buttons in the chosen game language without changing the original values', async () => {
+  const request = visit('/create');
+  await screen.findByText('Napravi sobu');
+  const input = screen.getByPlaceholderText(/npr. Reka/);
+  fireEvent.change(input, { target: { value: 'city' } });
+  fireEvent.click(screen.getByText('Dodaj'));
+  fireEvent.click(screen.getByRole('radio', { name: 'English' }));
+  expect(collisionLabels.map(name => screen.getByRole('button', { name }).getAttribute('aria-pressed')))
+    .toEqual(['true', 'true']);
+  expect(screen.getByRole('button', { name: 'Country' })).toBeTruthy();
+  await act(() => setLanguage('en'));
+  try {
+    expect(screen.getByRole('button', { name: 'City (default)' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'city (custom)' })).toBeTruthy();
+    request.mockRejectedValueOnce(new TypeError('connection lost'));
+    fireEvent.click(screen.getByRole('button', { name: /Create a room/ }));
+    await screen.findByRole('alert');
+    const { configuration } = JSON.parse(request.mock.calls[2][1].body);
+    expect(configuration.columns).toEqual([...catalog[1].columns, { id: expect.stringMatching(/^custom-/), name: 'city' }]);
+  } finally {
+    await act(() => setLanguage(null));
+  }
+});
+
+it('shows distinct localized City names in the lobby without changing the room language', async () => {
+  visit('/room/ABC123', Response.json({ ...room, currentPlayerId: 'm2', members: [host, guest], configuration: collisionConfiguration }));
+  await screen.findByText(collisionLabels[0]);
+  expect(screen.getByText(collisionLabels[1])).toBeTruthy();
+  expect(screen.getByText('Country')).toBeTruthy();
+  await act(() => setLanguage('en'));
+  try {
+    expect(screen.getByText('City (default)')).toBeTruthy();
+    expect(screen.getByText('city (custom)')).toBeTruthy();
+    expect(screen.getByText('Country')).toBeTruthy();
+    expect(screen.queryByText('Grad')).toBeNull();
+  } finally {
+    await act(() => setLanguage(null));
+  }
+});
+
+it('keeps disambiguated input labels and saves each answer by its own category ID', async () => {
+  const request = visit('/room/ABC123', Response.json({ ...active, configuration: collisionConfiguration,
+    round: { ...round, endsAt: new Date(Date.now() + 90000).toISOString(), myAnswers: [
+      { columnId: 'city', answer: 'Atina' }, { columnId: 'custom-city', answer: 'Apatin' },
+    ] } }));
+  const first = await screen.findByRole<HTMLInputElement>('textbox', { name: /^City \(podrazumevana\)/ });
+  const second = screen.getByRole<HTMLInputElement>('textbox', { name: /^city \(ručna\)/ });
+  expect(first.value).toBe('Atina');
+  expect(second.value).toBe('Apatin');
+  expect(screen.getByRole('textbox', { name: /^Country/ })).toBeTruthy();
+  expect(screen.getByText('Country')).toBeTruthy();
+  const respond = (url: string, init: RequestInit) => Promise.resolve(Response.json({
+    ...JSON.parse(String(init.body)), mock: false, roomCode: room.roomCode, roundId: round.roundId,
+    columnId: url.split('/').at(-1),
+  }));
+  request.mockImplementationOnce(respond);
+  fireEvent.change(first, { target: { value: 'Ada' } });
+  await waitFor(() => expect(first.closest('label')?.textContent).toContain('Sačuvano'));
+  request.mockImplementationOnce(respond);
+  fireEvent.change(second, { target: { value: 'Aleksinac' } });
+  await waitFor(() => expect(second.closest('label')?.textContent).toContain('Sačuvano'));
+  expect(request.mock.calls.filter(([url]) => url.includes('/answers/')).map(([url, init]) =>
+    [url.split('/').at(-1), JSON.parse(init.body).answer])).toEqual([['city', 'Ada'], ['custom-city', 'Aleksinac']]);
+});
+
+it.each([0, 1])('shows the right review heading and votes for the selected City category %i', async index => {
+  const column = collisionColumns[index];
+  const snapshot = { ...active, phase: 'reviewing', configuration: collisionConfiguration,
+    round: { ...round, activeColumnId: column.id, review: { column, endsAt: new Date(Date.now() + 20000).toISOString(),
+      answers: [
+        { answerId: 'own-answer', authorId: 'm1', authorNickname: 'Ana', text: 'Atina', canVote: false, myVote: null },
+        { answerId: 'guest-answer', authorId: 'm2', authorNickname: 'Iva', text: 'Apatin', canVote: true, myVote: null },
+      ] } } };
+  const request = visit('/room/ABC123', Response.json(snapshot));
+  await screen.findByRole('heading', { name: collisionLabels[index] });
+  expect(screen.getByRole('progressbar', { name: collisionLabels[index] }).getAttribute('aria-valuenow')).toBe(String(index + 1));
+  request.mockImplementationOnce(async (_url, init) => Response.json({ ...JSON.parse(init.body),
+    roomCode: room.roomCode, roundId: round.roundId, voterId: host.playerId, answerId: 'guest-answer', mock: false }));
+  fireEvent.click(screen.getByRole('button', { name: 'Prihvati' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Prihvati' }).getAttribute('aria-pressed')).toBe('true'));
+  expect(request.mock.calls[3][0]).toContain('/reviews/guest-answer/votes');
+  expect(JSON.parse(request.mock.calls[3][1].body)).toMatchObject({ columnId: column.id, accepted: true });
+});
+
+it('shows scored answers under the distinct City labels and preserves original result order', async () => {
+  const shared = { reason: 'unique', rejectionVotes: 0, eligibleVoters: 1 };
+  const cells = [
+    { ...shared, columnId: 'city', answer: 'Atina', points: 10 },
+    { ...shared, columnId: 'custom-city', answer: 'Apatin', points: 0, reason: 'rejected', rejectionVotes: 1 },
+    { ...shared, columnId: 'country', answer: 'Austrija', points: 10 },
+  ];
+  visit('/room/ABC123', Response.json({ ...active, phase: 'results', configuration: collisionConfiguration,
+    round: { ...round, results: { mock: false, players: [
+      { playerId: 'm1', nickname: 'Ana', total: 20, rank: 1, cells },
+      { playerId: 'm2', nickname: 'Iva', total: 0, rank: 2, cells: [] },
+    ] } } }));
+  const first = (await screen.findByText(collisionLabels[0])).closest('article')!;
+  const second = screen.getByText(collisionLabels[1]).closest('article')!;
+  const third = screen.getByText('Country').closest('article')!;
+  expect(first.textContent).toContain('Atina');
+  expect(first.textContent).toContain('10 bodova');
+  expect(second.textContent).toContain('Apatin');
+  expect(second.textContent).toContain('0 bodova');
+  expect(third.textContent).toContain('Austrija');
+  expect(first.nextElementSibling).toBe(second);
+  expect(second.nextElementSibling).toBe(third);
 });
 
 it('creates a room with ordered categories and uses the membership ID for host controls', async () => {

@@ -2,6 +2,7 @@ import { GameLayout } from '../components/GameLayout';
 import type { GameLanguage, RoomColumn } from '../api/rooms';
 import { GameLanguageSummary } from './GameLanguageField';
 import { t } from '../i18n';
+import { categoryLabels } from '../shared/categoryLabels';
 import React, { useState } from 'react';
 import { HomeButton } from './HomeButton';
 import type { AvatarId } from '../shared/gameTypes';
@@ -31,6 +32,7 @@ export const WaitingRoomScreen: React.FC<WaitingRoomScreenProps> = ({
   onStartRound,
 }) => {
   const [copyFeedback, setCopyFeedback] = useState<string | null>(null);
+  const labels = categoryLabels(room.categories);
   const isHost = room.hostId === playerId;
   const emptySlots = Math.max(0, room.maxSeats - room.players.length);
 
@@ -119,9 +121,9 @@ export const WaitingRoomScreen: React.FC<WaitingRoomScreenProps> = ({
               {room.categories.map((cat) => (
                 <span
                   key={cat.id}
-                  className="rounded-full bg-surface-container-low px-2.5 py-1 font-label text-label-sm text-on-surface"
+                  className="min-w-0 max-w-full break-words rounded-full bg-surface-container-low px-2.5 py-1 font-label text-label-sm text-on-surface"
                 >
-                  {cat.name}
+                  {labels.get(cat.id) ?? cat.name}
                 </span>
               ))}
             </div>
