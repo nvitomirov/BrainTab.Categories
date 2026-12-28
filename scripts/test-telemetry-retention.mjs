@@ -7,7 +7,8 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { verifySignals } from './smoke-observability.mjs';
-import { retentionCohorts, classifyRetention, hasDistinctTimedBlock, inventoryLokiFiles, classifyLokiStorage } from './telemetry-retention-evidence.mjs';
+import { retentionCohorts, classifyRetention, hasDistinctTimedBlock, inventoryLokiFiles, classifyLokiStorage,
+  prepareLokiRetentionConfig, lokiEffectiveCacheConfig, lokiQueryCacheStats, classifyLokiQueryPaths } from './telemetry-retention-evidence.mjs';
 
 const project = 'be29-' + randomBytes(8).toString('hex');
 const helper = project + '-reader';
@@ -45,12 +46,9 @@ function configure(enforce) {
     .replace('    backend: local', '    backend: local\n    blocklist_poll: 2s')
     .replace('      path: /var/tempo/wal', '      path: /var/tempo/wal\n      ingestion_time_range_slack: 72h')
     + '\ningester:\n  trace_idle_period: 1s\n  flush_check_period: 1s\n  max_block_duration: 4s\n  complete_block_timeout: 8s\n';
-  const loki = lokiBase
-    // Loki documents retention-period changes as non-retroactive. Keep the
-    // 24h policy fixed from ingestion; delay only its asynchronous enforcement
-    // until the baseline cohorts have been persisted and observed.
-    .replace('  retention_enabled: true', `  retention_enabled: ${enforce}\n  compaction_interval: 10s\n  retention_delete_delay: 90s`)
-    // Loki 3.5.7 derives local uploaded-index retain period from cache validity\n    // + 3 * resync interval (defaults 5m + 3 * 5m). Accelerate propagation\n    // only inside this disposable rehearsal; keep the 24h retention policy.\n    + '\nstorage_config:\n  index_cache_validity: 5s\n  tsdb_shipper:\n    resync_interval: 5s\n'\n    + '\ningester:\n  chunk_idle_period: 2s\n  flush_check_period: 1s\n  chunk_retain_period: 0s\n';
+  // Keep Loki's 24h policy from ingestion and accelerate only its disposable
+  // compactor/index/chunk cache timers. Verify effective values after startup.
+  const loki = prepareLokiRetentionConfig(lokiBase, enforce);
   writeFileSync(files.tempo, tempo, { mode: 0o644 });
   writeFileSync(files.loki, loki, { mode: 0o644 });
 }
@@ -121,14 +119,14 @@ async function logPresent(loki, cohort, queryBounds = bounds, details = false) {
     ingesterLinesSent: count(stats?.ingester?.totalLinesSent),
     storeChunkRefs: count(stats?.querier?.store?.totalChunksRef),
     storeChunksDownloaded: count(stats?.querier?.store?.totalChunksDownloaded),
-    splits: count(stats?.summary?.splits) };
+    splits: count(stats?.summary?.splits), cache: lokiQueryCacheStats(stats) };
 }
 // Loki 3.5.7 querier.go buildQueryIntervals uses the query END and the
 // default 3h ingester lookback; a query ending 22h+ ago excludes ingesters,
 // whereas the original broad query may include them (or be split).
 // See https://github.com/grafana/loki/blob/v3.5.7/pkg/querier/querier.go
 // These bounded probes are diagnostic only; no replacement for broad acceptance.
-async function diagnoseLogQueryPaths(loki, checkpoint) {
+async function diagnoseLogQueryPaths(loki, checkpoint, emit = true) {
   const read = (cohort, queryBounds) => logPresent(loki, cohort, queryBounds, true).catch(() => null);
   const observations = await Promise.all(cohorts.map(async cohort => {
     const narrow = { start: BigInt(cohort.timeMs - 60000) * 1000000n,
@@ -136,7 +134,18 @@ async function diagnoseLogQueryPaths(loki, checkpoint) {
     const [broad, historical] = await Promise.all([read(cohort, bounds), read(cohort, narrow)]);
     return { cohort: cohort.name, broad, historical };
   }));
-  console.log(JSON.stringify({ lokiQueryPathDiagnostic: checkpoint, observations }));
+  if (emit) console.log(JSON.stringify({ lokiQueryPathDiagnostic: checkpoint, observations }));
+  return observations;
+}
+async function verifyLokiCacheConfig(loki, enforce) {
+  const response = await request(loki + '/config');
+  const yaml = response?.ok ? await response.text().catch(() => null) : null;
+  const effective = lokiEffectiveCacheConfig(yaml);
+  console.log(JSON.stringify({ lokiCacheConfig: enforce ? 'enforced' : 'seed', effective }));
+  assert.ok(effective.retentionSeconds === 86400 && effective.retentionEnabled === enforce &&
+    effective.retentionDeleteDelaySeconds === 90 && effective.chunkDefaultValiditySeconds === 30 &&
+    effective.chunkEmbeddedTtlSeconds === 30 && effective.chunkEmbeddedEnabled === true,
+    'Expected actual 24h policy, 90s delete delay, and 30s embedded chunk cache TTL');
 }
 async function tracePresent(tempo, traceId) {
   const response = await request(tempo + '/api/traces/' + traceId);
@@ -195,6 +204,7 @@ try {
   const collector = endpoint('collector', 4318), grafana = endpoint('grafana', 3000);
   await waitFor(async () => (await request(loki + '/ready'))?.ok && (await request(tempo + '/ready'))?.ok,
     60000, 'both stores ready');
+  await verifyLokiCacheConfig(loki, false);
   const empty = measure();
   stage('seed three historical cohorts');
   for (const cohort of cohorts) {
@@ -226,7 +236,9 @@ try {
   await waitFor(async () => (await request(loki + '/ready'))?.ok, 60000, 'seed loki restarted');
   await waitFor(async () => (await Promise.all(cohorts.map(c => logPresent(loki, c)))).every(v => v === true),
     60000, 'all historical logs after seed restart');
-  await diagnoseLogQueryPaths(loki, 'persisted seed baseline');
+  const beforePaths = await diagnoseLogQueryPaths(loki, 'persisted seed baseline');
+  assert.ok(beforePaths.every(p => p.broad?.present === true && p.historical?.present === true),
+    'All persisted seed cohorts must be queryable in both paths');
   const beforeStorage = readLokiInventory();
   console.log(JSON.stringify({ lokiInventory: 'persisted-seed-baseline', inventory: beforeStorage }));
   stage('enforce configured 24-hour retention');
@@ -235,9 +247,12 @@ try {
   loki = endpoint('loki', 3100); tempo = endpoint('tempo', 3200);
   await waitFor(async () => (await request(loki + '/ready'))?.ok && (await request(tempo + '/ready'))?.ok,
     60000, 'retention services restarted');
+  const retentionContainer = compose('ps', '-q', 'loki');
+  const retentionStartedAt = docker('inspect', '--format', '{{.State.StartedAt}}', retentionContainer);
+  await verifyLokiCacheConfig(loki, true);
   const retentionStart = performance.now();
   let after, evidence, afterStorage, storageEvidence;
-  let retentionVerified = false, blockPresent, retentionError;
+  let retentionVerified = false, blockPresent, retentionError, physicalDeletionObservedMs;
   try {
     await waitFor(async () => {
       after = await readings(loki, tempo);
@@ -245,8 +260,14 @@ try {
       blockPresent = cohorts.map(c => blockFor(c.timeMs));
       afterStorage = readLokiInventory();
       storageEvidence = classifyLokiStorage(beforeStorage, afterStorage);
-      return evidence.logs.verified && evidence.traces.verified && storageEvidence.verified &&
-        !blockPresent[0] && !blockPresent[1] && blockPresent[2];
+      if (storageEvidence.oldAbsent && physicalDeletionObservedMs === undefined) {
+        physicalDeletionObservedMs = Math.round(performance.now() - retentionStart);
+        await diagnoseLogQueryPaths(loki, 'first observed physical deletion');
+      }
+      if (!evidence.logs.verified || !evidence.traces.verified || !storageEvidence.verified ||
+          blockPresent[0] || blockPresent[1] || !blockPresent[2]) return false;
+      const paths = await diagnoseLogQueryPaths(loki, 'automatic acceptance candidate', false);
+      return classifyLokiQueryPaths(beforePaths, paths).verified;
     }, 360000, 'retention boundary and retained cohort');
     retentionVerified = true;
   } catch (error) {
@@ -256,7 +277,16 @@ try {
   console.log(JSON.stringify({ lokiInventory: 'automatic-retention-observation',
     inventory: afterStorage, storageEvidence }));
   const compacted = measure();
-  await diagnoseLogQueryPaths(loki, 'after bounded retention observation');
+  const finalPaths = await diagnoseLogQueryPaths(loki, 'after bounded retention observation');
+  const finalQueryPaths = classifyLokiQueryPaths(beforePaths, finalPaths);
+  const sameLokiProcess = compose('ps', '-q', 'loki') === retentionContainer &&
+    docker('inspect', '--format', '{{.State.StartedAt}}', retentionContainer) === retentionStartedAt;
+  // Recheck after the observation; a later stale query or changed start time
+  // cannot silently preserve an automatic pass. The restart diagnostic is below.
+  if (retentionVerified && (!finalQueryPaths.verified || !sameLokiProcess)) {
+    retentionVerified = false;
+    retentionError = new Error('Final Loki query paths or process identity not verified');
+  }
   // No raw log lines, tenant labels, paths, or arbitrary metric dimensions:
   // only totals for upstream Loki 3.5.7 compactor metric families are emitted.
   const metricNames = new Set([
@@ -287,7 +317,8 @@ try {
   }
   console.log(JSON.stringify({ lokiCompactorMetricsAvailable: metricsText !== null, compactorMetrics }));
   console.log(JSON.stringify({ policyHours: 24, boundaryAtSeed: 'nominally 24h; elapsed during compaction',
-    observedRetentionMs: Math.round(performance.now() - retentionStart), after, evidence, blockPresent, retentionVerified, compacted,
+    observedRetentionMs: Math.round(performance.now() - retentionStart), physicalDeletionObservedMs: physicalDeletionObservedMs ?? null,
+    after, evidence, blockPresent, retentionVerified, sameLokiProcess, queryPathEvidence: finalQueryPaths, compacted,
     growthSinceEmpty: { logBytes: seeded.lokiBytes - empty.lokiBytes, traceBytes: seeded.tempoBytes - empty.tempoBytes },
     changeAfterCompaction: { logBytes: compacted.lokiBytes - seeded.lokiBytes, traceBytes: compacted.tempoBytes - seeded.tempoBytes }
   }));

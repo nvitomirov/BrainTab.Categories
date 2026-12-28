@@ -80,3 +80,77 @@ export function classifyLokiStorage(before, after) {
   return { verified: Boolean(oldAbsent && retainedSame), baseline: Boolean(baseline),
     comparable: Boolean(comparable), oldAbsent: Boolean(oldAbsent), retainedSame: Boolean(retainedSame) };
 }
+
+// Disposable copy only. In Loki v3.5.7 the embedded TTL defaults to 1h
+// independently of default_validity; set both explicitly below delete delay.
+export function prepareLokiRetentionConfig(base, enforce) {
+  if (typeof base !== 'string' || typeof enforce !== 'boolean' ||
+      !/^  retention_period: 24h$/m.test(base) ||
+      [...base.matchAll(/^  retention_enabled: true$/gm)].length !== 1 ||
+      /^(storage_config|ingester|chunk_store_config):/m.test(base)) {
+    throw new Error('Unexpected Loki rehearsal base configuration');
+  }
+  return base.replace(/^  retention_enabled: true$/m,
+    '  retention_enabled: ' + enforce + '\n  compaction_interval: 10s\n  retention_delete_delay: 90s')
+    // Local uploaded-index retention = cache validity + 3 * resync interval.
+    + '\nstorage_config:\n  index_cache_validity: 5s\n  tsdb_shipper:\n    resync_interval: 5s\n'
+    + '\ningester:\n  chunk_idle_period: 2s\n  flush_check_period: 1s\n  chunk_retain_period: 0s\n'
+    + '\nchunk_store_config:\n  chunk_cache_config:\n    default_validity: 30s\n    embedded_cache:\n      enabled: true\n      ttl: 30s\n';
+}
+
+const effectiveFields = {
+  'limits_config.retention_period': ['retentionSeconds', 'duration'],
+  'compactor.retention_enabled': ['retentionEnabled', 'bool'],
+  'compactor.retention_delete_delay': ['retentionDeleteDelaySeconds', 'duration'],
+  'chunk_store_config.chunk_cache_config.default_validity': ['chunkDefaultValiditySeconds', 'duration'],
+  'chunk_store_config.chunk_cache_config.embedded_cache.ttl': ['chunkEmbeddedTtlSeconds', 'duration'],
+  'chunk_store_config.chunk_cache_config.embedded_cache.enabled': ['chunkEmbeddedEnabled', 'bool'],
+  'query_range.cache_results': ['resultCacheEnabled', 'bool']
+};
+function durationSeconds(value) {
+  if (!/^(?:\d+[dhms])+$/.test(value)) return null;
+  const units = { d: 86400, h: 3600, m: 60, s: 1 };
+  const parts = [...value.matchAll(/(\d+)([dhms])/g)];
+  if (new Set(parts.map(p => p[2])).size !== parts.length) return null;
+  const seconds = parts.reduce((sum, p) => sum + Number(p[1]) * units[p[2]], 0);
+  return Number.isSafeInteger(seconds) ? seconds : null;
+}
+// Loki's /config endpoint emits its effective Go YAML. Read just the
+// allowlisted plain scalar paths, never emit the complete config or secrets.
+export function lokiEffectiveCacheConfig(yaml) {
+  const result = Object.fromEntries(Object.values(effectiveFields).map(([key]) => [key, null]));
+  if (typeof yaml !== 'string' || yaml.length > 1_000_000) return result;
+  const stack = [], seen = new Set();
+  for (const line of yaml.split('\n')) {
+    const m = /^( *)([a-z_][a-z0-9_]*):(?:[ \t]*(.*))?$/.exec(line);
+    if (!m) continue;
+    const indent = m[1].length;
+    while (stack.length && stack.at(-1).indent >= indent) stack.pop();
+    const path = [...stack.map(v => v.key), m[2]].join('.');
+    const raw = (m[3] ?? '').trim();
+    stack.push({ indent, key: m[2] });
+    if (!Object.hasOwn(effectiveFields, path)) continue;
+    const [key, type] = effectiveFields[path];
+    if (seen.has(path)) { result[key] = null; continue; }
+    seen.add(path);
+    const value = raw.replace(/^(['"])(.*)\1$/, '$2');
+    result[key] = type === 'duration' ? durationSeconds(value) :
+      value === 'true' ? true : value === 'false' ? false : null;
+  }
+  return result;
+}
+
+export function lokiQueryCacheStats(stats) {
+  const count = v => Number.isSafeInteger(v) && v >= 0 ? v : null;
+  return Object.fromEntries(['chunk', 'index', 'result'].map(kind => [kind,
+    Object.fromEntries(['entriesFound', 'entriesRequested', 'entriesStored'].map(key =>
+      [key, count(stats?.cache?.[kind]?.[key])]))]));
+}
+
+export function classifyLokiQueryPaths(before, after) {
+  const classify = key => classifyRetention(
+    [0, 1, 2].map(i => before?.[i]?.[key]?.present),
+    [0, 1, 2].map(i => after?.[i]?.[key]?.present));
+  const broad = classify('broad'), historical = classify('historical');
+  return { verified: broad.verified && historical.verified, broad, historical };
+}

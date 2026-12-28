@@ -23,6 +23,16 @@ changes as non-retroactive; its compactor retention is disabled during seeding,
 then enabled after all cohorts are persisted and observed. Both stores enforce
 24-hour retention, with shortened test compaction, polling and block-flush intervals.
 Tempo's historical-ingestion time slack is increased for the disposable probes.
+The disposable Loki chunk cache explicitly uses a 30-second embedded TTL and 30-second
+default validity, below the 90-second test deletion delay. Loki v3.5.7 independently
+defaults the embedded TTL to one hour; changing only default validity is insufficient
+when the embedded TTL is nonzero. The rehearsal checks its effective `/config`
+values (only allowlisted scalar fields, never full configuration) under seed and
+enforcement policies. The existing 24-hour retention period is unchanged. The
+previous accelerated test physically deleted the two old chunks but continued to
+return the old records until a diagnostic restart; this is consistent with a stale
+chunk cache and is not evidence that production retention is broken or that this
+correction has already passed.
 These are not proposed production settings.
 The trace batches are separated until matching stored block metadata exists; every
 cohort must be queryable before enforcing retention. The first two cohorts must
@@ -38,8 +48,13 @@ by the decoded filesystem key's from/through millisecond timestamp, with path id
 SHA-256 hashed before logging. Remote index, local active-index and cache identities and counts
 are captured separately. Require an unambiguous baseline for all three cohorts, no remaining
 expired or boundary objects (including replacement objects with the same age), and the same
-retained control identity. Failed inventory reads remain unknown. If old objects are absent
-but historical queries still return old logs, a bounded restart of the disposable Loki alone
+retained control identity. Failed inventory reads remain unknown. Broad and narrow historical queries must both establish the persisted seed baseline
+and both prove expiration while retaining the control. Capture numeric chunk,
+index and result cache entries requested, found and stored at the seed baseline,
+first observed physical deletion, and end of the bounded observation. Missing stats
+are unknown, not zero. Record elapsed physical deletion and compare Loki container ID
+and start time from enforcement readiness through final acceptance. If old objects are
+absent but broad queries still return old logs, a bounded restart of the disposable Loki alone
 provides diagnostic query/inventory evidence. It never upgrades failed automatic retention to
 a pass, and no chunks, indexes, caches or WAL files are manually deleted. The rehearsal reports
 allowlisted, aggregated compactor metric
@@ -59,7 +74,9 @@ If any historical cohort was not first accepted and queryable, a store is unavai
 or metadata does not show the expected age separation, report the test as incomplete,
 not expired. Do not wait unboundedly or reduce the 24-hour policy to claim a pass.
 
-Background: [Loki 3.5.7 retention](https://github.com/grafana/loki/blob/v3.5.7/docs/sources/operations/storage/retention.md),
+Background: [Loki 3.5.7 embedded cache defaults](https://github.com/grafana/loki/blob/v3.5.7/pkg/storage/chunk/cache/embeddedcache.go),
+[Loki 3.5.7 cache construction](https://github.com/grafana/loki/blob/v3.5.7/pkg/storage/chunk/cache/cache.go),
+[Loki 3.5.7 retention](https://github.com/grafana/loki/blob/v3.5.7/docs/sources/operations/storage/retention.md),
 [Tempo 2.9 ingester](https://github.com/grafana/tempo/blob/v2.9.0/modules/ingester/config.go),
 [Tempo 2.9 storage configuration](https://github.com/grafana/tempo/blob/v2.9.0/tempodb/config.go)
 and [Tempo WAL historical range slack](https://github.com/grafana/tempo/blob/v2.9.0/tempodb/wal/wal.go).

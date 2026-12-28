@@ -37,11 +37,11 @@ test('retention rehearsal executes seed restart and both query-path diagnostic c
     "compose('stop', '-t', '60', 'loki');",
     "compose('start', 'loki');",
     "60000, 'all historical logs after seed restart');",
-    "await diagnoseLogQueryPaths(loki, 'persisted seed baseline');",
+    "const beforePaths = await diagnoseLogQueryPaths(loki, 'persisted seed baseline');",
     "stage('enforce configured 24-hour retention');",
     'configure(true);',
     "compose('restart', 'loki', 'tempo');",
-    "await diagnoseLogQueryPaths(loki, 'after bounded retention observation');"
+    "const finalPaths = await diagnoseLogQueryPaths(loki, 'after bounded retention observation');"
   ];
   let previous = -1;
   for (const checkpoint of checkpoints) {
@@ -99,4 +99,68 @@ test('physical inventory is required before automatic acceptance, and restart is
   const restart = script.slice(script.indexOf("stage('diagnostic-only disposable Loki restart');"),
     script.indexOf("stage('same active bounded disk exhaust and release');"));
   assert.doesNotMatch(restart, /retentionVerified\s*=|retentionError\s*=/);
+});
+
+import * as lokiEvidence from '../scripts/telemetry-retention-evidence.mjs';
+
+const baseLokiConfig = 'limits_config:\n  retention_period: 24h\ncompactor:\n  retention_enabled: true\n';
+
+test('disposable Loki uses explicit 30-second embedded chunk TTL with unchanged 24h policy and 90s delete delay', () => {
+  for (const enforce of [false, true]) {
+    const config = lokiEvidence.prepareLokiRetentionConfig(baseLokiConfig, enforce);
+    const actual = lokiEvidence.lokiEffectiveCacheConfig(config);
+    assert.equal(actual.retentionSeconds, 86400);
+    assert.equal(actual.retentionEnabled, enforce);
+    assert.equal(actual.retentionDeleteDelaySeconds, 90);
+    assert.equal(actual.chunkDefaultValiditySeconds, 30);
+    assert.equal(actual.chunkEmbeddedTtlSeconds, 30);
+    assert.equal(actual.chunkEmbeddedEnabled, true);
+    assert.ok(actual.chunkEmbeddedTtlSeconds < actual.retentionDeleteDelaySeconds);
+  }
+  assert.equal(baseLokiConfig.includes('chunk_store_config'), false);
+});
+
+test('effective Loki cache evidence is allowlisted and missing, duplicate or malformed settings are unknown', () => {
+  const yaml = [
+    'limits_config:', '    retention_period: 1d',
+    'compactor:', '    retention_enabled: true', '    retention_delete_delay: 1m30s',
+    'chunk_store_config:', '    chunk_cache_config:', '        default_validity: 30s',
+    '        embedded_cache:', '            enabled: true', '            ttl: 30s',
+    'query_range:', '    cache_results: false',
+    'not_a_cache:', '    ttl: 900s', '    password: do-not-return'
+  ].join('\n');
+  const fields = { retentionSeconds: 86400, retentionEnabled: true, retentionDeleteDelaySeconds: 90,
+    chunkDefaultValiditySeconds: 30, chunkEmbeddedTtlSeconds: 30, chunkEmbeddedEnabled: true,
+    resultCacheEnabled: false };
+  assert.deepEqual(lokiEvidence.lokiEffectiveCacheConfig(yaml), fields);
+  assert.equal(lokiEvidence.lokiEffectiveCacheConfig(yaml.replace('            ttl: 30s', '            ttl: invalid')).chunkEmbeddedTtlSeconds, null);
+  assert.equal(lokiEvidence.lokiEffectiveCacheConfig(yaml.replace('            ttl: 30s', '            ttl: 30s\n            ttl: 1h')).chunkEmbeddedTtlSeconds, null);
+  assert.ok(Object.values(lokiEvidence.lokiEffectiveCacheConfig(null)).every(v => v === null));
+});
+
+test('Loki query cache statistics preserve numeric hits, misses and unknown values without logging labels', () => {
+  const actual = lokiEvidence.lokiQueryCacheStats({ cache: {
+    chunk: { entriesFound: 2, entriesRequested: 3, entriesStored: 0, secret: 'not evidence' },
+    index: { entriesFound: -1, entriesRequested: '1', entriesStored: 1 },
+    result: { entriesFound: 0, entriesRequested: 0, entriesStored: 0 },
+    unrelated: { entriesFound: 50 }
+  }});
+  assert.deepEqual(actual, {
+    chunk: { entriesFound: 2, entriesRequested: 3, entriesStored: 0 },
+    index: { entriesFound: null, entriesRequested: null, entriesStored: 1 },
+    result: { entriesFound: 0, entriesRequested: 0, entriesStored: 0 }
+  });
+  assert.ok(Object.values(lokiEvidence.lokiQueryCacheStats(null)).every(v => Object.values(v).every(x => x === null)));
+});
+
+test('Loki automatic acceptance cannot pass while a historical query returns stale data or is unavailable', () => {
+  const path = (broad, historical) => broad.map((present, i) => ({
+    broad: { present }, historical: { present: historical[i] }
+  }));
+  const baseline = path([true,true,true], [true,true,true]);
+  const clear = path([false,false,true], [false,false,true]);
+  assert.equal(lokiEvidence.classifyLokiQueryPaths(baseline, clear).verified, true);
+  assert.equal(lokiEvidence.classifyLokiQueryPaths(baseline, path([false,false,true], [true,false,true])).verified, false);
+  assert.equal(lokiEvidence.classifyLokiQueryPaths(baseline, path([false,false,true], [null,false,true])).verified, false);
+  assert.equal(lokiEvidence.classifyLokiQueryPaths(path([true,true,true],[false,true,true]), clear).verified, false);
 });
