@@ -2,6 +2,7 @@ import { Trans } from 'react-i18next';
 import { useRef, useState } from 'react';
 import type { PlayerProfile } from '../api/profile';
 import { GameLayout, ProfileChip } from '../components/GameLayout';
+import { BuildAbout } from '../components/BuildAbout';
 import { ProfileDialog } from '../components/ProfileDialog';
 import { LanguageSelector } from '../components/LanguageSelector';
 import { t } from '../i18n';
@@ -77,6 +78,7 @@ export function HomeScreen({ profile, profileReadOnly, onProfileChange, invitedR
           {t('profile:join')}
         </button>
       </div>
+      {!dialogOpen && <BuildAbout />}
     </main>
     {dialogOpen && <ProfileDialog profile={profile} invitation={invitation} onChange={onProfileChange} error={error} saving={saving}
       onSave={() => onContinue(destination)}

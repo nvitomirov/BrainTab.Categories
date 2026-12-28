@@ -204,6 +204,18 @@ public sealed class DeploymentHostingTests
     }
 
     [Test]
+    public async Task UntaggedLocalBuildReportsItsCompiledRevision()
+    {
+        var expected = Environment.GetEnvironmentVariable("EXPECTED_BUILD_REVISION");
+        if (expected is null)
+            Assert.Ignore("Dedicated build diagnostics test supplies expected checkout revision.");
+        using var app = CreateApp();
+        using var client = app.CreateClient();
+        var body = await client.GetFromJsonAsync<JsonElement>("/api/health");
+        Assert.That(body.GetProperty("revision").GetString(), Is.EqualTo(expected));
+    }
+
+    [Test]
     public async Task LivenessHidesAnInvalidRevision()
     {
         using var app = CreateApp(("BRAINTAB_BUILD_REVISION", "invalid-revision"));
