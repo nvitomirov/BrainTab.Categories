@@ -1532,14 +1532,20 @@ it('restores an unsent 100-astral-character answer intact across reload and reco
   const input = await screen.findByRole<HTMLInputElement>('textbox');
   expect(input.value).toBe(answer);
   await waitFor(() => expect(sessionStorage.getItem('roundDraft')).toBeNull());
-  const status = vi.mocked(watchRoom).mock.calls.at(-1)![3];
+  const [, , refresh, status] = vi.mocked(watchRoom).mock.calls.at(-1)!;
   act(() => status('offline'));
   fireEvent.change(input, { target: { value: answer + 'A' } });
   expect(input.value).toBe(answer);
   expect(sessionStorage.getItem('roundDraft')).toBeNull();
+
+  // The real SignalR reconnect reads the current personalized snapshot before
+  // it declares the connection online; reproduce that ordering in the mock.
+  act(() => status('synchronizing'));
   request.mockResolvedValueOnce(answering(answer));
+  await act(async () => { expect(await refresh()).not.toBe(false); });
   act(() => status('online'));
-  expect(input.value).toBe(answer);
+  await waitFor(() => expect(screen.getByRole<HTMLInputElement>('textbox').value).toBe(answer));
+  expect(request.mock.calls.filter(([, init]) => init?.method === 'PUT')).toHaveLength(1);
 });
 
 it('keeps saved labels on other answers while editing and clearing a field', async () => {
