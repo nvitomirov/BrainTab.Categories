@@ -412,3 +412,64 @@ test('actual source-image or runner mismatch invalidates pair comparison even if
   assert.equal(result.matchingControls,false);assert.equal(result.bothWorkloadsComplete,false);assert.equal(result.stopReason,'runner-or-image-controls-mismatch');
 });
 
+
+test('two-CPU progression only admits the fixed short 240 and 400 player plateaus',()=>{
+  const env={LOAD_CPU_PROGRESSION:'yes',LOAD_CPU_PROGRESS_PR:'118',LOAD_DISPOSABLE:'yes',LOAD_GUARDED:'yes',LOAD_ROOMS:'60',LOAD_RAMP_MS:'60000',LOAD_DURATION_MS:'120000',LOAD_SPIKE_ROOMS:'0',LOAD_CPU_LIMIT:'2'};
+  assert.deepEqual(comparisonConfig(env),{cpuQuota:2,rooms:60,rampMs:60000,durationMs:120000,memoryBytes:536870912});
+  assert.equal(comparisonConfig({...env,LOAD_ROOMS:'100',LOAD_RAMP_MS:'100000'}).rooms,100);
+  for(const bad of [{LOAD_ROOMS:'40'},{LOAD_DURATION_MS:'1800000'},{LOAD_RAMP_MS:'300000'},{LOAD_SPIKE_ROOMS:'100'},{LOAD_CPU_LIMIT:'1'},{LOAD_CPU_PROGRESS_PR:'119'},{LOAD_DISPOSABLE:'no'},{LOAD_GUARDED:'no'},{LOAD_PROFILE:'yes'},{LOAD_CPU_COMPARISON:'yes'}])
+    assert.throws(()=>comparisonConfig({...env,...bad}));
+});
+const progressionFixture=lane=>{
+  const r=comparisonFixture(lane);
+  for(const sample of r.resources.samples){
+    sample.progressBefore={...sample.progressBefore,activeRooms:lane.rooms};
+    sample.progressAfter={...sample.progressAfter,activeRooms:lane.rooms};
+  }
+  return r;
+};
+test('short progression uses only verified two-core 240 then 400 player lanes',async()=>{
+  const calls=[];
+  const result=await runCpuComparison({mode:'progression',revision:'a'.repeat(40),headSha:'b'.repeat(40),now:()=>0,checkpoint:()=>{},
+    execute:async (lane,timeout)=>{calls.push([lane.rooms,lane.cpuQuota,lane.rampMs,lane.durationMs,timeout]);return {exitCode:0,report:progressionFixture(lane)};}});
+  assert.deepEqual(calls,[[60,2,60000,120000,420000],[100,2,100000,120000,420000]]);
+  assert.equal(result.mode,'progression');assert.equal(result.bothTargetsPassed,true);assert.equal(result.matchingControls,true);
+});
+test('progression never attempts 400 if the 240 lane fails any existing target or safety gate',async()=>{
+  for(const fail of ['capacity','latency','cleanup','missing-steady','integrity']){
+    const calls=[];
+    const result=await runCpuComparison({mode:'progression',revision:'a'.repeat(40),headSha:'b'.repeat(40),now:()=>0,checkpoint:()=>{},
+      execute:async lane=>{calls.push(lane.rooms);const report=progressionFixture(lane);let exitCode=0;
+        if(fail==='capacity'){report.complete=false;report.guardReason='sustained-api-cpu';exitCode=1;}
+        if(fail==='latency')report.scenarios[0].latencySummary.command.p95=501;
+        if(fail==='cleanup')report.comparison.cleanup.verified=false;
+        if(fail==='missing-steady')report.resources.samples.forEach(x=>{x.progressBefore.phase='ramp';x.progressAfter.phase='ramp';});
+        if(fail==='integrity')report.scenarios[0].integrityViolations=['cross-room-event'];
+        return {exitCode,report};}});
+    assert.deepEqual(calls,[60]);assert.equal(result.bothTargetsPassed,false);assert.ok(result.stopReason);
+  }
+});
+test('progression respects remaining job budget before the larger lane',async()=>{
+  const calls=[];let clock=0;
+  const result=await runCpuComparison({mode:'progression',revision:'a'.repeat(40),headSha:'b'.repeat(40),now:()=>clock,deadlineMs:700000,checkpoint:()=>{},
+    execute:async lane=>{calls.push(lane.rooms);clock=360000;return {exitCode:0,report:progressionFixture(lane)};}});
+  assert.deepEqual(calls,[60]);assert.equal(result.stopReason,'insufficient-time-budget');
+});
+test('progression rejects mismatched source-image or runner controls even if both load targets passed',async()=>{
+  const result=await runCpuComparison({mode:'progression',revision:'a'.repeat(40),headSha:'b'.repeat(40),now:()=>0,checkpoint:()=>{},
+    execute:async lane=>{const report=progressionFixture(lane);if(lane.rooms===100)report.comparison.databaseImageId='sha256:'+'c'.repeat(64);return {exitCode:0,report};}});
+  assert.equal(result.matchingControls,false);assert.equal(result.bothTargetsPassed,false);assert.equal(result.stopReason,'runner-or-image-controls-mismatch');
+});
+test('two-CPU progression requires a fresh exact-head opt-in distinct from comparison and ordinary smoke',()=>{
+  const workflow=readFileSync(new URL('../.github/workflows/load-smoke.yml',import.meta.url),'utf8');
+  const start=workflow.indexOf('  cpu-progression:');assert.ok(start>=0);
+  const section=workflow.slice(start);
+  assert.match(section,/github\.event\.action == 'edited'/);
+  assert.match(section,/github\.event\.pull_request\.number == 118/);
+  assert.match(section,/github\.event\.pull_request\.head\.repo\.full_name == github\.repository/);
+  assert.match(section,/github\.event\.pull_request\.head\.ref == 'chore\/isolated-load-recovery'/);
+  assert.match(section,/!contains\(github\.event\.changes\.body\.from, format\('<!-- isolated-load-cpu-progress:\{0\} -->', github\.event\.pull_request\.head\.sha\)\)/);
+  assert.match(section,/contains\(github\.event\.pull_request\.body, format\('<!-- isolated-load-cpu-progress:\{0\} -->', github\.event\.pull_request\.head\.sha\)\)/);
+  assert.match(section,/timeout-minutes: 25/);assert.match(section,/LOAD_CPU_PROGRESSION: 'yes'/);
+  assert.doesNotMatch(section,/dotnet-trace|dotnet-counters|upload-artifact/);
+});

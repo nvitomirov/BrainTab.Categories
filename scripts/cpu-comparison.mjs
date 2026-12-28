@@ -10,7 +10,17 @@ const imageId=/^sha256:[0-9a-f]{64}$/;
 export function cpuComparisonPlan(){
   return [1,2].map(cpuQuota=>({cpuQuota,rooms:40,rampMs:40000,durationMs:120000,memoryBytes:productionTrialLimits.memoryBytes}));
 }
+export function cpuProgressionPlan(){
+  return [60,100].map(rooms=>({cpuQuota:2,rooms,rampMs:rooms*1000,durationMs:120000,memoryBytes:productionTrialLimits.memoryBytes}));
+}
 export function comparisonConfig(env){
+  if(env.LOAD_CPU_PROGRESSION==='yes'){
+    const lane=cpuProgressionPlan().find(x=>env.LOAD_ROOMS===String(x.rooms)&&env.LOAD_RAMP_MS===String(x.rampMs));
+    if(env.LOAD_CPU_COMPARISON==='yes'||env.LOAD_CPU_PROGRESS_PR!=='118'||env.LOAD_DISPOSABLE!=='yes'||env.LOAD_GUARDED!=='yes'||
+        !lane||env.LOAD_DURATION_MS!=='120000'||env.LOAD_SPIKE_ROOMS!=='0'||env.LOAD_CPU_LIMIT!=='2'||env.LOAD_PROFILE==='yes')
+      throw new Error('Exact isolated two-CPU progression configuration required');
+    return lane;
+  }
   if(env.LOAD_CPU_COMPARISON!=='yes')return null;
   if(env.LOAD_CPU_COMPARE_PR!=='118'||env.LOAD_DISPOSABLE!=='yes'||env.LOAD_GUARDED!=='yes'||
       env.LOAD_ROOMS!=='40'||env.LOAD_RAMP_MS!=='40000'||env.LOAD_DURATION_MS!=='120000'||env.LOAD_SPIKE_ROOMS!=='0'||
@@ -101,17 +111,17 @@ function evidenceFor(lane,r){
       steadyWindow:summarizeSteadyWindow(samples,lane.cpuQuota,lane.rooms),observedLoadWindow:summarizeObservedWindow(samples,lane.cpuQuota)},
     appComponentMetrics:{available:false,reason:'in-process meters have no network exporter in this image; no instrumentation or exporter added'}};
 }
-export async function runCpuComparison({revision,headSha,execute,checkpoint,now=Date.now,deadlineMs}){
-  if(!sha.test(revision)||!sha.test(headSha))throw new Error('Exact isolated comparison revision and source head required');
+export async function runCpuComparison({revision,headSha,execute,checkpoint,now=Date.now,deadlineMs,mode='comparison'}){
+  if(!['comparison','progression'].includes(mode)||!sha.test(revision)||!sha.test(headSha))throw new Error('Exact isolated CPU trial mode, revision and source head required');
   const started=now(),deadline=Math.min(deadlineMs??started+18*60000,started+18*60000);
-  const output={schemaVersion:1,revision,headSha,lanes:[],activeCpu:null,stopReason:null,bothWorkloadsComplete:false,bothTargetsPassed:false,
-    matchingControls:false,interpretation:'observed windows only; no hosted capacity conclusion'};
+  const output={schemaVersion:1,revision,headSha,mode,lanes:[],activeCpu:null,activeRooms:null,stopReason:null,bothWorkloadsComplete:false,bothTargetsPassed:false,
+    matchingControls:false,interpretation:mode==='progression'?'short isolated plateaus only; no endurance, browser or hosted capacity conclusion':'observed windows only; no hosted capacity conclusion'};
   checkpoint(output);
   let first;
-  for(const lane of cpuComparisonPlan()){
+  for(const lane of mode==='progression'?cpuProgressionPlan():cpuComparisonPlan()){
     const remaining=deadline-now();
     if(remaining<lane.rampMs+lane.durationMs+180000){output.stopReason='insufficient-time-budget';break;}
-    output.activeCpu=lane.cpuQuota;checkpoint(output);
+    output.activeCpu=lane.cpuQuota;output.activeRooms=lane.rooms;checkpoint(output);
     let result;
     try{result=await execute(lane,Math.min(remaining,420000));}catch{result={exitCode:null,report:null};}
     const r=result?.report,identity=identityValid(lane,r,revision);
@@ -125,13 +135,14 @@ export async function runCpuComparison({revision,headSha,execute,checkpoint,now=
     let status=passed?'passed':safeAbort??(complete?'target-or-evidence-failed':'failed');
     const reason=passed?null:!identity?'invalid-or-missing-lane-identity':!cleanup?'cleanup-not-verified':!integrity?'integrity-not-verified':assessment??(complete?'missing-steady-cgroup-window':'lane-process-failed');
     output.lanes.push({...lane,status,reason,processExit:result?.exitCode??null,cleanupVerified:cleanup,workloadComplete:complete,targetsPassed:passed,evidence});
-    output.activeCpu=null;
-    if(!first)first=r;
+    output.activeCpu=null;output.activeRooms=null;
+    if(output.lanes.length===1)first=r;
     else output.matchingControls=identity&&matchingControls(first,r);
     checkpoint(output);
+    if(mode==='progression'&&!passed){output.stopReason=reason??'lane-safety-failure';break;}
     const safeCompleted=complete&&(!assessment||['latency-target-or-evidence','deadline-target-or-evidence'].includes(assessment))&&Boolean(evidence?.resources.steadyWindow);
     if(!safeAbort&&!safeCompleted){output.stopReason=reason??'lane-safety-failure';break;}
-    if(lane.cpuQuota===2&&!output.matchingControls){output.stopReason='runner-or-image-controls-mismatch';break;}
+    if(output.lanes.length>1&&!output.matchingControls){output.stopReason='runner-or-image-controls-mismatch';break;}
   }
   output.bothWorkloadsComplete=output.lanes.length===2&&output.matchingControls&&output.lanes.every(x=>x.workloadComplete);
   output.bothTargetsPassed=output.bothWorkloadsComplete&&output.lanes.every(x=>x.targetsPassed);
@@ -139,21 +150,25 @@ export async function runCpuComparison({revision,headSha,execute,checkpoint,now=
   return output;
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
-  if(process.env.LOAD_CPU_COMPARE_PR!=='118'||process.env.LOAD_DISPOSABLE!=='yes'||!sha.test(process.env.LOAD_HEAD_SHA??'')||!sha.test(process.env.DEPLOY_REVISION??''))throw new Error('Exact isolated CPU comparison opt-in required');
+  const progression=process.env.LOAD_CPU_PROGRESSION==='yes',mode=progression?'progression':'comparison';
+  const pr=progression?process.env.LOAD_CPU_PROGRESS_PR:process.env.LOAD_CPU_COMPARE_PR;
+  if(pr!=='118'||process.env.LOAD_DISPOSABLE!=='yes'||!sha.test(process.env.LOAD_HEAD_SHA??'')||!sha.test(process.env.DEPLOY_REVISION??'')||
+      (progression&&process.env.LOAD_CPU_COMPARISON==='yes'))throw new Error('Exact isolated CPU trial opt-in required');
   const started=Number(process.env.LOAD_CPU_JOB_STARTED_MS);
   if(!Number.isSafeInteger(started)||started>Date.now()||Date.now()-started>20*60000)throw new Error('Invalid comparison job start');
-  const result=await runCpuComparison({revision:process.env.DEPLOY_REVISION,headSha:process.env.LOAD_HEAD_SHA,deadlineMs:started+20*60000,
-    checkpoint:r=>{writeFileSync('load-report-cpu-comparison.json',JSON.stringify(r,null,2)+'\n');console.log('CPU comparison checkpoint: '+JSON.stringify(r));},
+  const result=await runCpuComparison({mode,revision:process.env.DEPLOY_REVISION,headSha:process.env.LOAD_HEAD_SHA,deadlineMs:started+20*60000,
+    checkpoint:r=>{writeFileSync('load-report-cpu-'+mode+'.json',JSON.stringify(r,null,2)+'\n');console.log('CPU '+mode+' checkpoint: '+JSON.stringify(r));},
     execute:(lane,timeout)=>{
-      const reportFile='load-report-cpu-'+lane.cpuQuota+'.json';
+      const reportFile=progression?'load-report-cpu-progress-'+lane.rooms+'.json':'load-report-cpu-'+lane.cpuQuota+'.json';
       if(existsSync(reportFile))throw new Error('Existing lane report');
       const proc=spawnSync(process.execPath,['scripts/test-load-recovery.mjs'],{stdio:'inherit',timeout,killSignal:'SIGKILL',
         env:{...process.env,LOAD_ROOMS:String(lane.rooms),LOAD_DURATION_MS:String(lane.durationMs),LOAD_RAMP_MS:String(lane.rampMs),LOAD_SPIKE_ROOMS:'0',LOAD_GUARDED:'yes',
-          LOAD_PROFILE:'no',LOAD_CPU_COMPARISON:'yes',LOAD_CPU_LIMIT:String(lane.cpuQuota),LOAD_QUIET_REPORT:'yes',LOAD_REPORT:reportFile}});
+          LOAD_PROFILE:'no',LOAD_CPU_COMPARISON:progression?'no':'yes',LOAD_CPU_PROGRESSION:progression?'yes':'no',
+          LOAD_CPU_LIMIT:String(lane.cpuQuota),LOAD_QUIET_REPORT:'yes',LOAD_REPORT:reportFile}});
       let report=null;try{report=JSON.parse(readFileSync(reportFile,'utf8'));}catch{}
       return {exitCode:proc.status,report};
     }
   });
-  console.log('CPU comparison result: '+JSON.stringify(result));
+  console.log('CPU '+mode+' result: '+JSON.stringify(result));
   if(!result.bothTargetsPassed)process.exitCode=1;
 }
