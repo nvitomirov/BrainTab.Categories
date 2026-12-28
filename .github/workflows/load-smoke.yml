@@ -1,0 +1,230 @@
+name: Isolated load smoke
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, edited]
+    paths:
+      - 'scripts/load-recovery.mjs'
+      - 'scripts/load-latency-diagnostics.mjs'
+      - 'scripts/staged-load.mjs'
+      - 'scripts/profile-load.mjs'
+      - 'scripts/cpu-comparison.mjs'
+      - 'scripts/test-load-recovery.mjs'
+      - 'tests/load-recovery.test.mjs'
+      - '.github/workflows/load-smoke.yml'
+
+  workflow_dispatch:
+    inputs:
+      rooms:
+        description: Baseline rooms (2–100)
+        type: number
+        default: 10
+      duration_ms:
+        description: Steady duration in milliseconds (30000–1800000)
+        type: number
+        default: 120000
+      ramp_ms:
+        description: Ramp in milliseconds (0–600000)
+        type: number
+        default: 30000
+      spike_rooms:
+        description: Opt-in total peak rooms (0 or 2–3x baseline, maximum 100)
+        type: number
+        default: 0
+      spike_duration_ms:
+        description: Spike duration, shorter than half steady duration
+        type: number
+        default: 30000
+
+permissions:
+  contents: read
+
+jobs:
+  isolated-load:
+    if: github.event_name == 'workflow_dispatch' || github.event.action != 'edited'
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 60 || 15 }}
+    env:
+      DEPLOY_REVISION: ${{ github.sha }}
+      LOAD_ROOMS: '2'
+      LOAD_DURATION_MS: '30000'
+      LOAD_RAMP_MS: '1000'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+      - run: node --test tests/load-recovery.test.mjs
+      - run: npm ci --prefix src/BrainTab.Categories.Web
+      - run: docker build --build-arg "BUILD_REVISION=$DEPLOY_REVISION" -f docker/render/Dockerfile -t categories-load:test .
+      - name: Isolated smoke (2 rooms)
+        if: github.event_name == 'pull_request'
+        env:
+          LOAD_REPORT: load-report-smoke.json
+        run: node scripts/test-load-recovery.mjs
+      - name: Bounded progression (10 rooms, 2 minutes)
+        if: github.event_name == 'pull_request'
+        env:
+          LOAD_ROOMS: '10'
+          LOAD_DURATION_MS: '120000'
+          LOAD_RAMP_MS: '30000'
+          LOAD_REPORT: load-report-bounded.json
+        run: node scripts/test-load-recovery.mjs
+      - name: Manual isolated workload (explicit inputs)
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          LOAD_ROOMS: ${{ inputs.rooms }}
+          LOAD_DURATION_MS: ${{ inputs.duration_ms }}
+          LOAD_RAMP_MS: ${{ inputs.ramp_ms }}
+          LOAD_SPIKE_ROOMS: ${{ inputs.spike_rooms }}
+          LOAD_SPIKE_DURATION_MS: ${{ inputs.spike_duration_ms }}
+          LOAD_REPORT: load-report-manual.json
+        run: node scripts/test-load-recovery.mjs
+      - if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: isolated-load-report
+          path: load-report-*.json
+          if-no-files-found: warn
+          retention-days: 7
+
+  staged-load:
+    if: >-
+      ${{ github.event_name == 'pull_request'
+          && github.event.action == 'edited'
+          && github.event.pull_request.number == 118
+          && github.event.pull_request.head.repo.full_name == github.repository
+          && github.event.pull_request.head.ref == 'chore/isolated-load-recovery'
+          && github.event.changes.body.from != null
+          && !contains(github.event.changes.body.from, format('<!-- isolated-load-staged:{0} -->', github.event.pull_request.head.sha))
+          && contains(github.event.pull_request.body, format('<!-- isolated-load-staged:{0} -->', github.event.pull_request.head.sha)) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      DEPLOY_REVISION: ${{ github.sha }}
+      LOAD_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      LOAD_STAGED_PR: '118'
+      LOAD_DISPOSABLE: 'yes'
+    steps:
+      - run: echo "LOAD_JOB_STARTED_MS=$(date +%s%3N)" >> "$GITHUB_ENV"
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+      - run: node --test tests/load-recovery.test.mjs
+      - run: npm ci --prefix src/BrainTab.Categories.Web
+      - run: docker build --build-arg "BUILD_REVISION=$DEPLOY_REVISION" -f docker/render/Dockerfile -t categories-load:test .
+      - name: Opt-in isolated plateaus and target endurance
+        run: node scripts/staged-load.mjs
+      # The bounded JSON evidence checkpoints are retained in the job log.
+      # Do not allocate additional artifact storage for the opt-in trial.
+
+  profile-load:
+    if: >-
+      ${{ github.event_name == 'pull_request'
+          && github.event.action == 'edited'
+          && github.event.pull_request.number == 118
+          && github.event.pull_request.head.repo.full_name == github.repository
+          && github.event.pull_request.head.ref == 'chore/isolated-load-recovery'
+          && github.event.changes.body.from != null
+          && !contains(github.event.changes.body.from, format('<!-- isolated-load-profile:{0} -->', github.event.pull_request.head.sha))
+          && contains(github.event.pull_request.body, format('<!-- isolated-load-profile:{0} -->', github.event.pull_request.head.sha)) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      DEPLOY_REVISION: ${{ github.sha }}
+      LOAD_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      LOAD_PROFILE_PR: '118'
+      LOAD_DISPOSABLE: 'yes'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+      - run: node --test tests/load-recovery.test.mjs
+      - run: npm ci --prefix src/BrainTab.Categories.Web
+      - run: docker build --build-arg "BUILD_REVISION=$DEPLOY_REVISION" -f docker/render/Dockerfile -t categories-load:test .
+      - name: Build isolated diagnostics tooling (not application image)
+        run: |
+          docker build -t categories-load-diag:test - <<'DOCKERFILE'
+          FROM mcr.microsoft.com/dotnet/sdk:8.0
+          RUN dotnet tool install --tool-path /tools dotnet-counters --version 10.0.745401 && \
+              dotnet tool install --tool-path /tools dotnet-trace --version 10.0.745401 && \
+              /tools/dotnet-counters --version && /tools/dotnet-trace --version
+          DOCKERFILE
+      - name: One-CPU isolated runtime profiling
+        run: node scripts/profile-load.mjs
+      # Only bounded numeric/method-name summaries are retained in job logs.
+      # Raw trace and counter files are confined to a temporary diagnostics sidecar.
+
+  cpu-comparison:
+    if: >-
+      ${{ github.event_name == 'pull_request'
+          && github.event.action == 'edited'
+          && github.event.pull_request.number == 118
+          && github.event.pull_request.head.repo.full_name == github.repository
+          && github.event.pull_request.head.ref == 'chore/isolated-load-recovery'
+          && github.event.changes.body.from != null
+          && !contains(github.event.changes.body.from, format('<!-- isolated-load-cpu-compare:{0} -->', github.event.pull_request.head.sha))
+          && contains(github.event.pull_request.body, format('<!-- isolated-load-cpu-compare:{0} -->', github.event.pull_request.head.sha)) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      DEPLOY_REVISION: ${{ github.sha }}
+      LOAD_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      LOAD_CPU_COMPARE_PR: '118'
+      LOAD_DISPOSABLE: 'yes'
+    steps:
+      - run: echo "LOAD_CPU_JOB_STARTED_MS=$(date +%s%3N)" >> "$GITHUB_ENV"
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+      - run: node --test tests/load-recovery.test.mjs
+      - run: npm ci --prefix src/BrainTab.Categories.Web
+      - run: docker build --build-arg "BUILD_REVISION=$DEPLOY_REVISION" -f docker/render/Dockerfile -t categories-load:test .
+      - name: Sequential one and two CPU isolated workloads
+        run: node scripts/cpu-comparison.mjs
+      # Only bounded aggregate evidence checkpoints are retained in job logs.
+
+  cpu-progression:
+    if: >-
+      ${{ github.event_name == 'pull_request'
+          && github.event.action == 'edited'
+          && github.event.pull_request.number == 118
+          && github.event.pull_request.head.repo.full_name == github.repository
+          && github.event.pull_request.head.ref == 'chore/isolated-load-recovery'
+          && github.event.changes.body.from != null
+          && !contains(github.event.changes.body.from, format('<!-- isolated-load-cpu-progress:{0} -->', github.event.pull_request.head.sha))
+          && contains(github.event.pull_request.body, format('<!-- isolated-load-cpu-progress:{0} -->', github.event.pull_request.head.sha)) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      DEPLOY_REVISION: ${{ github.sha }}
+      LOAD_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      LOAD_CPU_PROGRESS_PR: '118'
+      LOAD_CPU_PROGRESSION: 'yes'
+      LOAD_DISPOSABLE: 'yes'
+    steps:
+      - run: echo "LOAD_CPU_JOB_STARTED_MS=$(date +%s%3N)" >> "$GITHUB_ENV"
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+      - run: node --test tests/load-recovery.test.mjs
+      - run: npm ci --prefix src/BrainTab.Categories.Web
+      - run: docker build --build-arg "BUILD_REVISION=$DEPLOY_REVISION" -f docker/render/Dockerfile -t categories-load:test .
+      - name: Sequential two CPU isolated 240 and 400 player plateaus
+        run: node scripts/cpu-comparison.mjs
+      # Only bounded aggregate evidence checkpoints are retained in job logs.
