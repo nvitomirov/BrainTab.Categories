@@ -47,7 +47,8 @@ Use an isolated API instance with `Observability__Traffic=synthetic` for load te
 | `round_expiration_oldest_age_seconds` | Gauge | Age since the earliest outstanding deadline |
 | `round_expiration_failures_total` | Counter | Failed scans and transitions by stage |
 | `outbox_pending_messages` | Gauge | Unpublished rows including scheduled retries |
-| `outbox_oldest_message_age_seconds` | Gauge | Time since creation of the oldest unpublished row |
+| `outbox_oldest_message_age_seconds` | Gauge | Time since creation of the oldest unpublished row at the last sample |
+| `outbox_backlog_sample_available` | Gauge | 1 after a successful independent sample; 0 before first success or after a failed sample |
 | `outbox_dispatch_duration_seconds` | Histogram | One publication attempt by outcome |
 | `outbox_retries_total` | Counter | Persisted retry schedules |
 | `worker_last_success_timestamp_seconds` | Gauge | Last successful poll, including empty polls, per enabled worker and instance |
@@ -93,6 +94,10 @@ Show traffic volume alongside percentiles. Annotate releases. Display missing sa
 ## Implemented worker latency dashboard
 
 The `BrainTab.Categories.Game` meter records command duration by bounded command and outcome, committed round-transition delay without identifiers, and Outbox dispatch duration by outcome. Observable gauges publish pending counts and oldest ages; empty queues report zero, while failed polls retain the last successful snapshot rather than inventing a zero.
+
+The Outbox backlog aggregate runs in an independent read-only worker, immediately and then five seconds after each completed sample (three-second cancellation budget, no overlapping reads). It uses a fresh database scope per sample, includes pending scheduled retries, and excludes processed and invalid rows. On sample failure the last known count and age remain intact, but `outbox_backlog_sample_available` becomes zero and a bounded `OutboxBacklogSampleFailed` event is logged. Treat those values as stale until availability returns to one. This sampler does not update dispatch poll health or block the claim path.
+
+Successful sanitized `OutboxMessageDispatched` logs now also include `transactionOpenMs` (connection acquisition/open plus transaction begin, not isolated pool wait), `claimMs` (claim query and materialization), `preClaimMs` (entry through claim), and `queueAgeMs` (message occurrence through claim, including any retry deferral). Existing `ageMs` and `durationMs` semantics are unchanged. These are bounded numeric observations, not additional identifier labels. Do not subtract independent percentiles or treat age as a correlated transport delay.
 
 The provisioned **BrainTab worker latency** dashboard shows p50, p95 and p99 next to traffic and backlog state. Prometheus rules compare command p95 with 500 ms, overdue rounds with 5 seconds and pending Outbox age with 30 seconds. Aggregate identical database snapshots with `max`, not `sum`, when multiple API instances report them.
 

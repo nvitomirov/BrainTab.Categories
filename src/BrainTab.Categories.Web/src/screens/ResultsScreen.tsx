@@ -3,6 +3,7 @@ import { useState } from 'react';
 import type { ActiveRound, Room } from '../api/rooms';
 import { AVATAR_OPTIONS } from '../constants/assets';
 import { t } from '../i18n';
+import { categoryLabels } from '../shared/categoryLabels';
 import { AvatarImage, MaterialIcon } from './BrandAndAvatars';
 
 type Players = NonNullable<ActiveRound['results']>['players'];
@@ -30,7 +31,7 @@ export function ResultsScreen({ code, roundNumber, letter, playerId, players, me
   const active = members.filter(m => m.isActive);
   const me = active.find(m => m.playerId === playerId);
   const readyCount = active.filter(m => m.readyForNext).length;
-  const labels = new Map(columns.map(c => [c.id, c.name]));
+  const labels = categoryLabels(columns);
   const winners = players.filter(p => p.rank === 1);
 
   return (

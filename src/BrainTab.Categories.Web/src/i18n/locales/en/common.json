@@ -6,5 +6,9 @@
   "avatar": "{{name}} avatar",
   "avatarLabel": "Avatar for {{nickname}}",
   "unexpectedError": "Something went wrong.",
-  "recover": "Try again or go back to the home screen."
+  "recover": "Try again or go back to the home screen.",
+  "categoryDefault": "default",
+  "categoryCustom": "custom",
+  "categoryDisambiguated": "{{name}} ({{qualifier}})",
+  "categoryDisambiguatedOrdinal": "{{name}} ({{qualifier}} {{index}})"
 }

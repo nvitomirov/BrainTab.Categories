@@ -31,9 +31,24 @@ public sealed class GameTelemetryTests
         longs.Should().Contain(item => item.Name == "outbox_pending_messages" && item.Value == 3);
         doubles.Should().Contain(item => item.Name == "round_expiration_oldest_age_seconds" && item.Value == 7);
         doubles.Should().Contain(item => item.Name == "outbox_oldest_message_age_seconds" && item.Value == 12);
+        longs.Should().Contain(item => item.Name == "outbox_backlog_sample_available" && item.Value == 1);
         doubles.SelectMany(item => item.Tags).Should().NotContain(tag =>
             tag.Contains("room", StringComparison.OrdinalIgnoreCase)
             || tag.Contains("player", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Test]
+    public void FailedBacklogSampleKeepsLastKnownValuesButIsUnavailable()
+    {
+        var doubles = new List<(string Name, double Value, string[] Tags)>();
+        var longs = new List<(string Name, long Value, string[] Tags)>();
+        using var listener = Listener(doubles, longs);
+        GameTelemetry.SetOutboxBacklog(4, TimeSpan.FromSeconds(13));
+        GameTelemetry.SetOutboxBacklogUnavailable();
+        listener.RecordObservableInstruments();
+        longs.Should().Contain(item => item.Name == "outbox_pending_messages" && item.Value == 4);
+        doubles.Should().Contain(item => item.Name == "outbox_oldest_message_age_seconds" && item.Value == 13);
+        longs.Should().Contain(item => item.Name == "outbox_backlog_sample_available" && item.Value == 0);
     }
 
     [Test]

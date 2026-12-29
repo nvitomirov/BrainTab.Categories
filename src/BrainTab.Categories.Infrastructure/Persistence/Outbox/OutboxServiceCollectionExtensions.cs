@@ -17,6 +17,7 @@ public static class OutboxServiceCollectionExtensions
         services.TryAddSingleton<WorkerHealthTracker>();
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IOutboxMessageHandler, THandler>());
         services.TryAddScoped<OutboxDispatcher>();
+        services.AddHostedService<OutboxBacklogWorker>();
         services.AddHostedService<OutboxWorker>();
         return services;
     }

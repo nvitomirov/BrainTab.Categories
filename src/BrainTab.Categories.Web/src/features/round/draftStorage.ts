@@ -1,9 +1,10 @@
 import { z } from 'zod';
 import { gameTab } from '../../api/http';
 import { logger } from '../../observability/logger';
+import { answerError } from './answerValidation';
 
 const key = 'roundDraft';
-const text = z.string().max(60).refine(value => !value.includes('\0'));
+const text = z.string().refine(value => answerError(value) === null);
 const edit = z.object({
   columnId: z.string().min(1), answer: text, baseAnswer: text,
   id: z.uuid(), revision: z.int().positive(), sent: z.boolean(),
