@@ -65,7 +65,7 @@ it('restores an explicit choice after reload and can return to the server sugges
   vi.resetModules();
   const next = await import('./index');
   expect(next.i18n.resolvedLanguage).toBe('en');
-  expect(document.title).toBe('BrainTab – Categories');
+  expect(document.title).toBe('Mozgalo – Categories');
   await next.setLanguage(null);
   expect(localStorage.getItem(key)).toBeNull();
   expect(next.i18n.resolvedLanguage).toBe('sr-Latn');
