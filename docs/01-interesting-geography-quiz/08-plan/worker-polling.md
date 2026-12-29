@@ -16,7 +16,7 @@ At the cap, two idle workers perform about 34,560 checks per day per pod, down f
 
 ## Outbox batches
 
-The hosted Outbox worker reads `Outbox:BatchSize` at startup. It defaults to 10 and accepts integers from 1 through 20. Set `Outbox__BatchSize=1` in the environment to use the single-message control. Invalid values stop worker creation. The public `DispatchNextAsync` API still handles one row.
+The hosted Outbox worker reads `Outbox:BatchSize` at startup. It [defaults to 20](29-isolated-load-harness.md#selecting-the-default-at-240-players) and accepts integers from 1 through 20. Set `Outbox__BatchSize=1` in the environment to use the single-message control. Invalid values stop worker creation. The public `DispatchNextAsync` API still handles one row.
 
 Each poll claims up to the limit in `occurred_at, id` order with `FOR UPDATE SKIP LOCKED`. It processes a partial batch immediately and sends its messages sequentially. One call to save changes and one transaction commit cover the completed rows. Other dispatchers skip locked rows. This preserves order within a claim but does not guarantee global ordering between processes or across retries.
 

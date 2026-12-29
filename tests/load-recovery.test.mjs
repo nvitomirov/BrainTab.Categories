@@ -577,6 +577,17 @@ test('Outbox comparison preserves the slow control and reports each latency verd
   assert.ok(result.complete);
   assert.equal(result.allTargetsPassed,false);
 });
+test('Outbox trial requires a passing default limit of 20 while preserving the other verdicts', async () => {
+  for (const slow of [10, 20]) {
+    const result = await compareBatches((report, lane) => {
+      if (lane.batchSize === slow) report.scenarios[0].latencySummary.command.p95 = 530;
+    });
+    assert.equal(result.complete, true);
+    assert.equal(result.allTargetsPassed, false);
+    assert.equal(result.defaultTargetsPassed, slow !== 20);
+    assert.equal(result.lanes.find(lane => lane.batchSize === slow).targetsPassed, false);
+  }
+});
 test('Outbox comparison stops on unsafe or incomparable observations', async () => {
   for (const mutate of [
     r=>r.comparison.cleanup.verified=false, r=>r.scenarios[0].integrityViolations.push('duplicate'),
@@ -588,6 +599,7 @@ test('Outbox comparison stops on unsafe or incomparable observations', async () 
     const result=await compareBatches((r,l)=>{if(l.batchSize===5)mutate(r);});
     assert.equal(result.complete,false);
     assert.ok(result.stopReason);
+    assert.equal(result.defaultTargetsPassed, false);
     assert.equal(result.lanes.length,2);
   }
 });

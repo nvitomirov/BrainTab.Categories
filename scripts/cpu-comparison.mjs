@@ -204,6 +204,7 @@ export async function runOutboxComparison({ revision, headSha, execute, checkpoi
     first ??= report;
   }
   result.complete = !result.stopReason && result.lanes.length === batchSizes.length;
+  result.defaultTargetsPassed = result.complete && result.lanes.some(l => l.batchSize === 20 && l.targetsPassed);
   result.allTargetsPassed = result.complete && result.lanes.every(l => l.targetsPassed);
   return result;
 }
@@ -236,7 +237,7 @@ function runBatchTrial(env) {
 if (import.meta.main && process.env.LOAD_BATCH_PR !== undefined) {
   const { lanes, ...summary } = await runBatchTrial(process.env);
   console.log('Outbox trial result ' + JSON.stringify({ ...summary, verdicts: lanes.map(l => [l.batchSize, l.targetsPassed]) }));
-  if (!summary.complete || !lanes.find(l => l.batchSize === 10)?.targetsPassed) process.exitCode = 1;
+  if (!summary.defaultTargetsPassed) process.exitCode = 1;
 } else if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   const progression=process.env.LOAD_CPU_PROGRESSION==='yes',mode=progression?'progression':'comparison';
   const pr=progression?process.env.LOAD_CPU_PROGRESS_PR:process.env.LOAD_CPU_COMPARE_PR;

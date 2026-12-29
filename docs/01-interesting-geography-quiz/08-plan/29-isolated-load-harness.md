@@ -90,4 +90,19 @@ The job builds one API image and runs four sequential trials with [Outbox batch 
 
 After the timed workload, group processed rows by PostgreSQL `xmin` to count rows per final database transaction. In this fresh test database the dispatcher performs the final update. Only aggregate counts enter the report. Require the observed maximum to equal the configured limit. Reject a different image, missing resource samples, missing recovery proof, integrity errors or unverified cleanup before continuing. The job has a 35-minute timeout and a 30-minute execution budget. Each individual trial is bounded to seven minutes.
 
-Read the separate verdict for each size in the job log. A measured latency miss remains visible and allows the next comparison at the same player count. The comparison job requires all four valid measurements and a passing default of 10. `allTargetsPassed` additionally requires every size, including the single-message control, to pass. A successful comparison alone does not authorize a larger run. Preserve the same 500 ms command, 2,000 ms event and 5,000 ms transition targets. Use repeated runs before claiming a stable capacity improvement.
+Read the separate verdict for each size in the job log. A measured latency miss remains visible and allows the next comparison at the same player count. The comparison job requires all four valid measurements and a passing default of 20 (`defaultTargetsPassed`). `allTargetsPassed` additionally requires every size, including the single-message control, to pass. A successful comparison alone does not authorize a larger run. Preserve the same 500 ms command, 2,000 ms event and 5,000 ms transition targets. Use repeated runs before claiming a stable capacity improvement.
+
+### Selecting the default at 240 players
+
+The [first run](https://github.com/nvitomirov/BrainTab.Categories/actions/runs/52542416642/job/162563349018) and [repeat](https://github.com/nvitomirov/BrainTab.Categories/actions/runs/52542416642/job/162573840656) used PR head `8d31e9cd`. Each cell shows the first run followed by the repeat. Event timing starts before the triggering HTTP request and ends when a Node SignalR client receives the event. The transaction counts cover the final updates to processed Outbox rows.
+
+| Limit | Event p95 (ms) | Command p95 (ms) | Transactions | Processed rows |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 2730 / 1730 | 194 / 141 | 5885 / 5931 | 5885 / 5931 |
+| 5 | 1120 / 668 | 396 / 226 | 1394 / 1372 | 5913 / 5889 |
+| 10 | 634 / 429 | 530 / 291 | 870 / 883 | 5927 / 5908 |
+| 20 | 457 / 354 | 393 / 285 | 731 / 831 | 5911 / 5915 |
+
+The original default of 10 exceeded the 500 ms command target in the first run. Both 5 and 20 met every target twice. At 20 the event p95 fell by 83% and 80% relative to single-row dispatch, with 88% and 86% fewer transactions per processed row. Command p95 increased in both runs relative to single-row dispatch. The new default of 20 gave the lowest event p95 in both runs. A smaller limit bounds the number of possible replays more tightly.
+
+Each trial completed 21,610 commands and 258 recoveries without recorded integrity violations. Only one deadline transition was observed per trial. The trials used a fixed order and the single-row baseline varied between runs. These results do not establish long-term or hosted capacity.

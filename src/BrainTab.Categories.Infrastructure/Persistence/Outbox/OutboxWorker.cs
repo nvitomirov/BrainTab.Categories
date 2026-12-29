@@ -19,7 +19,7 @@ internal sealed class OutboxWorker(
 
     private static int ReadBatchSize(string? configured)
     {
-        if (configured is null) return 10;
+        if (configured is null) return 20;
         if (int.TryParse(configured, out var size) && size is >= 1 and <= 20) return size;
         throw new ArgumentOutOfRangeException("Outbox:BatchSize", "Expected a batch size between 1 and 20.");
     }
