@@ -2,14 +2,15 @@
 
 ## MVP decision
 
-Adopt independent exponential backoff for `OutboxWorker` and `RoundExpirationWorker`. Both currently poll about once per second. The proposed change keeps PostgreSQL as the source of pending work and requires no coordination between API pods.
+`OutboxWorker` and `RoundExpirationWorker` use independent exponential backoff. PostgreSQL remains the source of pending work. API pods do not need to coordinate polling.
 
-Each worker follows the same rules with its own clock.
+Each worker tracks idle time separately.
 
 1. Check immediately at startup. Start the inactivity timer and use a one-second polling interval.
 2. On finding work, reset the timer and interval immediately. Continue draining eligible work without waiting between items.
-3. After 60 seconds of successful empty checks, wait two seconds. After the next empty checks, wait four seconds, then five seconds. Keep the five-second cap until work is found.
-4. Handle failures separately from empty checks. Preserve the existing retry policy and avoid a tight loop on errors.
+3. Only `OutboxWorker` rechecks an empty queue after 100 ms for the first 15 seconds since its last committed dispatch. Each new dispatch restarts the window. At 15 seconds, empty checks return to the one-second delay. This adds up to 150 short waits per uninterrupted 15-second window. It reduces the delay between bursts while increasing empty database queries. It does not accelerate a continuously nonempty queue.
+4. After 60 seconds of successful empty checks, wait two seconds. After the next empty checks, wait four seconds, then five seconds. Keep the five-second cap until work is found.
+5. A worker failure ends the short recheck window and resets the delay to one second. Per-message retry deadlines and invalid message handling remain unchanged.
 
 At the cap, two idle workers perform about 34,560 checks per day per pod, down from 172,800 (80%). Multiply both figures by the number of running pods. These estimates exclude warm-up and transaction overhead. Actual cost savings depend on database usage and billing.
 
