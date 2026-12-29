@@ -543,3 +543,63 @@ test('diagnostics are isolated progression-only, preserve original aggregate tim
   assert.match(workflow,/'scripts\/load-latency-diagnostics\.mjs'/);
   assert.doesNotMatch(wrapper,/console\.log\([^\n]*docker\(['"]logs/);
 });
+
+import * as trials from '../scripts/cpu-comparison.mjs';
+
+const batchEnv = {
+  LOAD_BATCH_PR:'118', LOAD_OUTBOX_BATCH:'5', LOAD_DISPOSABLE:'yes', LOAD_GUARDED:'yes',
+  LOAD_ROOMS:'60', LOAD_CPU_LIMIT:'2', LOAD_RAMP_MS:'60000', LOAD_DURATION_MS:'120000', LOAD_SPIKE_ROOMS:'0'
+};
+test('Outbox trial admits only the four fixed sizes on the guarded 240-player workload', () => {
+  for (const size of [1,5,10,20])
+    assert.equal(comparisonConfig({...batchEnv, LOAD_OUTBOX_BATCH:String(size)}).batchSize, size);
+  for (const change of [{LOAD_BATCH_PR:'2'}, {LOAD_DISPOSABLE:'no'}, {LOAD_GUARDED:'no'}, {LOAD_OUTBOX_BATCH:'2'},
+    {LOAD_CPU_PROGRESS_PR:'118', LOAD_CPU_PROGRESSION:'yes'}, {LOAD_ROOMS:'100'}, {LOAD_PROFILE:'yes'},
+    {LOAD_CPU_LIMIT:'1'}, {LOAD_RAMP_MS:'0'}, {LOAD_DURATION_MS:'1000'}, {LOAD_SPIKE_ROOMS:'100'}])
+    assert.throws(()=>comparisonConfig({...batchEnv,...change}), /batch/i);
+});
+
+const compareBatches = change => trials.runOutboxComparison({
+  revision:'a'.repeat(40), headSha:'b'.repeat(40), checkpoint:()=>{}, now:()=>0, deadlineMs:1800000,
+  execute:async lane=>{
+    const report=progressionFixture(lane);
+    report.comparison.outbox={limit:lane.batchSize, largest:lane.batchSize, rows:200, transactions:200/lane.batchSize};
+    report.observed.pendingOutbox='one-held-message-processed-after-abrupt-restart';
+    change(report,lane);
+    return {exitCode:0,report};
+  }
+});
+test('Outbox comparison preserves the slow control and reports each latency verdict independently', async () => {
+  const result=await compareBatches((r,l)=>{if(l.batchSize===1)r.scenarios[0].latencySummary.event.p95=2485;});
+  assert.deepEqual(result.lanes.map(l=>[l.batchSize,l.rooms,l.rampMs,l.durationMs,l.cpuQuota]),
+    [1,5,10,20].map(size=>[size,60,60000,120000,2]));
+  assert.deepEqual(result.lanes.map(l=>l.targetsPassed),[false,true,true,true]);
+  assert.ok(result.complete);
+  assert.equal(result.allTargetsPassed,false);
+});
+test('Outbox comparison stops on unsafe or incomparable observations', async () => {
+  for (const mutate of [
+    r=>r.comparison.cleanup.verified=false, r=>r.scenarios[0].integrityViolations.push('duplicate'),
+    r=>r.comparison.outbox.largest=1, r=>r.comparison.apiImageId='sha256:'+'c'.repeat(64),
+    r=>r.resources.samples=[], r=>r.observed.pendingOutbox=null,
+    r=>{ r.scenarios[0].latencySummary.event.p95=2200; r.resources.samples.splice(3); },
+    r=>r.scenarios[0].latencySummary.command.count=0, r=>r.guardReason='sustained-api-cpu'
+  ]) {
+    const result=await compareBatches((r,l)=>{if(l.batchSize===5)mutate(r);});
+    assert.equal(result.complete,false);
+    assert.ok(result.stopReason);
+    assert.equal(result.lanes.length,2);
+  }
+});
+test('Outbox comparison requires explicit PR-head opt-in and records actual committed group sizes', () => {
+  const wf=readFileSync(new URL('../.github/workflows/load-smoke.yml',import.meta.url),'utf8');
+  const job=wf.split('\n  outbox-batches:\n')[1]?.split(/\n  [a-z-]+:/)[0]??'';
+  assert.match(job,/github\.event\.pull_request\.number == 118/);
+  assert.match(job,/github\.event\.pull_request\.head\.repo\.full_name == github\.repository/);
+  assert.match(job,/!contains\(github\.event\.changes\.body\.from, format\('<!-- isolated-outbox-batch:\{0\} -->', github\.event\.pull_request\.head\.sha\)\)/);
+  assert.match(job,/contains\(github\.event\.pull_request\.body, format\('<!-- isolated-outbox-batch:\{0\} -->', github\.event\.pull_request\.head\.sha\)\)/);
+  assert.match(job,/LOAD_BATCH_PR: '118'/);
+  const wrapper=readFileSync(new URL('../scripts/test-load-recovery.mjs',import.meta.url),'utf8');
+  assert.match(wrapper,/Outbox__BatchSize=/);
+  assert.match(wrapper,/GROUP BY xmin/);
+});
