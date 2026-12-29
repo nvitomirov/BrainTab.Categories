@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import App from './App';
@@ -17,11 +18,29 @@ afterEach(async () => {
   window.history.replaceState(null, '', '/');
 });
 
-it('loads the supplied hedgehog on the home screen under a distinct URL from the old globe', async () => {
+it('uses Mozgalo in the initial title and shared link before the app starts', () => {
+  const page = new DOMParser().parseFromString(readFileSync('index.html', 'utf8'), 'text/html');
+  expect(page.title).toBe('Mozgalo – Zanimljiva geografija');
+  expect(page.querySelector('meta[property="og:title"]')?.getAttribute('content')).toBe(page.title);
+});
+
+it('shows the Mozgalo wordmark with the hedgehog and keeps the brand if loading fails', async () => {
   vi.mocked(getProfile).mockResolvedValue(null);
   render(<App />);
-  const logo = await screen.findByRole('img', { name: 'BrainTab – Zanimljiva geografija' });
-  expect(logo.getAttribute('src')).toContain('braintab-hedgehog-logo-v5');
+  const name = 'Mozgalo – Zanimljiva geografija';
+  const logo = await screen.findByRole('img', { name });
+  expect(logo.querySelector('title')?.textContent).toBe('Mozgalo');
+  expect(logo.querySelector('path')).toBeTruthy();
+  expect(logo.querySelector('text')).toBeNull();
+  const mascot = logo.querySelector('image')!;
+  expect(mascot.getAttribute('href')).toContain('braintab-hedgehog-logo-v5');
+  expect(mascot.parentElement?.getAttribute('width')).toBe('710');
+  expect(mascot.parentElement?.getAttribute('overflow')).toBe('hidden');
+  fireEvent.error(mascot);
+  const fallback = screen.getByRole('img', { name });
+  expect(fallback.firstElementChild?.textContent).toBe('M');
+  expect(fallback.lastElementChild?.textContent).toBe('Mozgalo');
+  expect(fallback.querySelector('image')).toBeNull();
 });
 
 it.each(['sr-Latn', 'en'] as const)('shows the home screen without a footer in %s', async language => {

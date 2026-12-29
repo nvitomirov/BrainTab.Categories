@@ -16,7 +16,7 @@ it('renders all seven screens in English while preserving game content', async (
     })) {
       rerender(<DesignPreview key={name} screen={name} />);
       expect(screen.getByRole('heading', { level: 1 }).textContent?.trim(), name).toBe(heading);
-      expect(screen.getByRole('img', { name: 'BrainTab – Categories' })).toBeTruthy();
+      expect(screen.getByRole('img', { name: 'Mozgalo – Categories' })).toBeTruthy();
       const language = within(screen.getByRole('banner')).getByRole('combobox', { name: 'Language' });
       expect(language.querySelector('[data-flag="GB"]'), name).toBeTruthy();
       const inRoom = ['waiting', 'round', 'voting', 'results'].includes(name);
@@ -105,7 +105,7 @@ it.each(['home', 'create', 'join', 'waiting', 'round', 'voting', 'results'])(
     expect(header.getAllByRole('option').map(option => option.lang)).toEqual(['sr-Latn', 'en']);
     expect(header.getByRole('option', { selected: true }).lang).toBe('sr-Latn');
     fireEvent.keyDown(language, { key: 'Escape' });
-    expect(screen.getByRole('img', { name: 'BrainTab – Zanimljiva geografija' })).toBeTruthy();
+    expect(screen.getByRole('img', { name: 'Mozgalo – Zanimljiva geografija' })).toBeTruthy();
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
     if (name === 'round') {
