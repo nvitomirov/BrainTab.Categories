@@ -903,6 +903,166 @@ public class OutboxDispatchTests
         Assert.That(((BackgroundService)sampler).ExecuteTask!.IsCompletedSuccessfully, Is.True);
     }
 
+    [TestCase(null, 10)]
+    [TestCase("1", 1)]
+    [TestCase("5", 5)]
+    [TestCase("10", 10)]
+    [TestCase("20", 20)]
+    public async Task Worker_DrainsOrderedBatchesWithoutWaitingForAFullBatch(string? configured, int size)
+    {
+        var ids = await SeedBatchAsync(23);
+        var probe = new BatchProbe();
+        await DrainAsync(probe, configured);
+        Assert.That(probe.Ids, Is.EqualTo(ids));
+        Assert.That(probe.Transactions.GroupBy(id => id).Select(group => group.Count()),
+            Is.EqualTo(ids.Chunk(size).Select(chunk => chunk.Length)));
+        Assert.That(probe.Capture.Reads.Count(sql => sql.Contains("FOR UPDATE SKIP LOCKED")),
+            Is.EqualTo(ids.Chunk(size).Count() + 1), "One ordered claim per batch plus the empty poll.");
+        foreach (var id in ids) Assert.That(await ReadProcessedAtAsync(id), Is.EqualTo(ProcessedAt));
+    }
+
+    [TestCase("0")]
+    [TestCase("-1")]
+    [TestCase("21")]
+    [TestCase("abc")]
+    public async Task Worker_RejectsInvalidBatchLimits(string configured)
+    {
+        await using var provider = BatchServices(new BatchProbe(), new DelayProbeClock(), configured);
+        Assert.Throws<ArgumentOutOfRangeException>(() => provider.GetServices<IHostedService>().ToArray());
+    }
+
+    [Test]
+    public async Task Worker_CommitsSuccessfulPrefixBeforeRetryingAFailedSend()
+    {
+        var ids = await SeedBatchAsync(4);
+        var probe = new BatchProbe { OnSend = (id, _) => id == ids[2]
+            ? Task.FromException(new InvalidOperationException("publisher unavailable"))
+            : Task.CompletedTask };
+        await DrainAsync(probe);
+        Assert.That(probe.Ids, Is.EqualTo(ids.Take(3)));
+        Assert.That(probe.Transactions.Distinct().Count(), Is.EqualTo(1));
+        foreach (var id in ids.Take(2)) Assert.That(await ReadProcessedAtAsync(id), Is.EqualTo(ProcessedAt));
+        foreach (var id in ids.Skip(2)) Assert.That(await ReadProcessedAtAsync(id), Is.Null);
+        var retry = new BatchProbe();
+        await DrainAsync(retry);
+        Assert.That(retry.Ids, Is.EqualTo(ids.Skip(2)));
+    }
+
+    [Test]
+    public async Task Worker_SeparatesTimeoutAndInvalidPayloadFromTheRemainingBatch()
+    {
+        var ids = await SeedBatchAsync(5);
+        var probe = new BatchProbe { OnSend = (id, _) => id == ids[1]
+            ? Task.FromException(new TimeoutException())
+            : id == ids[3] ? Task.FromException(new InvalidOutboxMessageException("invalid"))
+            : Task.CompletedTask };
+        await DrainAsync(probe);
+        Assert.That(probe.Ids, Is.EqualTo(ids));
+        Assert.That(probe.Transactions.Distinct().Count(), Is.EqualTo(3));
+        await using var db = new CategoriesDbContext(_options);
+        var due = await db.Database.SqlQuery<Guid>($"""
+            SELECT id AS "Value" FROM outbox_messages WHERE next_attempt_at > {ProcessedAt} AND processed_at IS NULL
+            """).ToListAsync();
+        var invalid = await db.Database.SqlQuery<Guid>($"""
+            SELECT id AS "Value" FROM outbox_messages WHERE invalid_at IS NOT NULL AND processed_at IS NULL
+            """).ToListAsync();
+        Assert.That(due, Is.EqualTo(new[] { ids[1] }));
+        Assert.That(invalid, Is.EqualTo(new[] { ids[3] }));
+        foreach (var id in new[] { ids[0], ids[2], ids[4] })
+            Assert.That(await ReadProcessedAtAsync(id), Is.EqualTo(ProcessedAt));
+    }
+
+    [Test]
+    public async Task Worker_CancelledBatchReleasesClaimsAndReplaysTheOriginalIdsAfterRestart()
+    {
+        var ids = await SeedBatchAsync(3);
+        var publishing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var probe = new BatchProbe { OnSend = (id, token) =>
+        {
+            if (id != ids[1]) return Task.CompletedTask;
+            publishing.TrySetResult();
+            return Task.Delay(Timeout.Infinite, token);
+        }};
+        await using var provider = BatchServices(probe, new DelayProbeClock(), null);
+        var worker = FindWorker(provider);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        await worker.StartAsync(timeout.Token);
+        try
+        {
+            await publishing.Task.WaitAsync(timeout.Token);
+            var competitor = new BatchProbe();
+            await DrainAsync(competitor);
+            Assert.That(competitor.Ids, Is.Empty, "A competing dispatcher must skip all locked rows.");
+        }
+        finally { await worker.StopAsync(CancellationToken.None); }
+
+        foreach (var id in ids) Assert.That(await ReadProcessedAtAsync(id), Is.Null);
+        var restart = new BatchProbe();
+        await DrainAsync(restart);
+        Assert.That(restart.Ids, Is.EqualTo(ids));
+    }
+
+    private async Task<Guid[]> SeedBatchAsync(int count)
+    {
+        var ids = Enumerable.Range(0, count).Select(_ => Guid.NewGuid()).ToArray();
+        await using var db = new CategoriesDbContext(_options);
+        for (var i = 0; i < ids.Length; i++)
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO outbox_messages (id, event_type, payload, occurred_at)
+                VALUES ({ids[i]}, 'BatchTest', '[]', {StartedAt.AddMilliseconds(i)})
+                """);
+        return ids;
+    }
+
+    private sealed class BatchProbe
+    {
+        public List<Guid> Ids { get; } = [];
+        public List<Guid> Transactions { get; } = [];
+        public OutboxCommandCapture Capture { get; } = new();
+        public Func<Guid, CancellationToken, Task> OnSend { get; init; } = (_, _) => Task.CompletedTask;
+    }
+
+    private sealed class BatchHandler(CategoriesDbContext db, BatchProbe probe) : IOutboxMessageHandler
+    {
+        public string EventType => "BatchTest";
+
+        public Task HandleAsync(Guid eventId, string payload, CancellationToken cancellationToken)
+        {
+            probe.Ids.Add(eventId);
+            probe.Transactions.Add(db.Database.CurrentTransaction!.TransactionId);
+            return probe.OnSend(eventId, cancellationToken);
+        }
+    }
+
+    private ServiceProvider BatchServices(BatchProbe probe, DelayProbeClock clock, string? configured)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton(probe);
+        services.AddSingleton<TimeProvider>(clock);
+        var settings = new Microsoft.Extensions.Configuration.ConfigurationManager();
+        if (configured is not null) settings["Outbox:BatchSize"] = configured;
+        services.AddSingleton<Microsoft.Extensions.Configuration.IConfiguration>(settings);
+        services.AddDbContext<CategoriesDbContext>(o =>
+            o.UseNpgsql(_postgres!.GetConnectionString()).AddInterceptors(probe.Capture));
+        services.AddOutboxProcessing<BatchHandler>();
+        return services.BuildServiceProvider();
+    }
+
+    private static IHostedService FindWorker(IServiceProvider provider)
+        => provider.GetServices<IHostedService>().Single(service => service.GetType().Name == "OutboxWorker");
+
+    private async Task DrainAsync(BatchProbe probe, string? configured = null)
+    {
+        var clock = new DelayProbeClock();
+        await using var provider = BatchServices(probe, clock, configured);
+        var worker = FindWorker(provider);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        await worker.StartAsync(timeout.Token);
+        try { await clock.FirstDelay.Task.WaitAsync(timeout.Token); }
+        finally { await worker.StopAsync(CancellationToken.None); }
+    }
+
     private sealed class OutboxCommandCapture : DbCommandInterceptor
     {
         public List<string> Reads { get; } = [];
