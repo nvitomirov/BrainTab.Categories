@@ -903,7 +903,7 @@ public class OutboxDispatchTests
         Assert.That(((BackgroundService)sampler).ExecuteTask!.IsCompletedSuccessfully, Is.True);
     }
 
-    [TestCase(null, 10)]
+    [TestCase(null, 20)]
     [TestCase("1", 1)]
     [TestCase("5", 5)]
     [TestCase("10", 10)]
