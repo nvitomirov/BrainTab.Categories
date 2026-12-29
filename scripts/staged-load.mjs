@@ -51,9 +51,11 @@ export function assessStage(stage,report,revision,{apiCpuQuota=productionTrialLi
     const g=s[key];
     if(!Number.isSafeInteger(g?.expected)||g.expected<=0||g.attempted!==g.expected||g.succeeded!==g.expected)return 'failed-or-missing-attempt';
   }
+  let missedLatency = false;
   for(const [key,limit] of [['command',500],['event',2000],['transition',5000]]){
     const summary=s.latencySummary?.[key];
-    if(!(summary?.count>0)||!Number.isFinite(summary.p95)||summary.p95>limit)return 'latency-target-or-evidence';
+    if(!(summary?.count>0)||!Number.isFinite(summary.p95))return 'latency-target-or-evidence';
+    if(summary.p95>limit) missedLatency = true;
   }
   if(!Array.isArray(s.transitionLatencyMs)||s.transitionLatencyMs.length!==s.latencySummary.transition.count||s.transitionLatencyMs.some(ms=>!Number.isFinite(ms)||ms>5000))return 'deadline-target-or-evidence';
   const samples=report.resources?.samples;
@@ -62,8 +64,7 @@ export function assessStage(stage,report,revision,{apiCpuQuota=productionTrialLi
   if(!Array.isArray(samples)||samples.filter(valid).length<minimum||samples.filter(valid).length/samples.length<.8)return 'missing-resource-telemetry';
   const guard=createResourceGuard({apiCpuQuota,requireCgroup});
   samples.forEach(s=>guard.observe(s));
-  if(guard.reason())return guard.reason();
-  return null;
+  return guard.reason() ?? (missedLatency ? 'latency-target-or-evidence' : null);
 }
 function stageEvidence(report){
   if(!report)return null;

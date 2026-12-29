@@ -15,7 +15,7 @@ const revision = process.env.DEPLOY_REVISION;
 assert.match(revision || '', /^[0-9a-f]{40}$/);
 const comparisonLane=comparisonConfig(process.env);
 const apiCpuQuota=comparisonLane?.cpuQuota??1;
-const latencyDiagnostics=Boolean(comparisonLane)&&process.env.LOAD_CPU_PROGRESSION==='yes';
+const latencyDiagnostics=(Boolean(comparisonLane)&&process.env.LOAD_CPU_PROGRESSION==='yes') || Boolean(comparisonLane?.batchSize);
 const image = 'categories-load:test';
 const prefix = 'categories-load-' + crypto.randomUUID().slice(0,12);
 const db = prefix + '-db', api = prefix + '-api';
@@ -95,6 +95,7 @@ try {
     assert.ok(['20','40'].includes(process.env.LOAD_ROOMS));
     profiler=createProfiler({docker,api,image,prefix});
   }
+  if(comparisonLane?.batchSize) env.push('-e','Outbox__BatchSize='+comparisonLane.batchSize);
   docker('run','-d','--name',api,'--network',prefix,'--memory','512m','--cpus',String(apiCpuQuota),
     '-p',loopbackBinding(port),...env,...(profiler?.apiArgs??[]),image);
   const origin='http://127.0.0.1:'+port;
@@ -155,6 +156,15 @@ try {
       if(profiler)report.profile=profiler.profile;
       if(comparisonLane){report.comparison=comparisonIdentity;comparisonReport=report;}
       report.resources=resources;
+      if (comparisonLane?.batchSize && report.complete) {
+        // In this fresh database each completed row was last written by the dispatch transaction.
+        // Count rows per transaction after the timed run without retaining any identifiers.
+        const [rows, transactions, largest] = sql(
+          'SELECT sum(n), count(*), max(n) FROM (SELECT count(*) n FROM outbox_messages ' +
+          'WHERE processed_at IS NOT NULL GROUP BY xmin) AS commits'
+        ).split('|').map(Number);
+        report.comparison.outbox = {limit:comparisonLane.batchSize, rows, transactions, largest};
+      }
       if(latencyDiagnostics&&report.latencyDiagnostics){
         report.latencyDiagnostics.database=summarizeDatabaseDiagnostics(resources.samples,summarizeLatency);
         report.latencyDiagnostics.outboxLogs=await collectOutboxLogs(api,report.latencyDiagnostics.nodeEventLoop.windows,revision,summarizeLatency);

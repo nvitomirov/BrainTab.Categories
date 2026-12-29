@@ -14,6 +14,16 @@ Each worker tracks idle time separately.
 
 At the cap, two idle workers perform about 34,560 checks per day per pod, down from 172,800 (80%). Multiply both figures by the number of running pods. These estimates exclude warm-up and transaction overhead. Actual cost savings depend on database usage and billing.
 
+## Outbox batches
+
+The hosted Outbox worker reads `Outbox:BatchSize` at startup. It defaults to 10 and accepts integers from 1 through 20. Set `Outbox__BatchSize=1` in the environment to use the single-message control. Invalid values stop worker creation. The public `DispatchNextAsync` API still handles one row.
+
+Each poll claims up to the limit in `occurred_at, id` order with `FOR UPDATE SKIP LOCKED`. It processes a partial batch immediately and sends its messages sequentially. One call to save changes and one transaction commit cover the completed rows. Other dispatchers skip locked rows. This preserves order within a claim but does not guarantee global ordering between processes or across retries.
+
+A timeout schedules a retry. An invalid payload is quarantined. Either outcome ends the batch and commits that outcome and any successful prefix. Later rows become eligible again when the locks are released. An unexpected publisher exception leaves the failed row and remaining rows pending, saves prior successful rows and triggers the worker failure delay. Cancellation before commit or a failed transaction can cause a later attempt to resend already published messages with their original event IDs. Consumers must tolerate duplicate delivery. SignalR delivery and the database commit cannot be made atomic by batching.
+
+Larger batches can hold locks longer and increase the number of events replayed after a crash. Queue age ends at the shared claim. Each successful message's duration covers the start of its send through the shared commit, including any later sends in that batch. Do not sum these overlapping durations. Compare the [isolated trials](29-isolated-load-harness.md#outbox-batch-comparison) before adjusting the limit.
+
 ## Player impact
 
 Creating a room does not interrupt a sleeping worker. The first eligible event may wait almost five seconds before discovery. A running round can also produce empty checks for over a minute before its deadline. A five-second polling interval leaves no margin for processing within the five-second review target.

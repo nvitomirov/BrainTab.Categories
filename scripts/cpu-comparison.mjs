@@ -13,7 +13,19 @@ export function cpuComparisonPlan(){
 export function cpuProgressionPlan(){
   return [60,100].map(rooms=>({cpuQuota:2,rooms,rampMs:rooms*1000,durationMs:120000,memoryBytes:productionTrialLimits.memoryBytes}));
 }
+const batchSizes = [1, 5, 10, 20];
+const batchLane = batchSize => ({ ...cpuProgressionPlan()[0], batchSize });
+
 export function comparisonConfig(env){
+  if (env.LOAD_OUTBOX_BATCH !== undefined || env.LOAD_BATCH_PR !== undefined) {
+    const size = batchSizes.find(n => String(n) === env.LOAD_OUTBOX_BATCH);
+    if (!size || env.LOAD_BATCH_PR !== '118' || env.LOAD_DISPOSABLE !== 'yes' || env.LOAD_GUARDED !== 'yes' ||
+        env.LOAD_CPU_PROGRESSION === 'yes' || env.LOAD_CPU_COMPARISON === 'yes' || env.LOAD_PROFILE === 'yes' ||
+        env.LOAD_ROOMS !== '60' || env.LOAD_DURATION_MS !== '120000' || env.LOAD_RAMP_MS !== '60000' ||
+        env.LOAD_CPU_LIMIT !== '2' || env.LOAD_SPIKE_ROOMS !== '0')
+      throw new Error('Exact isolated Outbox batch configuration required');
+    return batchLane(size);
+  }
   if(env.LOAD_CPU_PROGRESSION==='yes'){
     const lane=cpuProgressionPlan().find(x=>env.LOAD_ROOMS===String(x.rooms)&&env.LOAD_RAMP_MS===String(x.rampMs));
     if(env.LOAD_CPU_COMPARISON==='yes'||env.LOAD_CPU_PROGRESS_PR!=='118'||env.LOAD_DISPOSABLE!=='yes'||env.LOAD_GUARDED!=='yes'||
@@ -150,7 +162,82 @@ export async function runCpuComparison({revision,headSha,execute,checkpoint,now=
   checkpoint(output);
   return output;
 }
-if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
+// Each size runs against fresh data on the same runner. A latency miss is an
+// observation at fixed load and can never authorize a larger workload.
+export async function runOutboxComparison({ revision, headSha, execute, checkpoint, now = Date.now, deadlineMs }) {
+  if (!sha.test(revision) || !sha.test(headSha) || !Number.isSafeInteger(deadlineMs))
+    throw new Error('Missing batch comparison identity or deadline');
+  const result = { revision, headSha, lanes: [], stopReason: null, complete: false, allTargetsPassed: false };
+  let first;
+  for (const size of batchSizes) {
+    const lane = batchLane(size);
+    const remaining = deadlineMs - now();
+    if (remaining < lane.rampMs + lane.durationMs + 180000) {
+      result.stopReason = 'insufficient-time-budget';
+      break;
+    }
+    const { exitCode, report } = await execute(lane, Math.min(remaining, 420000));
+    const outbox = report?.comparison?.outbox;
+    const assessment = assessStage(lane, report, revision, { apiCpuQuota: lane.cpuQuota, requireCgroup: true });
+    const evidence = evidenceFor(lane, report);
+    let stop = null;
+    if (exitCode !== 0 || report?.guardReason || !identityValid(lane, report, revision) ||
+        !report.comparison.cleanup?.verified || !evidence.resources.steadyWindow ||
+        report.observed?.pendingOutbox !== 'one-held-message-processed-after-abrupt-restart')
+      stop = 'incomplete-or-unsafe-run';
+    else if (first && !matchingControls(first, report))
+      stop = 'runner-or-image-controls-mismatch';
+    else if (outbox?.limit !== size || outbox.largest !== size ||
+        !Number.isSafeInteger(outbox.rows) || !Number.isSafeInteger(outbox.transactions) ||
+        outbox.transactions < 1 || outbox.transactions > outbox.rows || outbox.rows > size * outbox.transactions)
+      stop = 'unverified-batch-size';
+    else if (assessment && (assessment !== 'latency-target-or-evidence' ||
+        !['command', 'event', 'transition'].every(k => {
+          const summary = evidence.latencySummary?.[k];
+          return summary?.count > 0 && Number.isFinite(summary.p95);
+        })))
+      stop = assessment;
+    const entry = { ...lane, targetsPassed: !stop && !assessment, reason: stop ?? assessment, evidence };
+    result.lanes.push(entry);
+    checkpoint(entry);
+    if (stop) { result.stopReason = stop; break; }
+    first ??= report;
+  }
+  result.complete = !result.stopReason && result.lanes.length === batchSizes.length;
+  result.allTargetsPassed = result.complete && result.lanes.every(l => l.targetsPassed);
+  return result;
+}
+
+function runBatchTrial(env) {
+  const started = Number(env.LOAD_CPU_JOB_STARTED_MS);
+  if (env.LOAD_BATCH_PR !== '118' || env.LOAD_DISPOSABLE !== 'yes' ||
+      env.LOAD_CPU_PROGRESSION === 'yes' || env.LOAD_CPU_COMPARISON === 'yes' ||
+      !Number.isSafeInteger(started) || started > Date.now() || Date.now() - started > 30 * 60000)
+    throw new Error('Exact isolated Outbox comparison opt-in required');
+  return runOutboxComparison({
+    revision: env.DEPLOY_REVISION, headSha: env.LOAD_HEAD_SHA, deadlineMs: started + 30 * 60000,
+    checkpoint: entry => console.log('Outbox trial lane ' + JSON.stringify(entry)),
+    execute: (lane, timeout) => {
+      const reportFile = 'load-report-batch-' + lane.batchSize + '.json';
+      if (existsSync(reportFile)) throw new Error('Existing batch report');
+      const proc = spawnSync(process.execPath, ['scripts/test-load-recovery.mjs'], {
+        stdio: 'inherit', timeout, killSignal: 'SIGKILL',
+        env: { ...env, LOAD_ROOMS: String(lane.rooms), LOAD_DURATION_MS: String(lane.durationMs),
+          LOAD_RAMP_MS: String(lane.rampMs), LOAD_SPIKE_ROOMS: '0', LOAD_GUARDED: 'yes',
+          LOAD_OUTBOX_BATCH: String(lane.batchSize), LOAD_CPU_LIMIT: String(lane.cpuQuota),
+          LOAD_QUIET_REPORT: 'yes', LOAD_REPORT: reportFile }
+      });
+      const report = existsSync(reportFile) ? JSON.parse(readFileSync(reportFile, 'utf8')) : null;
+      return { exitCode: proc.status, report };
+    }
+  });
+}
+
+if (import.meta.main && process.env.LOAD_BATCH_PR !== undefined) {
+  const { lanes, ...summary } = await runBatchTrial(process.env);
+  console.log('Outbox trial result ' + JSON.stringify({ ...summary, verdicts: lanes.map(l => [l.batchSize, l.targetsPassed]) }));
+  if (!summary.complete || !lanes.find(l => l.batchSize === 10)?.targetsPassed) process.exitCode = 1;
+} else if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   const progression=process.env.LOAD_CPU_PROGRESSION==='yes',mode=progression?'progression':'comparison';
   const pr=progression?process.env.LOAD_CPU_PROGRESS_PR:process.env.LOAD_CPU_COMPARE_PR;
   if(pr!=='118'||process.env.LOAD_DISPOSABLE!=='yes'||!sha.test(process.env.LOAD_HEAD_SHA??'')||!sha.test(process.env.DEPLOY_REVISION??'')||

@@ -1,4 +1,5 @@
 using BrainTab.Categories.Infrastructure.Diagnostics;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -9,10 +10,19 @@ internal sealed class OutboxWorker(
     IServiceScopeFactory scopeFactory,
     TimeProvider clock,
     WorkerHealthTracker tracker,
-    ILogger<OutboxWorker> logger) : BackgroundService
+    ILogger<OutboxWorker> logger,
+    IConfiguration? configuration = null) : BackgroundService
 {
+    private readonly int batchSize = ReadBatchSize(configuration?["Outbox:BatchSize"]);
     private static readonly TimeSpan RecentWorkWindow = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan RecentWorkDelay = TimeSpan.FromMilliseconds(100);
+
+    private static int ReadBatchSize(string? configured)
+    {
+        if (configured is null) return 10;
+        if (int.TryParse(configured, out var size) && size is >= 1 and <= 20) return size;
+        throw new ArgumentOutOfRangeException("Outbox:BatchSize", "Expected a batch size between 1 and 20.");
+    }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -30,7 +40,7 @@ internal sealed class OutboxWorker(
             {
                 await using var scope = scopeFactory.CreateAsyncScope();
                 var dispatcher = scope.ServiceProvider.GetRequiredService<OutboxDispatcher>();
-                if (await dispatcher.DispatchNextAsync(stoppingToken, _ => failed = true, health))
+                if (await dispatcher.DispatchBatchAsync(stoppingToken, _ => failed = true, health, batchSize))
                 {
                     lastDispatch = clock.GetTimestamp();
                     backoff.Reset();
