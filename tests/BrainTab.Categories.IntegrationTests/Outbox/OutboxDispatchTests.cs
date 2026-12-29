@@ -664,6 +664,69 @@ public class OutboxDispatchTests
         (await ReadProcessedAtAsync(invalidMessageId)).Should().BeNull();
     }
 
+    [TestCase(0, 1000, TestName = "Worker_IdleStartupKeepsOneSecondDelay")]
+    [TestCase(1, 100, TestName = "Worker_RechecksBrieflyAfterDrainingTheQueue")]
+    [TestCase(2, 1000, TestName = "Worker_PublishFailureAfterSuccessKeepsOneSecondRetryDelay")]
+    public async Task Worker_ChoosesDelayFromDispatchOutcome(int messageCount, int expectedMilliseconds)
+    {
+        for (var i = 0; i < messageCount; i++)
+            await StartGameAsync(StartedAt.AddSeconds(i));
+
+        var clock = new DelayProbeClock();
+        var calls = 0;
+        var publisher = new TestPublisher((_, _) => ++calls >= 2
+            ? Task.FromException(new InvalidOperationException("Temporary publisher failure."))
+            : Task.CompletedTask);
+        await using var provider = CreateServices(publisher, clock);
+        var worker = provider.GetServices<IHostedService>().Single(service => service.GetType().Name == "OutboxWorker");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        await worker.StartAsync(timeout.Token);
+        try
+        {
+            var delay = await clock.FirstDelay.Task.WaitAsync(timeout.Token);
+            Assert.That(calls, Is.EqualTo(messageCount), "Drain available work before waiting.");
+            Assert.That(delay, Is.EqualTo(TimeSpan.FromMilliseconds(expectedMilliseconds)));
+            if (messageCount == 1)
+            {
+                clock.Advance(14);
+                var next = await clock.NextDelay.Task.WaitAsync(timeout.Token);
+                Assert.That(next, Is.EqualTo(TimeSpan.FromMilliseconds(100)));
+                clock.Advance(1);
+                var idle = await clock.IdleDelay.Task.WaitAsync(timeout.Token);
+                Assert.That(idle, Is.EqualTo(TimeSpan.FromSeconds(1)), "The quick recheck window must end.");
+            }
+        }
+        finally
+        {
+            await worker.StopAsync(CancellationToken.None);
+        }
+    }
+
+    private sealed class DelayProbeClock : TestClock
+    {
+        private ITimer? timer;
+        private long timestamp;
+        public TaskCompletionSource<TimeSpan> FirstDelay { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource<TimeSpan> NextDelay { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource<TimeSpan> IdleDelay { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public override long GetTimestamp() => timestamp;
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            var pending = TimeProvider.System.CreateTimer(callback, state, Timeout.InfiniteTimeSpan, period);
+            timer = pending;
+            if (!FirstDelay.TrySetResult(dueTime) && !NextDelay.TrySetResult(dueTime))
+                IdleDelay.TrySetResult(dueTime);
+            return pending;
+        }
+
+        public void Advance(int seconds)
+        {
+            timestamp += seconds * TimestampFrequency;
+            timer!.Change(TimeSpan.Zero, Timeout.InfiniteTimeSpan);
+        }
+    }
+
     [Test]
     public async Task Worker_RetriesFailedPublicationUsingTheSameMessageId()
     {
@@ -889,7 +952,7 @@ public class OutboxDispatchTests
             """).SingleAsync();
     }
 
-    private sealed class TestClock : TimeProvider
+    private class TestClock : TimeProvider
     {
         public DateTimeOffset UtcNow { get; set; } = ProcessedAt;
 
