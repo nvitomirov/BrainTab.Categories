@@ -92,17 +92,80 @@ test('rerun metadata validation after title/body edit; changed head/base or meta
   await assert.rejects(validatePullRequest({event,api:{...api,readPull:async()=>++calls===1?current:{...current,body:'changed while checking'}},policy:{releaseCandidates:[]}}),/changed|race/i);
 });
 
-test('trusted workflow uses metadata-only pull_request_target with read-only token and edit trigger, separate bootstrap workflow runs fixtures', () => {
+
+const repository = pull.base.repo.full_name;
+const policy = {releaseCandidates:[]};
+const source = {
+  name:'Version impact on PR head', path:'.github/workflows/version-check-head.yml',
+  event:'pull_request', status:'completed', conclusion:'success', repository:pull.base.repo,
+  head_repository:pull.head.repo, head_sha:sha, head_branch:pull.head.ref, pull_requests:[pull],
+};
+
+function audit(run = {}, matches = [pull], current = pull, context = {}) {
+  return validatePullRequest({
+    event:{action:'completed',repository:pull.base.repo,workflow_run:{...source,...run}},
+    repository, baseSha:base, policy,
+    api:{
+      readOpenPulls:async()=>matches, readPull:async()=>current,
+      readFiles:async()=>[file(be)], readVersions:async()=>versions,
+    },
+    ...context,
+  });
+}
+
+test('workflow_run audits the current PR independently of the upstream verdict and stale title', async () => {
+  const edited={...pull,title:'feat(be): introduce an option'};
+  assert.equal((await audit({conclusion:'failure'},[pull],edited)).backend,'minor');
+  await assert.rejects(audit({},[pull],{...pull,title:'invalid'}),/Conventional/);
+  await assert.rejects(audit({},[pull],{...pull,state:'closed'}),/metadata/);
+  await assert.rejects(audit({},[pull],{...pull,head:{...pull.head,ref:'renamed'}}),/changed/);
+});
+
+test('an empty fork association resolves through a single verified open PR targeting main', async () => {
+  const head={...pull.head,repo:{id:44,full_name:'fork/project'}};
+  const fork={...pull,head};
+  const run={pull_requests:[],head_repository:head.repo};
+  assert.equal((await audit(run,[fork],fork)).backend,'patch');
+  for (const matches of [[],[pull],[fork,fork],[{...fork,base:{...fork.base,ref:'feature'}}]]) {
+    await assert.rejects(audit(run,matches,fork),/association/);
+  }
+
+  const api=githubReader(repository,'fake',async (url,options)=>{
+    const request=new URL(url);
+    assert.equal(request.pathname,'/repos/owner/project/pulls');
+    assert.deepEqual(Object.fromEntries(request.searchParams),{base:'main',state:'open',head:'fork:fix/a&base=x',per_page:'2'});
+    assert.equal(options.redirect,'error');
+    return Response.json([fork]);
+  });
+  assert.deepEqual(await api.readOpenPulls('fork/project','fix/a&base=x'),[fork]);
+});
+
+test('audit rejects an unexpected workflow, repository, revision, branch or ambiguous PR link', async () => {
+  for (const change of [
+    {event:'push'}, {path:'.github/workflows/untrusted.yml'}, {name:'other'},
+    {status:'in_progress'}, {repository:{...source.repository,id:88}},
+    {head_repository:null}, {head_sha:base}, {head_branch:'other'},
+    {pull_requests:[pull,pull]}, {pull_requests:[{...pull,number:4}]},
+    {pull_requests:[{...pull,head:{...pull.head,sha:base}}]},
+    {pull_requests:[{...pull,base:{...pull.base,sha}}]},
+  ]) await assert.rejects(audit(change),/workflow|association/);
+  await assert.rejects(audit({},[pull],pull,{repository:'other/project'}),/workflow/);
+  await assert.rejects(audit({},[pull],pull,{baseSha:sha}),/association/);
+});
+
+test('default-branch audit follows the PR-head workflow with no untrusted checkout, artifacts or cache', () => {
   const gate=readFileSync(new URL('../.github/workflows/version-check.yml',import.meta.url),'utf8');
-  assert.match(gate,/pull_request_target:/);
-  assert.match(gate,/types: \[opened, edited, reopened, synchronize\]/);
+  assert.match(gate,/workflow_run:\s+workflows: \[Version impact on PR head\]\s+types: \[completed\]/);
+  assert.doesNotMatch(gate,/pull_request_target|download-artifact|actions\/cache|github\.event\./);
+  assert.match(gate,/package-manager-cache: false/);
   assert.match(gate,/contents: read/);
   assert.match(gate,/pull-requests: read/);
-  assert.match(gate,/ref: \$\{\{ github.event.pull_request.base.sha \}\}/);
+  assert.match(gate,/ref: \$\{\{ github\.sha \}\}/);
   assert.match(gate,/persist-credentials: false/);
   assert.doesNotMatch(gate,/write|secrets\.|github.event.pull_request.(title|body|head.sha)/);
   assert.match(gate,/node scripts\/pr-version-impact.mjs/);
   const head=readFileSync(new URL('../.github/workflows/version-check-head.yml',import.meta.url),'utf8');
+  assert.match(head,/^name: Version impact on PR head$/m);
   assert.match(head,/pull_request:/);
   assert.match(head,/types: \[opened, edited, reopened, synchronize\]/);
   assert.match(head,/ref: \$\{\{ github.event.pull_request.base.sha \}\}/);
