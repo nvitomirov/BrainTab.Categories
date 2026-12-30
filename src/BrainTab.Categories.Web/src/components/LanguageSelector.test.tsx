@@ -87,7 +87,7 @@ it('lets a returning player change language without modifying their profile or s
   expectFlag(selector, 'GB');
   expect(screen.getByRole('combobox', { name: 'Language' })).toBe(selector);
   expect(document.documentElement.lang).toBe('en');
-  expect(document.title).toBe('BrainTab – Categories');
+  expect(document.title).toBe('Mozgalo – Categories');
   expect(localStorage.getItem('braintab.categories.language')).toBe('en');
   fireEvent.click(selector);
   expect(screen.getAllByRole('option')).toHaveLength(2);
@@ -95,6 +95,8 @@ it('lets a returning player change language without modifying their profile or s
   fireEvent.click(screen.getByRole('option', { name: 'Srpski (latinica)' }));
   expectFlag(selector, 'RS');
   expect(document.documentElement.lang).toBe('sr-Latn');
+  expect(document.title).toBe('Mozgalo – Zanimljiva geografija');
+  expect(screen.getByRole('img', { name: document.title })).toBeTruthy();
   expect(localStorage.getItem('braintab.categories.language')).toBe('sr-Latn');
   expect(screen.getByText('Ana').closest('button')).toBeNull();
   expect(request).toHaveBeenCalledTimes(2);
