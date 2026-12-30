@@ -24,8 +24,10 @@ Publishing this branch, merging it, creating accounts and provisioning cloud res
 are separate operator actions. No repository command automatically performs those actions.
 Use one API replica. SignalR groups are process-local; multiple replicas require a shared backplane.
 
-The public origin is `https://<service-name>.onrender.com`. React, `/api/*` and
-`/hubs/game` use that origin. No CORS setup or Supabase frontend SDK is required.
+The pilot uses `https://geografija.mozgalo.rs` once verified. Keep the assigned
+`https://<service-name>.onrender.com` origin for deployment checks and old invitations.
+React, `/api/*` and `/hubs/game` share the origin the player opened. No CORS setup
+or Supabase frontend SDK is required.
 The anonymous session cookie remains Secure, HttpOnly, host-only and SameSite=Lax.
 Render terminates HTTPS and proxies HTTP to port 8080. The application does not
 derive session identity or authorization from forwarded IP or scheme headers.
@@ -249,6 +251,32 @@ image as `BRAINTAB_BUILD_REVISION` and in the frontend as `VITE_BUILD_REVISION`.
 Do not override the embedded revision at runtime. Health responses and structured
 logs identify the image revision. The image starts the API directly and does not
 run migrations on startup. Render Free has no pre-deploy command, shell or one-off jobs.
+
+### Pilot domain for the existing test service
+
+The [Blueprint](../../render.yaml) associates `geografija.mozgalo.rs` with
+`categories-test`. For a manually managed service, add that hostname in
+**Settings → Custom Domains** on the existing service. Editing the file alone
+does not change a manually managed service. Keep its Render subdomain enabled.
+Leave `BRAINTAB_DEPLOY_URL` on the assigned Render URL.
+
+1. In the DNS zone for `mozgalo.rs`, record any previous web target for
+   `geografija`. Set its CNAME to `categories-test.onrender.com`. Leave the
+   root and `www` names for the [home page](https://github.com/nvitomirov/BrainTab.LandingPage).
+2. [Verify the domain in Render](https://render.com/docs/custom-domains) and
+   wait for TLS. Compare `/api/health/ready` on both HTTPS origins. Require
+   status 200, a ready database and the same deployed revision.
+3. Check `/` and `/join/ABC123?source=pilot` directly on the new origin.
+   Both must serve the game HTML without a redirect. The
+   [static smoke check](../../scripts/smoke-render.mjs) rejects redirects on
+   game pages. Confirm that a new invitation uses the new host before publishing
+   the home page link.
+
+Sessions are host-specific. A player in an existing room should finish on
+the original host. For rollback, restore the previous home page link and
+keep both game hostnames available for active rooms. When production launches,
+move the test domain to `test.geografija.mozgalo.rs` and transfer the public
+game name to production after active test games finish.
 
 ### Country header for the initial language
 
