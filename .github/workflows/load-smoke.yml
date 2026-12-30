@@ -16,6 +16,11 @@ on:
 
   workflow_dispatch:
     inputs:
+      api_cpus:
+        description: API CPUs (2 only for the documented 100-room endurance or 50-to-100-room spike)
+        type: choice
+        default: '1'
+        options: ['1', '2']
       rooms:
         description: Baseline rooms (2–100)
         type: number
@@ -76,6 +81,8 @@ jobs:
       - name: Manual isolated workload (explicit inputs)
         if: github.event_name == 'workflow_dispatch'
         env:
+          LOAD_MANUAL_CPUS: ${{ inputs.api_cpus }}
+          LOAD_DISPOSABLE: 'yes'
           LOAD_ROOMS: ${{ inputs.rooms }}
           LOAD_DURATION_MS: ${{ inputs.duration_ms }}
           LOAD_RAMP_MS: ${{ inputs.ramp_ms }}

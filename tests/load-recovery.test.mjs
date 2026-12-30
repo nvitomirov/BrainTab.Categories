@@ -615,3 +615,34 @@ test('Outbox comparison requires explicit PR-head opt-in and records actual comm
   assert.match(wrapper,/Outbox__BatchSize=/);
   assert.match(wrapper,/GROUP BY xmin/);
 });
+
+const manualEndurance = {
+  LOAD_MANUAL_CPUS: '2', LOAD_DISPOSABLE: 'yes', LOAD_ROOMS: '100', LOAD_RAMP_MS: '600000',
+  LOAD_DURATION_MS: '1800000', LOAD_SPIKE_ROOMS: '0', LOAD_SPIKE_DURATION_MS: '30000'
+};
+const manualSpike = {
+  ...manualEndurance, LOAD_ROOMS: '50', LOAD_RAMP_MS: '50000',
+  LOAD_DURATION_MS: '120000', LOAD_SPIKE_ROOMS: '100'
+};
+
+test('manual replays verify two CPUs only for the original endurance and spike workloads', () => {
+  for (const env of [manualEndurance, manualSpike]) {
+    assert.equal(comparisonConfig(env)?.cpuQuota, 2);
+    assert.equal(comparisonConfig({ ...env, LOAD_MANUAL_CPUS: '1' }), null);
+    for (const override of [
+      { LOAD_MANUAL_CPUS: '3' }, { LOAD_DISPOSABLE: 'no' }, { LOAD_ROOMS: '40' },
+      { LOAD_DURATION_MS: '60000' }, { LOAD_RAMP_MS: '0' }, { LOAD_SPIKE_ROOMS: '60' },
+      { LOAD_SPIKE_DURATION_MS: '40000' }, { LOAD_PROFILE: 'yes' }, { LOAD_CPU_COMPARISON: 'yes' },
+      { LOAD_CPU_PROGRESSION: 'yes' }, { LOAD_OUTBOX_BATCH: '10' }, { LOAD_BATCH_PR: '118' }
+    ]) assert.throws(() => comparisonConfig({ ...env, ...override }));
+  }
+});
+
+test('only the manual workflow step selects the API CPU limit and defaults to one', () => {
+  const workflow = readFileSync(new URL('../.github/workflows/load-smoke.yml', import.meta.url), 'utf8');
+  const inputs = workflow.split('  workflow_dispatch:')[1].split('permissions:')[0];
+  assert.match(inputs, /api_cpus:[\s\S]*?type: choice\s+default: '1'\s+options: \['1', '2'\]/);
+  const step = workflow.split('- name: Manual isolated workload')[1].split('run: node')[0];
+  assert.ok(step.includes('LOAD_MANUAL_CPUS: ${{ inputs.api_cpus }}'));
+  assert.equal(workflow.match(/LOAD_MANUAL_CPUS:/g)?.length, 1);
+});

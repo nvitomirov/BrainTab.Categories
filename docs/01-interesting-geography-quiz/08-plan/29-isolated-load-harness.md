@@ -14,13 +14,24 @@ node --test tests/load-recovery.test.mjs
 node scripts/test-load-recovery.mjs
 ```
 
-The wrapper creates a random private network, temporary PostgreSQL, a loopback-only port and an API with 512 MiB and one CPU. Only its named containers and network are removed. The default is two four-player rooms for at least 30 seconds. The PR workflow runs the modest smoke followed by a bounded 10-room, four-player, two-minute progression with 30-second ramp. It publishes separate JSON reports, never automatically runs the 100-room trial on ordinary open/reopen/synchronize events. Explicit manual dispatch of the dedicated Isolated load smoke workflow, once available on the default branch, accepts validated workload inputs and an optional spike; maximum 100 rooms and 30 minutes at steady load. Increase gradually with `LOAD_ROOMS`, `LOAD_DURATION_MS`, and `LOAD_RAMP_MS` if the isolated machine can handle the workload. The proposed baseline is 100 rooms, 4 players, a ten-minute ramp and 30 minutes at steady load:
+The wrapper creates a random private network, temporary PostgreSQL, a loopback-only port and an API with 512 MiB and one CPU by default. Only its named containers and network are removed. The default is two four-player rooms for at least 30 seconds. The PR workflow runs the modest smoke followed by a bounded 10-room, four-player, two-minute progression with 30-second ramp. It publishes separate JSON reports, never automatically runs the 100-room trial on ordinary open/reopen/synchronize events. Explicit manual dispatch of the dedicated Isolated load smoke workflow accepts validated workload inputs and an optional spike; maximum 100 rooms and 30 minutes at steady load. Increase gradually with `LOAD_ROOMS`, `LOAD_DURATION_MS`, and `LOAD_RAMP_MS` if the isolated machine can handle the workload. The proposed baseline is 100 rooms, 4 players, a ten-minute ramp and 30 minutes at steady load:
 
 ```sh
 LOAD_ROOMS=100 LOAD_DURATION_MS=1800000 LOAD_RAMP_MS=600000 node scripts/test-load-recovery.mjs
 ```
 
 Start smaller and stop if resources are constrained. Each room completes at most one round per 15 seconds to avoid an accelerated synthetic voting loop consuming participant quotas unrealistically. Rate limits are not raised, and unexpected HTTP status codes are counted with a bounded operation name, never a room or answer ID. The upper bound is 100 rooms. To exercise a returning spike below the cap, e.g. `LOAD_ROOMS=2 LOAD_DURATION_MS=120000 LOAD_SPIKE_ROOMS=4 LOAD_SPIKE_DURATION_MS=30000 node scripts/test-load-recovery.mjs`. Extra rooms begin one third into the steady window and retire after their current round once the spike window ends. Actual concurrent rooms and reconnect cohort are measured; no configured target is evidence of achieved load. A 2–3× spike above 100 requires a reviewed capacity plan; this runner does not silently raise that cap. These trials use synthetic answers and never existing player data.
+
+## Manual two-CPU runs
+
+Select `api_cpus=2` in **Isolated load smoke** with one of these exact input sets. The default of one CPU still supports all validated manual workloads.
+
+| Trial | rooms | ramp_ms | duration_ms | spike_rooms | spike_duration_ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Endurance | 100 | 600000 | 1800000 | 0 | 30000 |
+| Spike | 50 | 50000 | 120000 | 100 | 30000 |
+
+The wrapper verifies Docker limits and the cgroup v2 CPU quota before creating players. Check `comparison.initialCgroup` and `comparison.cleanup.verified` in the final JSON artifact. Both runs keep the 512 MiB memory limit, 30-connection pool and manual workload error handling. Compare the measured latency percentiles with the [pilot targets](26-load-and-recovery.md#proposed-pilot-targets) separately from workflow completion.
 
 ## Evidence contract
 
@@ -30,7 +41,7 @@ The harness checks personalized saved answers, idempotent submit/vote replay, ro
 
 ## One-off guarded PR trial
 
-The draft workflow cannot be manually dispatched until it exists on the default branch. The approved isolated trial is a separate opt-in job, not a larger default smoke. It accepts only a body edit on same-repository PR #118 on `chore/isolated-load-recovery` that adds exactly the current head-specific marker `<!-- isolated-load-staged:<40-character PR head SHA> -->` when that marker was absent in the preceding body. A source commit, unchanged marker or edit to another PR cannot start it. Remove the marker after GitHub creates the job, without editing code. The standard workload is unchanged and does not run on metadata edits.
+The approved isolated trial is a separate opt-in job, not a larger default smoke. It accepts only a body edit on same-repository PR #118 on `chore/isolated-load-recovery` that adds exactly the current head-specific marker `<!-- isolated-load-staged:<40-character PR head SHA> -->` when that marker was absent in the preceding body. A source commit, unchanged marker or edit to another PR cannot start it. Remove the marker after GitHub creates the job, without editing code. The standard workload is unchanged and does not run on metadata edits.
 
 The job has a hard 60-minute timeout on a standard GitHub-hosted runner. Its runner measures separate progressively larger isolated workloads: 20, 40 and 60 rooms for two steady minutes each, then up to 100 rooms with 30 steady minutes and a five-minute ramp. These are separate disposable containers, not a claim that all configured players were concurrently active. Each stage must demonstrate the observed simultaneous room count and full steady duration before the next starts. Preserve one CPU and 512 MiB for the API, and the same PostgreSQL pool cap. No larger paid runner or hosted environment is needed. The orchestrator reserves five minutes for teardown before the job deadline and will not start a stage unless its target, ramp and setup/recovery allowance fit. A killed process leaves a previously checkpointed incomplete trial rather than a passing result.
 

@@ -17,6 +17,21 @@ const batchSizes = [1, 5, 10, 20];
 const batchLane = batchSize => ({ ...cpuProgressionPlan()[0], batchSize });
 
 export function comparisonConfig(env){
+  if (env.LOAD_MANUAL_CPUS !== undefined && env.LOAD_MANUAL_CPUS !== '1') {
+    const endurance = env.LOAD_ROOMS === '100' && env.LOAD_RAMP_MS === '600000' &&
+      env.LOAD_DURATION_MS === '1800000' && env.LOAD_SPIKE_ROOMS === '0';
+    const spike = env.LOAD_ROOMS === '50' && env.LOAD_RAMP_MS === '50000' &&
+      env.LOAD_DURATION_MS === '120000' && env.LOAD_SPIKE_ROOMS === '100';
+    if (env.LOAD_MANUAL_CPUS !== '2' || env.LOAD_DISPOSABLE !== 'yes' ||
+        (!endurance && !spike) || env.LOAD_SPIKE_DURATION_MS !== '30000' ||
+        env.LOAD_PROFILE === 'yes' || env.LOAD_CPU_COMPARISON === 'yes' ||
+        env.LOAD_CPU_PROGRESSION === 'yes' || env.LOAD_OUTBOX_BATCH !== undefined ||
+        env.LOAD_BATCH_PR !== undefined) {
+      throw new Error('Expected an isolated two-CPU endurance or spike replay');
+    }
+    // Reuse the Docker and cgroup checks without changing manual workload failure handling.
+    return { cpuQuota: 2 };
+  }
   if (env.LOAD_OUTBOX_BATCH !== undefined || env.LOAD_BATCH_PR !== undefined) {
     const size = batchSizes.find(n => String(n) === env.LOAD_OUTBOX_BATCH);
     if (!size || env.LOAD_BATCH_PR !== '118' || env.LOAD_DISPOSABLE !== 'yes' || env.LOAD_GUARDED !== 'yes' ||
