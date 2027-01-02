@@ -1,7 +1,7 @@
 import { t } from '../i18n';
 import type { AvatarId } from '../shared/gameTypes';
 
-export { default as BRAND_LOGO_URL } from '../assets/braintab-hedgehog-logo-v5.png';
+export { default as BRAND_LOGO_URL } from '../assets/brand/braintab.png';
 
 export interface AvatarOption {
   id: AvatarId;

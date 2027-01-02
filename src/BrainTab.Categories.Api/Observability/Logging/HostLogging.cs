@@ -5,6 +5,8 @@ using Serilog.Formatting.Compact;
 using Serilog.Parsing;
 using BrainTab.Categories.Api.Deployment;
 using BrainTab.Categories.Api.Realtime;
+using BrainTab.Categories.Api.Filters;
+using BrainTab.Categories.Application.Exceptions;
 
 namespace BrainTab.Categories.Api.Observability.Logging;
 
@@ -77,6 +79,8 @@ internal static class HostLogging
             var isFailure = logEvent.Properties.GetValueOrDefault("SourceContext") is ScalarValue { Value: string owner }
                 && owner == typeof(RequestExceptionMiddleware).FullName;
             var workerSource = logEvent.Properties.GetValueOrDefault("SourceContext") as ScalarValue;
+            var admission = workerSource?.Value is string admissionSource && admissionSource == typeof(ApplicationRequestFilter).FullName
+                && logEvent.Properties.GetValueOrDefault("eventName") is ScalarValue { Value: "RoomAdmissionRejected" };
             foreach (var (key, value) in logEvent.Properties)
             {
                 if (value is ScalarValue field && (workerSource?.Value, key, field.Value) switch
@@ -96,6 +100,9 @@ internal static class HostLogging
                         "transitionDelayMs", double delay) => double.IsFinite(delay) && delay >= 0,
                     _ => false
                 })
+                    safe.AddPropertyIfAbsent(new LogEventProperty(key, value));
+                if (admission && key == "errorCode" && value is ScalarValue { Value: string code }
+                    && ApplicationErrorCodes.IsRoomAdmissionConflict(code))
                     safe.AddPropertyIfAbsent(new LogEventProperty(key, value));
                 if (IsCorrelationProperty(key, value))
                     safe.AddPropertyIfAbsent(new LogEventProperty(key, value));

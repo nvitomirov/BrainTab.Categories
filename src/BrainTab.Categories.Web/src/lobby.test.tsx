@@ -70,7 +70,9 @@ it('omits excluded Serbian letters from room creation without splitting digraphs
   fireEvent.click(screen.getByRole('button', { name: /^Lj$/ }));
   fireEvent.click(screen.getByText('Napravi sobu'));
   await waitFor(() => expect(request.mock.calls.length).toBeGreaterThanOrEqual(3));
-  expect(JSON.parse(request.mock.calls[2][1].body).configuration.excludedLetters).toEqual(['Ć', 'Lj']);
+  expect(JSON.parse(request.mock.calls[2][1].body)).toMatchObject({
+    pronounceableCode: true, configuration: { excludedLetters: ['Ć', 'Lj'], previewLetters: true },
+  });
 });
 
 it('allows retrying a failed game catalog load before creating the room', async () => {
@@ -560,6 +562,72 @@ it('reloads membership using only GET and copies an absolute invitation link', a
   await waitFor(() => expect(writeText).toHaveBeenCalledWith(window.location.origin + '/join/ABC123'));
   expect(request.mock.calls[2][0]).toBe('/api/rooms/ABC123');
   expect(request.mock.calls[2][1].method ?? 'GET').toBe('GET');
+});
+
+it.each([
+  ['ABC123', 'XYZ789'],
+  ['ZEPAKOTIVA', 'XYZ789'],
+  ['ABC123', 'MAKATOVILA'],
+  ['ZEPAKOTIVA', 'MAKATOVILA'],
+])('recovers %s and explicitly returns to invitation %s without leaving or retrying automatically', async (current, target) => {
+  const snapshot = { ...room, roomCode: current, invitationPath: '/join/' + current };
+  const request = visit('/join/' + target, Response.json({
+    code: 'ACTIVE_ROOM_MEMBERSHIP', error: 'Private server wording.', currentRoomCode: current,
+  }, { status: 409 }), Response.json(snapshot));
+  await act(async () => {});
+  fireEvent.click(await screen.findByText('Uđi u sobu'));
+  const recovery = await screen.findByRole('button', { name: 'Vrati se u prethodnu sobu' });
+  expect(screen.getByDisplayValue(target)).toBeTruthy();
+  expect(screen.queryByText(/Private server wording/i)).toBeNull();
+  expect(request).toHaveBeenCalledTimes(3);
+  fireEvent.click(recovery);
+  await screen.findByText('Domaćin sobe');
+  expect(window.location.pathname).toBe('/room/' + current);
+  expect(request.mock.calls[3][0]).toBe('/api/rooms/' + current);
+  expect(request.mock.calls[3][1].method ?? 'GET').toBe('GET');
+  fireEvent.click(screen.getByRole('button', { name: 'Nazad na početnu stranicu' }));
+  request.mockResolvedValueOnce(Response.json({ left: true, mock: false }));
+  fireEvent.click(screen.getByText('Potvrdi'));
+  await screen.findByDisplayValue(target);
+  expect(window.location.pathname).toBe('/join/' + target);
+  expect(request.mock.calls[4][0]).toBe('/api/rooms/' + current + '/leave');
+  expect(request.mock.calls.filter(([path, options]) => path.startsWith('/api/rooms/') && options?.method === 'POST')
+    .map(([path]) => path)).toEqual(['/api/rooms/' + target + '/join', '/api/rooms/' + current + '/leave']);
+});
+
+it('ignores a membership recovery code that is not a valid room code', async () => {
+  const request = visit('/join/XYZ789', Response.json({
+    code: 'ACTIVE_ROOM_MEMBERSHIP', currentRoomCode: '../bad',
+  }, { status: 409 }));
+  await act(async () => {});
+  fireEvent.click(await screen.findByText('Uđi u sobu'));
+  expect((await screen.findByRole('alert')).textContent).toContain('Već si u drugoj sobi');
+  expect(screen.queryByRole('button', { name: 'Vrati se u prethodnu sobu' })).toBeNull();
+  expect(window.location.pathname).toBe('/join/XYZ789');
+  expect(request).toHaveBeenCalledTimes(3);
+});
+
+it('shows a localized room conflict on creation and permits return in the same session', async () => {
+  const request = visit('/create', Response.json({
+    code: 'ACTIVE_ROOM_MEMBERSHIP', currentRoomCode: 'ABC123',
+  }, { status: 409 }), Response.json(room));
+  await act(async () => {});
+  fireEvent.click(await screen.findByText('Napravi sobu'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Vrati se u prethodnu sobu' }));
+  await screen.findByText('Domaćin sobe');
+  expect(request.mock.calls[3][0]).toBe('/api/rooms/ABC123');
+  expect(request).toHaveBeenCalledTimes(4);
+});
+
+it.each([
+  ['ROOM_CLOSED', 'Ova soba je zatvorena.'],
+  ['ROOM_FINISHED', 'Ova igra je završena.'],
+])('explains the room admission conflict %s', async (code, message) => {
+  visit('/join/XYZ789', Response.json({ code }, { status: 409 }));
+  await act(async () => {});
+  fireEvent.click(await screen.findByText('Uđi u sobu'));
+  expect((await screen.findByRole('alert')).textContent).toContain(message);
+  expect(screen.queryByRole('button', { name: 'Vrati se u prethodnu sobu' })).toBeNull();
 });
 
 it('rejects malformed codes locally and shows a full room error', async () => {
@@ -1350,6 +1418,57 @@ function resultsRoom(ready = false) {
   return { ...active, phase: 'results', configuration: { ...room.configuration, columns },
     members: [{ ...host, readyForNext: ready }, guest], round: { ...round, results: { players, mock: false } } };
 }
+
+
+it('shows cumulative standings separately in results and after a finished room reload', async () => {
+  const standings = [
+    { playerId: 'm2', nickname: 'Iva', total: 35, rank: 1 },
+    { playerId: 'm1', nickname: 'Ana', total: 20, rank: 2 },
+  ];
+  const snapshot = resultsRoom();
+  const request = visit('/room/ABC123', Response.json({ ...snapshot, standings }));
+  await screen.findByText('Ukupan poredak partije');
+  expect(screen.getByText('Poredak u rundi')).toBeTruthy();
+  expect(screen.getByText('35 bodova')).toBeTruthy();
+  const [, , refresh] = vi.mocked(watchRoom).mock.calls.at(-1)!;
+  request.mockResolvedValueOnce(Response.json({ ...snapshot, standings, phase: 'finished', round: null, stateVersion: snapshot.stateVersion + 1 }));
+  await act(async () => { await refresh(); });
+  await screen.findByText('Igra je završena');
+  expect(screen.getByText('Ukupan poredak partije')).toBeTruthy();
+  expect(screen.getByText('35 bodova')).toBeTruthy();
+  expect(screen.queryByText('Poredak u rundi')).toBeNull();
+});
+
+it('keeps the final cumulative result after the last preview letter earns the sole-answer bonus', async () => {
+  const scored = resultsRoom();
+  scored.round.number = 2;
+  scored.round.results.players[0].total = 20;
+  scored.round.results.players[0].cells[0].points = 20;
+  scored.round.results.players[1].cells[0] = {
+    ...scored.round.results.players[1].cells[0], answer: '', reason: 'empty', rejectionVotes: 0, points: 0,
+  };
+  const standings = [
+    { playerId: 'm1', nickname: 'Ana', total: 30, rank: 1 },
+    { playerId: 'm2', nickname: 'Iva', total: 10, rank: 2 },
+  ];
+  const resultsSnapshot = { ...scored, standings, stateVersion: 5 };
+  const preview = { ...scored, phase: 'preview', stateVersion: 3, standings: null,
+    round: { ...round, number: 2, myAnswers: null, canRedraw: false } };
+  const request = visit('/room/ABC123', Response.json(preview));
+  await screen.findByRole('button', { name: 'Potvrdi slovo' });
+  expect(screen.queryByRole('textbox')).toBeNull();
+  const [, , refresh] = vi.mocked(watchRoom).mock.calls.at(-1)!;
+  request.mockResolvedValueOnce(Response.json(resultsSnapshot));
+  await act(async () => { await refresh(5); });
+  await screen.findByText('Poredak u rundi');
+  expect(screen.getByText('30 bodova')).toBeTruthy();
+  request.mockResolvedValueOnce(Response.json({ ...resultsSnapshot, phase: 'finished', round: null, stateVersion: 6 }));
+  await act(async () => { await refresh(6); });
+  await screen.findByText('Igra je završena');
+  expect(screen.getByText('30 bodova')).toBeTruthy();
+  expect(screen.queryByText('Poredak u rundi')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Potvrdi slovo' })).toBeNull();
+});
 
 it.each(['http', 'signalr', 'missing'] as const)('stops reading cached results after access ends via %s', async source => {
   const request = visit('/room/ABC123', Response.json(resultsRoom()));

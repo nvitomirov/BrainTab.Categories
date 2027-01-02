@@ -52,7 +52,7 @@ export function LiveResults({ room, round, results, home, expire, refresh, offli
   }
 
   return <ResultsScreen code={room.roomCode} roundNumber={round.number} letter={round.letter}
-    playerId={room.currentPlayerId} players={results.players} members={members}
+    playerId={room.currentPlayerId} players={results.players} members={members} standings={room.standings}
     columns={room.configuration.columns} offline={offline} pending={state === 'pending'}
     failed={state === 'failed'} onConfirm={() => void confirm()} home={home} />;
 }

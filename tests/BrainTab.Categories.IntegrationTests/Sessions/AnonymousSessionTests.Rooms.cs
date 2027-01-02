@@ -19,6 +19,58 @@ public sealed partial class AnonymousSessionTests
     private static readonly Guid RetryId = Guid.NewGuid();
 
     [Test]
+    public async Task Room_PronounceableCodeOptInAndLegacyClients()
+    {
+        using var app = CreateApp(new TestClock(StartedAt));
+        using var anonymous = CreateClient(app);
+        using var host = CreateClient(app, (await CreateProfileAsync(anonymous, "Ana")).Token);
+        using var guest = CreateClient(app, (await CreateProfileAsync(anonymous, "Marko")).Token);
+        using var legacy = CreateClient(app, (await CreateProfileAsync(anonymous, "Iva")).Token);
+        var request = new { commandId = Guid.NewGuid(), pronounceableCode = true };
+        var created = await CreateRoomAsync(host, request);
+        var code = created.GetProperty("roomCode").GetString()!;
+        code.Should().MatchRegex("^(?:[BCDFGJKLMNPRSTVZ][AEIOU]){5}$");
+        created.GetProperty("invitationPath").GetString().Should().Be($"/join/{code}");
+        (await CreateRoomAsync(host, request)).GetProperty("roomCode").GetString().Should().Be(code);
+        var joined = await JoinRoomAsync(guest, code.ToLowerInvariant(), Guid.NewGuid());
+        joined.GetProperty("roomCode").GetString().Should().Be(code);
+        (await guest.GetFromJsonAsync<JsonElement>($"/api/rooms/{code.ToLowerInvariant()}"))
+            .GetProperty("roomCode").GetString().Should().Be(code);
+        var legacyRoom = await CreateRoomAsync(legacy, new { commandId = Guid.NewGuid() });
+        legacyRoom.GetProperty("roomCode").GetString().Should().MatchRegex("^[A-Z0-9]{6}$");
+        using var changed = await host.PostAsJsonAsync("/api/rooms",
+            new { commandId = request.commandId });
+        changed.StatusCode.Should().Be(HttpStatusCode.Conflict);
+    }
+
+    [Test]
+    public async Task Room_PronounceableCollisionRetriesAndPreservesOldRoom()
+    {
+        using var app = CreateApp(new TestClock(StartedAt));
+        using var anonymous = CreateClient(app);
+        using var host = CreateClient(app, (await CreateProfileAsync(anonymous, "Host")).Token);
+        var existing = await CreateRoomAsync(host, new { commandId = Guid.NewGuid(), pronounceableCode = true });
+        var existingCode = existing.GetProperty("roomCode").GetString()!;
+        var (participant, _) = await CreateProfileAsync(anonymous, "Guest");
+        await using var db = new CategoriesDbContext(_options);
+        // First allocation collides; the actual unique index rejects it, then the next candidate succeeds.
+        var nextCode = existingCode == "ZEPAKOTIVA" ? "MAKATOVILA" : "ZEPAKOTIVA";
+        var candidates = new Queue<string>([existingCode, nextCode]);
+        var store = new BrainTab.Categories.Infrastructure.Persistence.Rooms.RoomStore(db,
+            new BrainTab.Categories.Infrastructure.Persistence.Commands.CommandExecutor(db),
+            new GameStore(db), TimeProvider.System, codeGenerator: pronounceable =>
+            {
+                pronounceable.Should().BeTrue();
+                return candidates.Dequeue();
+            });
+        var result = await store.CreateAsync(participant,
+            new BrainTab.Categories.Domain.Rooms.RoomSelection(pronounceableCode: true), Guid.NewGuid(), default);
+        result.Code.Should().Be(nextCode);
+        candidates.Should().BeEmpty();
+        (await store.LoadRoomAsync(existing.GetProperty("roomId").GetGuid()))!.Value.Room.Code.Should().Be(existingCode);
+    }
+
+    [Test]
     public async Task GameLanguage_EnglishDefaultsAndCommandIdentity()
     {
         using var app = CreateApp(new TestClock(StartedAt));

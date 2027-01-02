@@ -1,5 +1,4 @@
 using BrainTab.Categories.Infrastructure.Persistence.Rounds;
-using System.Security.Cryptography;
 using System.Text.Json;
 using BrainTab.Categories.Application.Exceptions;
 using BrainTab.Categories.Application.Games.Commands.StartGame;
@@ -55,14 +54,14 @@ public sealed partial class RoomStore
                 throw new ApplicationRequestException(ApplicationRequestFailure.Invalid,
                     "Choose a non-empty set of letters from the current alphabet.", ApplicationErrorCodes.InvalidRoomConfiguration);
             }
-            return await CreateRoomAsync(participantId, configuration, cancellationToken);
+            return await CreateRoomAsync(participantId, configuration, selection.PronounceableCode, cancellationToken);
         }, cancellationToken, receipt => LegacyCreateRequestAsync(selection, receipt, cancellationToken),
             createsRoom: true);
     }
 
     private async Task<object?> LegacyCreateRequestAsync(RoomSelection selection, RoomView receipt, CancellationToken token)
     {
-        if (selection.ExcludedLetters is not null || selection.PreviewLetters || receipt.Alphabet is not null || receipt.Columns is null || receipt.GameLanguage != selection.Locale) return null;
+        if (selection.PronounceableCode || selection.ExcludedLetters is not null || selection.PreviewLetters || receipt.Alphabet is not null || receipt.Columns is null || receipt.GameLanguage != selection.Locale) return null;
         // Before the catalog, the request hash used the resolved defaults in their original property order.
         var keys = await database.Set<DefaultCategory>().OrderBy(c => c.SortOrder).Select(c => c.Id).ToArrayAsync(token);
         if (selection.Columns is null && !receipt.Columns.Select(c => c.Key).SequenceEqual(keys)) return null;
@@ -99,12 +98,12 @@ public sealed partial class RoomStore
     }
 
     private async Task<RoomView> CreateRoomAsync(Guid participantId, RoomConfiguration configuration,
-        CancellationToken cancellationToken)
+        bool pronounceableCode, CancellationToken cancellationToken)
     {
         await EnsureAvailableAsync(participantId, null, cancellationToken);
         for (var attempt = 0; attempt < 5; attempt++)
         {
-            var code = RandomNumberGenerator.GetString("ABCDEFGHJKLMNPQRSTUVWXYZ23456789", 6);
+            var code = (codeGenerator ?? RoomCodeGenerator.Generate)(pronounceableCode);
             var room = Room.Create(participantId, code, configuration);
             try
             {
@@ -136,10 +135,14 @@ public sealed partial class RoomStore
     private async Task EnsureAvailableAsync(Guid participantId, Guid? except, CancellationToken token)
     {
         // CommandExecutor serializes all create and join attempts for this participant.
-        if (await database.Rooms.AnyAsync(r => r.Id != except &&
-            (r.Status == RoomStatus.Lobby || r.Status == RoomStatus.InGame) &&
-            r.Members.Any(m => m.ParticipantId == participantId && m.LeftAt == null), token))
-            throw new ApplicationRequestException(ApplicationRequestFailure.Conflict, "Leave the current room first.");
+        var currentRoomCode = await database.Rooms.Where(r => r.Id != except &&
+                (r.Status == RoomStatus.Lobby || r.Status == RoomStatus.InGame) &&
+                r.Members.Any(m => m.ParticipantId == participantId && m.LeftAt == null))
+            .OrderBy(r => r.Id).Select(r => r.Code).FirstOrDefaultAsync(token);
+        // Return only the authenticated participant's own membership; do not leave it implicitly.
+        if (currentRoomCode is not null)
+            throw new ApplicationRequestException(ApplicationRequestFailure.Conflict, "Leave the current room first.",
+                ApplicationErrorCodes.ActiveRoomMembership, currentRoomCode);
     }
 
     private async Task<RoomView> JoinRoomAsync(Guid participantId, string code, CancellationToken cancellationToken)
@@ -161,10 +164,11 @@ public sealed partial class RoomStore
             throw new ApplicationRequestException(ApplicationRequestFailure.Conflict,
                 "The game has already started.", ApplicationErrorCodes.GameStarted);
         }
-        catch (InvalidOperationException)
+        catch (InvalidOperationException) when (room.Status is RoomStatus.Closed or RoomStatus.Finished)
         {
             throw new ApplicationRequestException(ApplicationRequestFailure.Conflict,
-                "This room cannot accept another player.");
+                "This room cannot accept another player.", room.Status == RoomStatus.Closed
+                    ? ApplicationErrorCodes.RoomClosed : ApplicationErrorCodes.RoomFinished);
         }
 
         if (joined)
@@ -235,10 +239,16 @@ public sealed partial class RoomStore
             ? await ReadRoundAsync(room, current.Id, cancellationToken, roundId)
             : null;
         using var roundScope = commands.BeginGameScope(room.Id, round?.Id);
+        // Results views share the same repeatable-read snapshot as the persisted round and membership.
+        // No extra aggregation is needed during answer entry or voting, or for the historical round endpoint.
+        RoomStandingView[]? standings = room.Status == RoomStatus.Lobby ? []
+            : !roundId.HasValue && (room.Status == RoomStatus.Finished || round?.Results is not null)
+                ? await ScoreStore.ReadStandingsAsync(database, room.Id, cancellationToken)
+                : null;
         return new RoomView(room.Id, room.Code, version, room.Status, current.Id, room.HostMemberId,
             room.PlayerCapacity, (int)room.Configuration.RoundDuration.TotalSeconds,
             (int)room.Configuration.ReviewDurationPerCategory.TotalSeconds, room.Columns.ToArray(), members, round,
-            room.Configuration.GameLanguage, room.Configuration.Alphabet.ToArray());
+            room.Configuration.GameLanguage, room.Configuration.Alphabet.ToArray(), standings);
     }
 
     private async Task<RoomRoundView?> ReadRoundAsync(Room room, Guid memberId, CancellationToken cancellationToken, Guid? roundId)

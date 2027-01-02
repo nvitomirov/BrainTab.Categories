@@ -60,10 +60,11 @@ test('FE-11 @smoke two players complete two rounds in one room', async ({ host, 
     await review.checkAnswers(one.ana, '');
     await review.expire(15, () => review.category(3, 23_000));
   });
-  await test.step('Reject the only answer and verify 15–5 on both screens', async () => {
+  await test.step('Reject the only answer and verify 25–5 on both screens', async () => {
     await review.checkAnswers('', one.boris);
     await review.vote(ana, false);
-    await results.scores(1, [5, 10, 0], [5, 0, 0]);
+    await results.scores(1, [5, 20, 0], [5, 0, 0]);
+    await results.standings(25, 5);
     await results.checkEmptyCell();
   });
 
@@ -110,10 +111,11 @@ test('FE-11 @smoke two players complete two rounds in one room', async ({ host, 
     await review.checkAnswers('', two.extra);
     await review.vote(ana, true);
   });
-  await test.step('Show the empty category for three seconds and verify 10–20', async () => {
+  await test.step('Show the empty category for three seconds and verify 10–30', async () => {
     await review.category(3);
     await review.checkAnswers('', '');
-    await review.expire(3, () => results.scores(2, [10, 0, 0], [10, 10, 0]));
+    await review.expire(3, () => results.scores(2, [10, 0, 0], [10, 20, 0]));
+    await results.standings(35, 35);
     for (const [index, player] of players.entries()) {
       expect(starts(index)).toEqual([second.roundId]);
       expect(await player.snapshot()).toMatchObject({ phase: 'results', round: { number: 2, roundId: second.roundId } });

@@ -224,7 +224,7 @@ static WebApplication BuildApi(WebApplicationBuilder builder, string? postgres)
         .WithMetadata(new CommandMetadata(GameCommand.JoinRoom))
         .Produces<RoomCommandResponse>().Produces(400).Produces(401).Produces(404).Produces(409).Produces(503)
         .WithSummary("Join a room")
-        .WithDescription("Joins a lobby by six-character code or returns the session's existing membership.");
+        .WithDescription("Joins a lobby by room code or returns the session's existing membership.");
     rooms.MapGet("/{code}", RoomEndpoints.GetAsync)
         .Produces<RoomSnapshot>().Produces(400).Produces(401).Produces(403).Produces(404).Produces(503)
         .WithSummary("Get a personalized room snapshot")

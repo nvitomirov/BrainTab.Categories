@@ -16,7 +16,7 @@ test('the smoke check requires direct game routes and readiness even without a p
     if (pathname === '/assets/app.js')
       return new Response('', { headers: { 'content-type': 'text/javascript', 'cache-control': 'immutable' } });
     if (pathname === '/hubs/game/negotiate') return new Response(null, { status: 401 });
-    if (['/', '/join/ABC123', '/room/ABC123'].includes(pathname)) {
+    if (['/', '/join/ABC123', '/room/ABC123', '/join/ZEPAKOTIVA', '/room/ZEPAKOTIVA'].includes(pathname)) {
       assert.equal(url.origin, origin);
       assert.equal(options?.redirect, 'error', 'game navigation must stay on the requested host and path');
       pages.add(pathname + url.search);
@@ -29,6 +29,7 @@ test('the smoke check requires direct game routes and readiness even without a p
   health = Response.json(ready);
   await verifyStaticSite(origin, revision);
   assert.ok(pages.has('/join/ABC123?source=pilot'), 'check a direct invitation with a query string');
+  assert.ok(pages.has('/join/ZEPAKOTIVA') && pages.has('/room/ZEPAKOTIVA'), 'check direct word-code routes');
   health = Response.json(ready);
   await verifyStaticSite(origin);
   health = Response.json({ ...ready, revision: revision.toUpperCase() });

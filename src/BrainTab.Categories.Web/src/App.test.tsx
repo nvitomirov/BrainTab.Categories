@@ -33,7 +33,7 @@ it('shows the Mozgalo wordmark with the hedgehog and keeps the brand if loading 
   expect(logo.querySelector('path')).toBeTruthy();
   expect(logo.querySelector('text')).toBeNull();
   const mascot = logo.querySelector('image')!;
-  expect(mascot.getAttribute('href')).toContain('braintab-hedgehog-logo-v5');
+  expect(mascot.getAttribute('href')).toContain('/assets/brand/braintab.png');
   expect(mascot.parentElement?.getAttribute('width')).toBe('710');
   expect(mascot.parentElement?.getAttribute('overflow')).toBe('hidden');
   fireEvent.error(mascot);

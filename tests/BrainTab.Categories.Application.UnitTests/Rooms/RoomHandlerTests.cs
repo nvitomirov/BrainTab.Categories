@@ -41,6 +41,15 @@ public sealed class RoomHandlerTests
             .Should().Be(ApplicationRequestFailure.Invalid);
     }
 
+    [TestCase("  abc123  ")]
+    [TestCase(" zepakotiva ")]
+    public async Task ValidInvitationCodesReachStorage(string code)
+    {
+        // The sentinel store establishes that validation accepted the code.
+        Func<Task> read = () => new GetRoomHandler(_player, _store).HandleAsync(code, default);
+        (await read.Should().ThrowAsync<AssertionException>()).Which.Message.Should().Be("Unexpected room lookup.");
+    }
+
     [Test]
     public async Task JoinRejectsEmptyCommandId()
     {
