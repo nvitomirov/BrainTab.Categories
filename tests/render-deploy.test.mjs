@@ -6,22 +6,29 @@ import { compatibilityMatrix, compatibilityRecoveryScenarios, compatibilityRunPl
 
 const revision = 'a'.repeat(40);
 
-test('the standalone smoke check enforces readiness even without a pinned revision', async t => {
+test('the smoke check requires direct game routes and readiness even without a pinned revision', async t => {
   const origin = 'https://smoke.invalid';
+  const pages = new Set();
   let health;
-  t.mock.method(globalThis, 'fetch', async ({ pathname }) => {
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    const { pathname } = url;
     if (pathname === '/api/health/ready') return health;
     if (pathname === '/assets/app.js')
       return new Response('', { headers: { 'content-type': 'text/javascript', 'cache-control': 'immutable' } });
     if (pathname === '/hubs/game/negotiate') return new Response(null, { status: 401 });
-    if (['/', '/join/ABC123', '/room/ABC123'].includes(pathname))
+    if (['/', '/join/ABC123', '/room/ABC123'].includes(pathname)) {
+      assert.equal(url.origin, origin);
+      assert.equal(options?.redirect, 'error', 'game navigation must stay on the requested host and path');
+      pages.add(pathname + url.search);
       return new Response('<html><script src="/assets/app.js"></script></html>', { headers: { 'cache-control': 'no-cache' } });
+    }
     return new Response(null, { status: 404 });
   });
 
   const ready = { status: 'ready', revision };
   health = Response.json(ready);
   await verifyStaticSite(origin, revision);
+  assert.ok(pages.has('/join/ABC123?source=pilot'), 'check a direct invitation with a query string');
   health = Response.json(ready);
   await verifyStaticSite(origin);
   health = Response.json({ ...ready, revision: revision.toUpperCase() });
