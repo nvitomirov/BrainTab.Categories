@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { logger } from '../observability/logger';
-import { request } from './http';
+import { onInactiveTab, request } from './http';
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => {
@@ -101,4 +101,20 @@ it('clears the deadline on success just before timeout', async () => {
   await vi.advanceTimersByTimeAsync(9999);
   await expect(result).resolves.toBe('ok');
   expect(vi.getTimerCount()).toBe(0);
+});
+
+it('recovers the correct tab when a word-code command returns INACTIVE_GAME_TAB', async () => {
+  const resume = vi.fn();
+  const wrongRoom = vi.fn();
+  const remove = onInactiveTab('ZEPAKOTIVA', resume);
+  const removeOther = onInactiveTab('ABC123', wrongRoom);
+  try {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ code: 'INACTIVE_GAME_TAB' }, { status: 409 })));
+    await expect(request('startRound', '/rooms/ZEPAKOTIVA/start', z.never())).rejects.toMatchObject({ code: 'INACTIVE_GAME_TAB' });
+    expect(resume).toHaveBeenCalledOnce();
+    expect(wrongRoom).not.toHaveBeenCalled();
+  } finally {
+    remove();
+    removeOther();
+  }
 });

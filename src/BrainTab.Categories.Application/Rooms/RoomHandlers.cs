@@ -7,14 +7,15 @@ namespace BrainTab.Categories.Application.Rooms;
 public sealed class CreateRoomHandler(ICurrentParticipant current, IRoomStore rooms)
 {
     public Task<RoomView> HandleAsync(Guid commandId, int? capacity, int? seconds,
-        IReadOnlyList<RoomColumn>? columns, string? gameLanguage, CancellationToken cancellationToken)
+        IReadOnlyList<RoomColumn>? columns, string? gameLanguage, CancellationToken cancellationToken,
+        bool pronounceableCode = false)
     {
         var participantId = RoomRequest.RequireParticipant(current);
         RoomSelection selection;
         try
         {
             selection = new RoomSelection(capacity ?? RoomConfiguration.DefaultPlayerCapacity,
-                columns, seconds is int duration ? TimeSpan.FromSeconds(duration) : null, gameLanguage);
+                columns, seconds is int duration ? TimeSpan.FromSeconds(duration) : null, gameLanguage, pronounceableCode);
         }
         catch (ArgumentException)
         {
@@ -47,12 +48,10 @@ internal static class RoomRequest
 
     internal static string NormalizeCode(string code)
     {
-        if (code.Length != 6 || !code.All(char.IsAsciiLetterOrDigit))
-        {
-            throw new ApplicationRequestException(ApplicationRequestFailure.Invalid, "Use a six-character room code.");
-        }
-
-        return code.ToUpperInvariant();
+        if (!RoomCode.TryNormalize(code, out var normalized))
+            throw new ApplicationRequestException(ApplicationRequestFailure.Invalid, "Use a valid room code.",
+                ApplicationErrorCodes.InvalidCode);
+        return normalized;
     }
 
     internal static Guid ValidateCommandId(Guid commandId)

@@ -23,7 +23,7 @@ internal static class ReviewEndpoints
         var current = await handler.HandleAsync(code, roundId, cancellationToken);
         return Results.Ok(new
         {
-            roomCode = code.ToUpperInvariant(),
+            roomCode = code.Trim().ToUpperInvariant(),
             roundId,
             phase = GamePhase.Reviewing,
             current.Column,

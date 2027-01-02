@@ -37,7 +37,7 @@ internal static class RoomEndpoints
         var columns = settings?.Columns?.Select(column =>
             new RoomColumn(column?.Id?.Trim() ?? "", column?.Name?.Trim() ?? "")).ToArray();
         var room = await handler.HandleAsync(request.CommandId, settings?.PlayerCapacity,
-            settings?.RoundDurationSeconds, columns, settings?.GameLanguage, cancellationToken);
+            settings?.RoundDurationSeconds, columns, settings?.GameLanguage, cancellationToken, request.PronounceableCode);
         return Results.Ok(new RoomCommandResponse(request.CommandId, Snapshot(room)));
     }
 

@@ -1,6 +1,7 @@
 import { recordRequest } from '../observability/requests';
 import type { Operation } from '../observability/events';
 import type { ZodType } from 'zod';
+import { normalizeRoomCode } from '../shared/roomCode';
 
 function resolveGameTab() {
   const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
@@ -69,7 +70,8 @@ function deadlineMs(operation: Operation) {
 
 export async function request<T>(operation: Operation, path: string, schema: ZodType<T>,
   options: RequestInit = {}, onServerDate?: (date: string | null, elapsedMs: number) => void): Promise<T> {
-  const room = /^\/rooms\/([A-Z0-9]{6})\//.exec(path)?.[1];
+  const candidate = /^\/rooms\/([^/]+)\//.exec(path)?.[1];
+  const room = candidate ? normalizeRoomCode(candidate) : null;
   const resume = room ? inactiveTabs.get(room) : undefined;
   const start = performance.now();
   let status = 0;

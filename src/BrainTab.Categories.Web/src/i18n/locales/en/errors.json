@@ -7,7 +7,7 @@
   "TIMEOUT": "The server took too long to respond. Check the game before trying again.",
   "NETWORK_ERROR": "Can’t reach the server. Try again.",
   "INVALID_RESPONSE": "The server returned an invalid response.",
-  "INVALID_CODE": "The room code must be six letters or digits.",
+  "INVALID_CODE": "Enter a ten-letter word code or an earlier code of six letters or digits.",
   "NICKNAME_REQUIRED": "Enter a nickname.",
   "ROOM_INVALID": "Check the room code and settings.",
   "NOT_MEMBER": "You’re not in this room.",

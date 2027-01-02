@@ -28,7 +28,7 @@ test('E2E-06 follows the invitation and confirms its prefilled code', async ({ h
 test('E2E-07 rejects a malformed room code', async ({ guest }) => {
   await guest.identify('Iva', 'join');
   await guest.enterCode('ABC');
-  await expect(guest.page.getByRole('alert')).toContainText('Kod sobe mora imati šest slova ili cifara.');
+  await expect(guest.page.getByRole('alert')).toContainText('Unesi kod od deset slova u obliku reči ili raniji kod od šest slova ili cifara.');
   await expect(guest.page).toHaveURL('/join');
 });
 

@@ -1,3 +1,4 @@
+import { normalizeRoomCode } from '../../shared/roomCode';
 import { RoomActionsContext } from '../../components/RoomActions';
 import { GameLayout, PlayerContext } from '../../components/GameLayout';
 import { discardDraft } from '../round/draftStorage';
@@ -181,7 +182,8 @@ function Lobby(props: RecoveryProps) {
 }
 
 function RoomSession({ expire, wake, checking, onEnd }: RecoveryProps & { onEnd: (reason: EndReason) => void }) {
-  const code = useParams().code!.toUpperCase();
+  const routeCode = useParams().code!;
+  const code = normalizeRoomCode(routeCode) ?? routeCode;
   const navigate = useNavigate();
   const client = useQueryClient();
   const startId = useRef<string | null>(null);

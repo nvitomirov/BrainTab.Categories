@@ -9,7 +9,7 @@ public sealed class ReviewRoomLookup(CategoriesDbContext database, OperationCont
     public async Task<Guid?> FindRoundMemberIdAsync(
         Guid roundId, string roomCode, Guid participantId, CancellationToken cancellationToken = default)
     {
-        var normalizedCode = roomCode.ToUpperInvariant();
+        var normalizedCode = roomCode.Trim().ToUpperInvariant();
         var match = await (from round in database.Rounds
                 join room in database.Rooms on round.RoomId equals room.Id
                 where round.Id == roundId && room.Code.ToUpper() == normalizedCode

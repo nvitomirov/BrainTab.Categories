@@ -15,7 +15,7 @@ internal static class RoundEndpoints
         }
 
         var result = await handler.HandleAsync(code, roundId, request.CommandId, cancellationToken);
-        return Results.Ok(new SubmitAnswersResponse(request.CommandId, code.ToUpperInvariant(), roundId,
+        return Results.Ok(new SubmitAnswersResponse(request.CommandId, code.Trim().ToUpperInvariant(), roundId,
             true, result.SubmittedAt, result.IsFirstSubmission,
             result.Reviewing ? GamePhase.Reviewing : GamePhase.Answering, result.StateVersion));
     }

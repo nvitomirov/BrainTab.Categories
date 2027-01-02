@@ -1,5 +1,4 @@
 using BrainTab.Categories.Infrastructure.Persistence.Rounds;
-using System.Security.Cryptography;
 using System.Text.Json;
 using BrainTab.Categories.Application.Exceptions;
 using BrainTab.Categories.Application.Games.Commands.StartGame;
@@ -45,14 +44,15 @@ public sealed partial class RoomStore
             var languages = await ReadLanguagesAsync(cancellationToken);
             var language = languages.SingleOrDefault(item => item.Locale == selection.Locale)
                 ?? throw new ApplicationRequestException(ApplicationRequestFailure.Invalid, "Choose a supported game language.");
-            return await CreateRoomAsync(participantId, RoomConfiguration.Create(language, selection), cancellationToken);
+            return await CreateRoomAsync(participantId, RoomConfiguration.Create(language, selection),
+                selection.PronounceableCode, cancellationToken);
         }, cancellationToken, receipt => LegacyCreateRequestAsync(selection, receipt, cancellationToken),
             createsRoom: true);
     }
 
     private async Task<object?> LegacyCreateRequestAsync(RoomSelection selection, RoomView receipt, CancellationToken token)
     {
-        if (receipt.Alphabet is not null || receipt.Columns is null || receipt.GameLanguage != selection.Locale) return null;
+        if (selection.PronounceableCode || receipt.Alphabet is not null || receipt.Columns is null || receipt.GameLanguage != selection.Locale) return null;
         // Before the catalog, the request hash used the resolved defaults in their original property order.
         var keys = await database.Set<DefaultCategory>().OrderBy(c => c.SortOrder).Select(c => c.Id).ToArrayAsync(token);
         if (selection.Columns is null && !receipt.Columns.Select(c => c.Key).SequenceEqual(keys)) return null;
@@ -89,12 +89,12 @@ public sealed partial class RoomStore
     }
 
     private async Task<RoomView> CreateRoomAsync(Guid participantId, RoomConfiguration configuration,
-        CancellationToken cancellationToken)
+        bool pronounceableCode, CancellationToken cancellationToken)
     {
         await EnsureAvailableAsync(participantId, null, cancellationToken);
         for (var attempt = 0; attempt < 5; attempt++)
         {
-            var code = RandomNumberGenerator.GetString("ABCDEFGHJKLMNPQRSTUVWXYZ23456789", 6);
+            var code = (codeGenerator ?? RoomCodeGenerator.Generate)(pronounceableCode);
             var room = Room.Create(participantId, code, configuration);
             try
             {
