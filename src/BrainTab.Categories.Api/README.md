@@ -71,7 +71,9 @@ Apply `UseUuidCommandIds` before deploying the API and update clients together. 
 
 The shared game phases are `lobby`, `answering`, `reviewing`, `results` and `finished`. The last phase is reserved for game completion.
 
-Invalid input returns HTTP 400. Client-safe errors contain stable `code` and English `error` fields; translate by `code`, not by message text. Missing or expired sessions return 401, non-member reads return 403, and unknown codes return 404. Joining a full room returns 409 with `ROOM_FULL`; starting an already started game returns 409 with `GAME_STARTED`. An unconfigured database returns 503.
+Invalid input returns HTTP 400. Client-safe errors contain stable `code` and English `error` fields; translate by `code`, not by message text. Missing or expired sessions return 401, non-member reads return 403, and unknown codes return 404. Joining a full room returns 409 with `ROOM_FULL`; starting an already started game returns 409 with `GAME_STARTED`. Joining a closed room returns `ROOM_CLOSED` and a finished game returns `ROOM_FINISHED`. A participant attempting to create or join another room while holding an active membership receives `ACTIVE_ROOM_MEMBERSHIP` and `currentRoomCode` for that participant's own room. Return using the same session (`GET /api/rooms/{currentRoomCode}` and the normal live subscription), or explicitly leave the current room before retrying the invitation. Never abandon membership automatically; a conflicting join does not change either room, and a retry can still fail if the destination is full or closed. An HTTP admission committed before the first live connection has no connection lease to expire; the same return path recovers it. The admission log contains only the approved error code, not the recovery code.
+
+An unconfigured database returns 503.
 
 ## Request rates
 

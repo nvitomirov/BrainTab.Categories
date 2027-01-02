@@ -18,13 +18,13 @@ export const gameTab = resolveGameTab();
 
 export type ErrorCode = 'SESSION_EXPIRED' | 'NETWORK_ERROR' | 'TIMEOUT' | 'INVALID_RESPONSE' | 'INVALID_CODE'
   | 'NICKNAME_REQUIRED' | 'ROOM_INVALID' | 'NOT_MEMBER' | 'ROOM_NOT_FOUND'
-  | 'ROOM_FULL' | 'GAME_STARTED' | 'INACTIVE_GAME_TAB' | 'ANSWER_TOO_LONG'
+  | 'ROOM_FULL' | 'GAME_STARTED' | 'ACTIVE_ROOM_MEMBERSHIP' | 'ROOM_CLOSED' | 'ROOM_FINISHED' | 'INACTIVE_GAME_TAB' | 'ANSWER_TOO_LONG'
   | 'COLUMN_ID_TOO_LONG' | 'INVALID_REQUEST' | 'INVALID_ROOM_CONFIGURATION'
   | 'RATE_LIMITED' | 'CONFLICT' | 'UNKNOWN';
 
 const serverCodes = new Set<ErrorCode>([
   'INVALID_CODE', 'NICKNAME_REQUIRED', 'ROOM_INVALID', 'NOT_MEMBER', 'ROOM_NOT_FOUND',
-  'ROOM_FULL', 'GAME_STARTED', 'INACTIVE_GAME_TAB', 'ANSWER_TOO_LONG',
+  'ROOM_FULL', 'GAME_STARTED', 'ACTIVE_ROOM_MEMBERSHIP', 'ROOM_CLOSED', 'ROOM_FINISHED', 'INACTIVE_GAME_TAB', 'ANSWER_TOO_LONG',
   'COLUMN_ID_TOO_LONG', 'INVALID_REQUEST', 'INVALID_ROOM_CONFIGURATION', 'RATE_LIMITED',
 ]);
 
@@ -49,7 +49,7 @@ function retryAfterSeconds(value: string | null) {
 
 export class ApiError extends Error {
   constructor(readonly status: number, readonly code: ErrorCode = classify(status),
-    readonly retryAfterSeconds?: number) {
+    readonly retryAfterSeconds?: number, readonly currentRoomCode?: string) {
     super(code);
   }
 }
@@ -92,8 +92,13 @@ export async function request<T>(operation: Operation, path: string, schema: Zod
     const data = await Promise.race([interrupted, response.json().catch(() => null)]);
     if (!response.ok) {
       const code = classify(status, data);
+      // A return link is trusted only for the caller's authenticated admission conflict and a valid room code.
+      const currentRoomCode = status === 409 && code === 'ACTIVE_ROOM_MEMBERSHIP' &&
+        (operation === 'joinRoom' || operation === 'createRoom') &&
+        typeof data?.currentRoomCode === 'string' && /^[A-Z0-9]{6}$/.test(data.currentRoomCode)
+        ? data.currentRoomCode : undefined;
       throw new ApiError(status, code,
-        code === 'RATE_LIMITED' ? retryAfterSeconds(response.headers.get('Retry-After')) : undefined);
+        code === 'RATE_LIMITED' ? retryAfterSeconds(response.headers.get('Retry-After')) : undefined, currentRoomCode);
     }
     const result = schema.safeParse(data);
     if (!result.success) throw new ApiError(status, 'INVALID_RESPONSE');
