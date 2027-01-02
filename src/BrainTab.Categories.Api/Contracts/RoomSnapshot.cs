@@ -15,7 +15,7 @@ public sealed record MemberSnapshot(string PlayerId, string Nickname, string? Av
 public sealed record RoundSnapshot(
     string RoundId, int Number, string Letter, DateTimeOffset StartedAt, DateTimeOffset EndsAt,
     string? ActiveColumnId, DateTimeOffset? ReviewEndsAt, SavedAnswer[]? MyAnswers,
-    ReviewSnapshot? Review, RoundResults? Results, DateTimeOffset? SubmittedAt = null, bool WaitingForNext = false);
+    ReviewSnapshot? Review, RoundResults? Results, DateTimeOffset? SubmittedAt = null, bool WaitingForNext = false, bool CanRedraw = false);
 
 public sealed record SavedAnswer(string ColumnId, string Answer, bool Saved);
 

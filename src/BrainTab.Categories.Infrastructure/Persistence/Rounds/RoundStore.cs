@@ -95,12 +95,19 @@ public sealed class RoundStore(DbContextOptions<CategoriesDbContext> options) : 
             .SingleAsync(round => round.Id == roundId, cancellationToken);
         var pending = round.Submissions.Where(s => !s.SubmittedAt.HasValue).ToArray();
         var wasCompleted = round.ReviewCompletedAt.HasValue;
-        var review = update(round);
+        var autoConfirm = workerTime is DateTimeOffset time && round.IsPreviewing && time >= round.EndsAt;
+        if (autoConfirm)
+        {
+            var duration = await database.Rooms.Where(room => room.Id == round.RoomId)
+                .Select(room => room.Configuration.RoundDuration).SingleAsync(cancellationToken);
+            round.ConfirmPreview(workerTime!.Value, duration);
+        }
+        var review = autoConfirm ? null : update(round);
         var completed = !wasCompleted && round.ReviewCompletedAt.HasValue;
         var scoreDue = round.ReviewCompletedAt.HasValue && !round.ScoredAt.HasValue && (completed || workerTime.HasValue);
         var submitted = pending.SingleOrDefault(s => s.SubmittedAt.HasValue);
         // A last submission and the resulting review are a single public state change.
-        if (review is not null || submitted is not null || scoreDue)
+        if (autoConfirm || review is not null || submitted is not null || scoreDue)
         {
             var changed = await database.Rooms
                 .Where(r => r.Id == round.RoomId && EF.Property<int>(r, RoomMapping.Version) < int.MaxValue)
@@ -113,6 +120,8 @@ public sealed class RoundStore(DbContextOptions<CategoriesDbContext> options) : 
 
             var version = await database.Rooms.Where(r => r.Id == round.RoomId)
                 .Select(r => EF.Property<int>(r, RoomMapping.Version)).SingleAsync(cancellationToken);
+            if (autoConfirm)
+                Enqueue(nameof(RoundStarted), new RoundStarted(round.RoomId, round.Id, version), round.StartedAt);
             if (submitted is not null)
             {
                 var answers = new AnswersSubmitted(round.RoomId, round.Id, submitted.MemberId, version);

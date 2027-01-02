@@ -45,14 +45,24 @@ public sealed partial class RoomStore
             var languages = await ReadLanguagesAsync(cancellationToken);
             var language = languages.SingleOrDefault(item => item.Locale == selection.Locale)
                 ?? throw new ApplicationRequestException(ApplicationRequestFailure.Invalid, "Choose a supported game language.");
-            return await CreateRoomAsync(participantId, RoomConfiguration.Create(language, selection), cancellationToken);
+            RoomConfiguration configuration;
+            try
+            {
+                configuration = RoomConfiguration.Create(language, selection);
+            }
+            catch (ArgumentException)
+            {
+                throw new ApplicationRequestException(ApplicationRequestFailure.Invalid,
+                    "Choose a non-empty set of letters from the current alphabet.", ApplicationErrorCodes.InvalidRoomConfiguration);
+            }
+            return await CreateRoomAsync(participantId, configuration, cancellationToken);
         }, cancellationToken, receipt => LegacyCreateRequestAsync(selection, receipt, cancellationToken),
             createsRoom: true);
     }
 
     private async Task<object?> LegacyCreateRequestAsync(RoomSelection selection, RoomView receipt, CancellationToken token)
     {
-        if (receipt.Alphabet is not null || receipt.Columns is null || receipt.GameLanguage != selection.Locale) return null;
+        if (selection.ExcludedLetters is not null || selection.PreviewLetters || receipt.Alphabet is not null || receipt.Columns is null || receipt.GameLanguage != selection.Locale) return null;
         // Before the catalog, the request hash used the resolved defaults in their original property order.
         var keys = await database.Set<DefaultCategory>().OrderBy(c => c.SortOrder).Select(c => c.Id).ToArrayAsync(token);
         if (selection.Columns is null && !receipt.Columns.Select(c => c.Key).SequenceEqual(keys)) return null;
@@ -252,11 +262,13 @@ public sealed partial class RoomStore
             review = CurrentReview.FromRound(round, active, memberId, label, clock.GetUtcNow());
         }
 
+        if (round.IsPreviewing)
+            await RestoreDrawnLettersAsync(room, cancellationToken);
         return new RoomRoundView(round.Id, saved.Number, round.Letter, round.StartedAt, round.EndsAt,
-            round.ReviewCompletedAt is null && review is null ? submission?.Answers.ToArray() ?? [] : null, review, submission?.SubmittedAt,
+            !round.IsPreviewing && round.ReviewCompletedAt is null && review is null ? submission?.Answers.ToArray() ?? [] : null, review, submission?.SubmittedAt,
             round.Submissions.Where(s => s.SubmittedAt.HasValue).Select(s => s.MemberId).ToArray(),
             round.ReviewCompletedAt.HasValue,
             round.ScoredAt.HasValue ? await ScoreStore.ReadAsync(database, round, room.Configuration.GameLanguage, cancellationToken) : null,
-            WaitingForNext: submission is null);
+            WaitingForNext: submission is null, IsPreviewing: round.IsPreviewing, CanRedraw: round.CanRedraw(room, clock.GetUtcNow()));
     }
 }

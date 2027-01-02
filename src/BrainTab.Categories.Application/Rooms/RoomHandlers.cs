@@ -7,14 +7,15 @@ namespace BrainTab.Categories.Application.Rooms;
 public sealed class CreateRoomHandler(ICurrentParticipant current, IRoomStore rooms)
 {
     public Task<RoomView> HandleAsync(Guid commandId, int? capacity, int? seconds,
-        IReadOnlyList<RoomColumn>? columns, string? gameLanguage, CancellationToken cancellationToken)
+        IReadOnlyList<RoomColumn>? columns, string? gameLanguage, CancellationToken cancellationToken,
+        IReadOnlyList<string>? excludedLetters = null, bool previewLetters = false)
     {
         var participantId = RoomRequest.RequireParticipant(current);
         RoomSelection selection;
         try
         {
             selection = new RoomSelection(capacity ?? RoomConfiguration.DefaultPlayerCapacity,
-                columns, seconds is int duration ? TimeSpan.FromSeconds(duration) : null, gameLanguage);
+                columns, seconds is int duration ? TimeSpan.FromSeconds(duration) : null, gameLanguage, excludedLetters, previewLetters);
         }
         catch (ArgumentException)
         {

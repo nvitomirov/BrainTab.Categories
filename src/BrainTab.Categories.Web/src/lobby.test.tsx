@@ -63,6 +63,16 @@ it('loads a new game locale from the catalog and keeps the room alphabet indepen
   expect(catalogRequest).toHaveBeenCalledTimes(1);
 });
 
+it('omits excluded Serbian letters from room creation without splitting digraphs', async () => {
+  const request = visit('/create', Response.json({ snapshot: room, mock: false }), Response.json(room));
+  await screen.findByRole('radio', { name: 'Srpski' });
+  fireEvent.click(screen.getByRole('button', { name: /^Ć$/ }));
+  fireEvent.click(screen.getByRole('button', { name: /^Lj$/ }));
+  fireEvent.click(screen.getByText('Napravi sobu'));
+  await waitFor(() => expect(request.mock.calls.length).toBeGreaterThanOrEqual(3));
+  expect(JSON.parse(request.mock.calls[2][1].body).configuration.excludedLetters).toEqual(['Ć', 'Lj']);
+});
+
 it('allows retrying a failed game catalog load before creating the room', async () => {
   catalogRequest.mockResolvedValueOnce(Response.json([], { status: 503 }));
   visit('/create');
@@ -300,7 +310,7 @@ it('reuses category identities and sends exactly the visible selection in order'
   add(' Čaj ');
   fireEvent.click(screen.getByText('Čaj'));
   add('c\u030Caj');
-  const visible = screen.getAllByRole('button', { pressed: true });
+  const visible = screen.getAllByRole('button', { pressed: true }).filter(button => button.closest('[role=group][aria-label=Kategorije]'));
   expect(visible.map(button => button.textContent?.replace('check', '').trim()))
     .toEqual(['Grad', 'Država', 'Planina', 'Životinja', 'Biljka', 'Predmet', 'Ime', 'Čaj']);
   request.mockRejectedValueOnce(new TypeError('connection lost'));
@@ -613,6 +623,15 @@ const round = {
 const active = { ...room, phase: 'answering', stateVersion: 3, members: [host, guest], round };
 const receipt = { roundId: round.roundId, roomCode: room.roomCode, stateVersion: 4, submitted: true,
   submittedAt: new Date().toISOString(), phase: 'answering', mock: false };
+
+it('shows a shared preview with host-only confirmation and no answer inputs', async () => {
+  visit('/room/ABC123', Response.json({ ...active, phase: 'preview', round: {
+    ...round, myAnswers: null, canRedraw: true,
+  } }));
+  await screen.findByRole('button', { name: 'Potvrdi slovo' });
+  expect(screen.getByRole('button', { name: 'Izvuci drugo slovo' })).toBeTruthy();
+  expect(screen.queryByRole('textbox')).toBeNull();
+});
 
 it('changes language during a round without restarting the room or losing the unsent answer', async () => {
   const request = visit('/room/ABC123', Response.json(active));

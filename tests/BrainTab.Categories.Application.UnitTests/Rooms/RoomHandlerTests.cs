@@ -73,6 +73,9 @@ public sealed class RoomHandlerTests
             Func<Room, StartGameResult> start, CancellationToken cancellationToken)
             => throw new AssertionException("Unexpected game start.");
 
+        public Task<RoomView> ChangeLetterPreviewAsync(Guid participantId, string code, Guid roundId, Guid commandId, bool redraw, CancellationToken token)
+            => throw new AssertionException("Unexpected letter preview.");
+
         public Task<ContinueRoundResult> ContinueAsync(Guid participantId, string code, Guid roundId, Guid commandId, CancellationToken token)
             => throw new AssertionException("Unexpected continuation.");
 

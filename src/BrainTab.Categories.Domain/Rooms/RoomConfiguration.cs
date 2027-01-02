@@ -27,16 +27,18 @@ public sealed class RoomConfiguration
     }
 
     private RoomConfiguration(int playerCapacity, IEnumerable<RoomColumn> columns, TimeSpan roundDuration,
-        string gameLanguage, IReadOnlyList<string> alphabet)
+        string gameLanguage, IReadOnlyList<string> alphabet, bool previewLetters)
         : this()
     {
         GameLanguage = gameLanguage;
+        PreviewLetters = previewLetters;
         _alphabet = alphabet.ToArray();
         PlayerCapacity = playerCapacity;
         _columns.AddRange(columns);
         RoundDuration = roundDuration;
     }
 
+    public bool PreviewLetters { get; private set; }
     public int PlayerCapacity { get; private set; }
     public string GameLanguage { get; private set; } = null!;
     public IReadOnlyList<string> Alphabet => Array.AsReadOnly(_alphabet);
@@ -53,12 +55,18 @@ public sealed class RoomConfiguration
         // Clients omitting the language could use built-in IDs with their own labels.
         var selected = selection.GameLanguage is null ? columns :
             columns.Select(column => language.Columns.FirstOrDefault(c => c.Key == column.Key) ?? column);
+        var exclusions = selection.ExcludedLetters ?? [];
+        if (exclusions.Any(letter => !language.Alphabet.Contains(letter, StringComparer.Ordinal)))
+            throw new ArgumentException("Choose excluded letters from the current alphabet.", nameof(selection));
+        var alphabet = language.Alphabet.Except(exclusions, StringComparer.Ordinal).ToArray();
+        if (alphabet.Length == 0)
+            throw new ArgumentException("At least one letter must remain.", nameof(selection));
         return new RoomConfiguration(selection.PlayerCapacity, selected, selection.RoundDuration,
-            language.Locale, language.Alphabet);
+            language.Locale, alphabet, selection.PreviewLetters);
     }
 
     internal RoomConfiguration Copy()
-        => new(PlayerCapacity, Columns.Select(column => column with { }), RoundDuration, GameLanguage, Alphabet);
+        => new(PlayerCapacity, Columns.Select(column => column with { }), RoundDuration, GameLanguage, Alphabet, PreviewLetters);
 
     internal static void Validate(int playerCapacity, IReadOnlyList<RoomColumn>? columns, TimeSpan roundDuration)
     {

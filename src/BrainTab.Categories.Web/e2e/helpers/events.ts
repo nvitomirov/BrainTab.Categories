@@ -13,12 +13,12 @@ export function startedRounds(frames: string[]): string[] {
 
 type Start = { roomId: string; roundId: string; roomVersion: number };
 
-export function firstStartReceipt(frames: { at: number; payload: string }[], target: Start) {
+export function firstStartReceipt(frames: { at: number; payload: string }[], target: Start, eventType: 'GameStarted' | 'RoundStarted' = 'GameStarted') {
   for (const frame of frames) {
     for (const message of frame.payload.split('\x1e')) {
       if (!message) continue;
       const event = JSON.parse(message);
-      if (event.type !== 1 || event.target !== 'GameStarted') continue;
+      if (event.type !== 1 || event.target !== eventType) continue;
       const start = event.arguments[0];
       if (start.roomId === target.roomId && start.roundId === target.roundId &&
           start.roomVersion === target.roomVersion) return frame.at;
@@ -38,7 +38,7 @@ export function observedDelivery(
 }
 
 export function roundEventOrigin(endsAt: string, seconds: number, epoch: number, before: number, after: number) {
-  // GameStore writes firstRound.StartedAt as outbox OccurredAt. The runner
+  // GameStore or the preview-confirmation command writes StartedAt as outbox OccurredAt. The runner
   // and disposable API container use the same host clock. JSON dates lose
   // fractions of a millisecond, so round the bounds outwards.
   const origin = Date.parse(endsAt) - seconds * 1000 - epoch;

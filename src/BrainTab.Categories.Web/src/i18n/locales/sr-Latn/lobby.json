@@ -1,4 +1,10 @@
 {
+  "letterPreview": "Potvrda slova",
+  "letterPreviewConfirm": "Potvrdi slovo",
+  "letterPreviewRedraw": "Izvuci drugo slovo",
+  "letterPreviewWait": "Sačekaj potvrdu domaćina. Vreme za unos počinje nakon potvrde.",
+  "letterPreviewAuto": "Automatski početak za {{seconds}} s.",
+  "letterPreviewExpired": "Čekamo da server pokrene rundu.",
   "options": "Opcije sobe",
   "everyone": "Za sve igrače",
   "leaveShort": "Napusti",

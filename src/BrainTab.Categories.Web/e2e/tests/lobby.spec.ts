@@ -62,7 +62,21 @@ test('E2E-10 @smoke starts the same round for both players', async ({ host, gues
   await guest.join(roomCode);
   const started = host.response('POST', '/api/rooms/' + roomCode + '/start');
   await host.button('Pokreni rundu').click();
-  const { snapshot } = await (await started).json();
+  const preview = (await (await started).json()).snapshot;
+  expect(preview.phase).toBe('preview');
+  for (const player of [host, guest]) {
+    await expect(player.page.getByRole('heading', { name: 'Potvrda slova' })).toBeVisible();
+    await expect(player.page.getByRole('textbox')).toHaveCount(0);
+  }
+  await expect(guest.button('Potvrdi slovo')).toHaveCount(0);
+  const redrawn = host.response('POST', '/api/rooms/' + roomCode + '/rounds/' + preview.round.roundId + '/letter-preview');
+  await host.button('Izvuci drugo slovo').click();
+  const replacement = (await (await redrawn).json()).snapshot;
+  expect(replacement.round.letter).not.toBe(preview.round.letter);
+  await expect(guest.page.getByText(replacement.round.letter, { exact: true })).toBeVisible();
+  await expect(host.button('Izvuci drugo slovo')).toHaveCount(0);
+  const snapshot = await host.confirmLetter(roomCode, preview.round.roundId);
+  if (!snapshot.round) throw new Error('Missing confirmed round');
   expect(snapshot.phase).toBe('answering');
   expect(snapshot.round.number).toBe(1);
   for (const player of [host, guest]) {

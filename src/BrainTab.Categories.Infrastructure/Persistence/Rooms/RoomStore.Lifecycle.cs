@@ -40,8 +40,18 @@ public sealed partial class RoomStore
             Payload = JsonSerializer.Serialize(new { type, roomId = room.Id, memberId, roomVersion = version, connectionId })
         });
 
-    private async Task<Guid> StartNextAsync(Room room, Round current, int version, DateTimeOffset now, CancellationToken token)
+    private async Task<(bool Advanced, Guid? NextRoundId)> AdvanceAfterResultsAsync(Room room, Round current, int version, DateTimeOffset now, CancellationToken token)
     {
+        await RestoreDrawnLettersAsync(room, token);
+        if (room.RemainingLetters().Count == 0)
+        {
+            room.Finish(room.HostMemberId);
+            database.OnGameCommit(GameTelemetry.RecordGameCompleted);
+            await SaveRoomAsync(room, version, token);
+            Notice("GameFinished", room, version, room.HostMemberId);
+            return (true, null);
+        }
+        if (!room.CanContinue) return (false, null);
         var next = Round.Start(room, now);
         var number = database.Entry(current).Property<int>(RoundMapping.Number).CurrentValue;
         database.Rounds.Add(next).Property<int>(RoundMapping.Number).CurrentValue = checked(number + 1);
@@ -49,10 +59,20 @@ public sealed partial class RoomStore
             .ExecuteUpdateAsync(set => set.SetProperty(m => m.ReadyForNext, false), token);
         database.OutboxMessages.Add(new OutboxMessage
         {
-            Id = Guid.NewGuid(), EventType = "RoundStarted", OccurredAt = now,
-            Payload = JsonSerializer.Serialize(new { roomId = room.Id, roundId = next.Id, roomVersion = version })
+            Id = Guid.NewGuid(), EventType = next.IsPreviewing ? "RoomLifecycle" : "RoundStarted", OccurredAt = now,
+            Payload = next.IsPreviewing
+                ? JsonSerializer.Serialize(new { type = "RoundPreviewChanged", roomId = room.Id, memberId = room.HostMemberId, roomVersion = version })
+                : JsonSerializer.Serialize(new { roomId = room.Id, roundId = next.Id, roomVersion = version })
         });
-        return next.Id;
+        return (true, next.Id);
+    }
+
+    private async Task RestoreDrawnLettersAsync(Room room, CancellationToken token)
+    {
+        var letters = await database.Rounds.Where(round => round.RoomId == room.Id)
+            .Select(round => new { round.Letter, round.DiscardedLetter }).ToArrayAsync(token);
+        room.RestoreDrawnLetters(letters.SelectMany(item => item.DiscardedLetter is null
+            ? new[] { item.Letter } : new[] { item.Letter, item.DiscardedLetter }));
     }
 
     private Task<Round?> LatestAsync(Guid roomId, CancellationToken token) =>
@@ -106,6 +126,7 @@ public sealed partial class RoomStore
         }
         else if (wasPlaying && await LatestAsync(room.Id, token) is { } current)
         {
+            if (current.IsPreviewing) current.RemovePreviewParticipant(member.Id);
             if (current.Phase == RoundPhase.Answering && now < current.EndsAt &&
                 current.Submissions.Any(s => s.MemberId == member.Id && !s.SubmittedAt.HasValue))
             {
@@ -117,8 +138,8 @@ public sealed partial class RoomStore
                         Payload = JsonSerializer.Serialize(review with { RoomVersion = version }, JsonSerializerOptions.Web)
                     });
             }
-            if (current.ScoredAt.HasValue && room.CanContinue && Waiting(room).Length == 0)
-                await StartNextAsync(room, current, version, now, token);
+            if (current.ScoredAt.HasValue && room.Status == RoomStatus.InGame && Waiting(room).Length == 0)
+                await AdvanceAfterResultsAsync(room, current, version, now, token);
         }
     }
 }

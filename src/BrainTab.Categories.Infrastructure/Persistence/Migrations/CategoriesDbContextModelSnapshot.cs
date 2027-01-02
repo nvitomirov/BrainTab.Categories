@@ -158,9 +158,19 @@ namespace BrainTab.Categories.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<string>("DiscardedLetter")
+                        .HasColumnType("text")
+                        .HasColumnName("discarded_letter");
+
                     b.Property<DateTimeOffset>("EndsAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("ends_at");
+
+                    b.Property<bool>("IsPreviewing")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_previewing");
 
                     b.Property<string>("Letter")
                         .IsRequired()
@@ -479,6 +489,12 @@ namespace BrainTab.Categories.Infrastructure.Persistence.Migrations
                             b1.Property<int>("PlayerCapacity")
                                 .HasColumnType("integer")
                                 .HasColumnName("player_capacity");
+
+                            b1.Property<bool>("PreviewLetters")
+                                .ValueGeneratedOnAdd()
+                                .HasColumnType("boolean")
+                                .HasDefaultValue(false)
+                                .HasColumnName("preview_letters");
 
                             b1.Property<long>("RoundDuration")
                                 .HasColumnType("bigint")

@@ -11,7 +11,7 @@ import { categoryLabels, categoryNameKey } from '../shared/categoryLabels';
 interface CreateRoomScreenProps {
   languages: LanguageOption[];
   onBack: () => void;
-  onCreateRoom: (maxSeats: number, roundDurationSec: number, columns: RoomColumn[], gameLanguage: GameLanguage) => void;
+  onCreateRoom: (maxSeats: number, roundDurationSec: number, columns: RoomColumn[], gameLanguage: GameLanguage, exclusions: string[]) => void;
   serverError: string | null;
 }
 
@@ -33,6 +33,14 @@ export const CreateRoomScreen: React.FC<CreateRoomScreenProps> = ({
   const { i18n } = useTranslation();
   const [chosenLanguage, setChosenLanguage] = useState<GameLanguage | null>(null);
   const language = languages.find(item => item.locale === (chosenLanguage ?? i18n.resolvedLanguage)) ?? languages[0];
+  const [excludedByLocale, setExcludedByLocale] = useState<Record<string, string[]>>({});
+  const excluded = language.alphabet.filter(letter => excludedByLocale[language.locale]?.includes(letter));
+  const toggleLetter = (letter: string) => {
+    const current = excluded;
+    if (!current.includes(letter) && current.length === language.alphabet.length - 1) return;
+    setExcludedByLocale(prev => ({ ...prev, [language.locale]: current.includes(letter)
+      ? current.filter(item => item !== letter) : [...current, letter] }));
+  };
   const [custom, setCustom] = useState<RoomColumn[]>([]);
   const [selected, setSelected] = useState(() => language.columns.map(c => c.id));
   const allCategories = [...language.columns, ...custom];
@@ -67,7 +75,7 @@ export const CreateRoomScreen: React.FC<CreateRoomScreenProps> = ({
     }
     setValidationError(false);
     const columns = allCategories.filter(category => selected.includes(category.id));
-    onCreateRoom(seats, durationSec, columns, language.locale);
+    onCreateRoom(seats, durationSec, columns, language.locale, excluded);
   };
 
   const errorMessage = validationError ? t('lobby:chooseCategory') : serverError;
@@ -88,7 +96,7 @@ export const CreateRoomScreen: React.FC<CreateRoomScreenProps> = ({
 
       <main className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-6 flex-1 items-start">
         <article className="min-w-0 py-4 sm:px-4 flex flex-col gap-6">
-          <GameLanguageField languages={languages} value={language} onSelect={setChosenLanguage} />
+          <GameLanguageField languages={languages} value={language} onSelect={setChosenLanguage} excluded={excluded} onToggleLetter={toggleLetter} />
           <div className="border-t border-outline-variant" />
 
           <div className="flex items-center justify-between gap-4 flex-wrap">
@@ -169,7 +177,7 @@ export const CreateRoomScreen: React.FC<CreateRoomScreenProps> = ({
             </span>
           </div>
 
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-2" role="group" aria-label={t('lobby:categories')}>
             {allCategories.map(({ id, name }) => {
               const active = selected.includes(id);
               return (

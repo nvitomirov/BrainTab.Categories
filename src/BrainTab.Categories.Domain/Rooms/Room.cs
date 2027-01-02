@@ -6,6 +6,7 @@ public sealed class Room
 {
     private const int MinimumPlayersToStart = 2;
 
+    private readonly HashSet<string> _drawnLetters = new(StringComparer.Ordinal);
     private readonly List<RoomMember> _members = [];
     private readonly List<PlayerJoined> _playerJoinedEvents = [];
 
@@ -34,6 +35,20 @@ public sealed class Room
     public IReadOnlyList<PlayerJoined> PlayerJoinedEvents { get; }
     public int PlayerCapacity => Configuration.PlayerCapacity;
     public int PlayerCount => Members.Count(m => m.LeftAt is null);
+    // The store restores the historical letters under the room lock before a subsequent draw.
+    public IReadOnlyList<string> RemainingLetters() => Configuration.Alphabet.Where(letter => !_drawnLetters.Contains(letter)).ToArray();
+
+    public void RestoreDrawnLetters(IEnumerable<string> letters)
+    {
+        _drawnLetters.UnionWith(letters);
+    }
+
+    internal void ReserveLetter(string letter)
+    {
+        if (!_drawnLetters.Add(letter))
+            throw new InvalidOperationException("This letter has already been drawn in this room.");
+    }
+
     public bool CanContinue => Status == RoomStatus.InGame && PlayerCount >= MinimumPlayersToStart;
 
     public void Leave(Guid memberId, DateTimeOffset now)

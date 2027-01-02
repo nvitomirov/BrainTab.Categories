@@ -28,14 +28,15 @@ function Alphabet({ letters }: { letters: string[] }) {
   </span>;
 }
 
-export function GameLanguageField({ languages, value, onSelect }: {
+export function GameLanguageField({ languages, value, onSelect, excluded = [], onToggleLetter }: {
   languages: LanguageOption[]; value: LanguageOption; onSelect: (locale: string) => void;
+  excluded?: string[]; onToggleLetter?: (letter: string) => void;
 }) {
   return <fieldset className="min-w-0" aria-describedby="game-language-help">
     <legend className="w-full">
       <span className="flex items-center justify-between gap-gutter-sm flex-wrap">
         <span className="font-title text-title-md text-on-surface">{t('lobby:gameLanguage')}</span>
-        <Alphabet letters={value.alphabet} />
+        <Alphabet letters={value.alphabet.filter(letter => !excluded.includes(letter))} />
       </span>
     </legend>
     <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-gutter-sm mt-gutter-sm">
@@ -54,6 +55,20 @@ export function GameLanguageField({ languages, value, onSelect }: {
     <p id="game-language-help" className="mt-gutter-sm font-body text-body-md text-on-surface-variant">
       {t('lobby:gameLanguageHelp')}
     </p>
+    {onToggleLetter && <div className="mt-3">
+      <p className="font-label text-label-lg">{t('lobby:allowedLetters')}</p>
+      <div className="flex flex-wrap gap-2 mt-2">
+        {value.alphabet.map(letter => {
+          const active = !excluded.includes(letter);
+          return <button type="button" key={letter} aria-pressed={active}
+            disabled={active && excluded.length === value.alphabet.length - 1}
+            onClick={() => onToggleLetter(letter)}
+            className={`rounded-full border px-3 py-2 min-w-10 ${active ? 'border-tertiary bg-pastel-mint' : 'border-outline-variant line-through'}`}>
+            {letter}
+          </button>;
+        })}
+      </div>
+    </div>}
   </fieldset>;
 }
 

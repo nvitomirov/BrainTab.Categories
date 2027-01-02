@@ -19,6 +19,8 @@ internal sealed class RoundMapping : IEntityTypeConfiguration<Round>
         entity.Property(round => round.RoomId).HasColumnName("room_id");
         entity.Property<int>(Number).HasColumnName("round_number");
         entity.Property(round => round.Letter).HasColumnName("letter").IsRequired();
+        entity.Property(round => round.DiscardedLetter).HasColumnName("discarded_letter");
+        entity.Property(round => round.IsPreviewing).HasColumnName("is_previewing").HasDefaultValue(false);
         entity.Property(round => round.StartedAt)
             .HasColumnName("started_at")
             .HasConversion(timestamp => timestamp.ToUniversalTime(), timestamp => timestamp);

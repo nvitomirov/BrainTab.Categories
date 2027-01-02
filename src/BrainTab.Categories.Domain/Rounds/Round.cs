@@ -6,6 +6,9 @@ namespace BrainTab.Categories.Domain.Rounds;
 public sealed class Round
 {
     public string Letter { get; private set; } = null!;
+    public string? DiscardedLetter { get; private set; }
+    public bool IsPreviewing { get; private set; }
+    private static readonly TimeSpan PreviewDuration = TimeSpan.FromSeconds(15);
 
     private readonly List<RoundSubmission> _submissions = [];
     private readonly List<RoundCategory> _categories = [];
@@ -22,8 +25,8 @@ public sealed class Round
 
     public Guid Id { get; private set; } = Guid.NewGuid();
     public Guid RoomId { get; }
-    public DateTimeOffset StartedAt { get; }
-    public DateTimeOffset EndsAt { get; }
+    public DateTimeOffset StartedAt { get; private set; }
+    public DateTimeOffset EndsAt { get; private set; }
     public TimeSpan ReviewDuration => TimeSpan.FromTicks(ReviewDurationTicks);
     public IReadOnlyList<RoundCategory> Categories => _categories.AsReadOnly();
     public IReadOnlyList<RoundSubmission> Submissions => _submissions.AsReadOnly();
@@ -41,8 +44,36 @@ public sealed class Round
 
     public void Admit(Guid memberId, DateTimeOffset now)
     {
-        if (Phase == RoundPhase.Answering && now < EndsAt && !_submissions.Any(s => s.MemberId == memberId))
+        if ((IsPreviewing || Phase == RoundPhase.Answering && now < EndsAt) && !_submissions.Any(s => s.MemberId == memberId))
             _submissions.Add(new RoundSubmission(memberId));
+    }
+
+    public void RemovePreviewParticipant(Guid memberId)
+    {
+        if (IsPreviewing) _submissions.RemoveAll(submission => submission.MemberId == memberId);
+    }
+
+    public bool CanRedraw(Room room, DateTimeOffset now) =>
+        IsPreviewing && DiscardedLetter is null && now < EndsAt && room.RemainingLetters().Count > 0;
+
+    public void Redraw(Room room, DateTimeOffset now)
+    {
+        if (!CanRedraw(room, now))
+            throw new InvalidOperationException("No redraw is available.");
+        var remaining = room.RemainingLetters();
+        var next = remaining[System.Security.Cryptography.RandomNumberGenerator.GetInt32(remaining.Count)];
+        room.ReserveLetter(next);
+        DiscardedLetter = Letter;
+        Letter = next;
+    }
+
+    public void ConfirmPreview(DateTimeOffset now, TimeSpan roundDuration)
+    {
+        if (!IsPreviewing) throw new InvalidOperationException("Letter preview is closed.");
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(roundDuration, TimeSpan.Zero);
+        IsPreviewing = false;
+        StartedAt = now;
+        EndsAt = now + roundDuration;
     }
 
     public void MarkScored(DateTimeOffset now)
@@ -54,7 +85,7 @@ public sealed class Round
 
     public DateTimeOffset? ReviewEndsAt { get; private set; }
     public DateTimeOffset? ReviewCompletedAt { get; private set; }
-    public RoundPhase Phase => ReviewCompletedAt.HasValue ? RoundPhase.ReviewCompleted
+    public RoundPhase Phase => IsPreviewing ? RoundPhase.Preview : ReviewCompletedAt.HasValue ? RoundPhase.ReviewCompleted
         : _review is null ? RoundPhase.Answering : RoundPhase.Reviewing;
 
     public RoundReviewStarted? GetCurrentReview() => ReviewCompletedAt.HasValue ? null : _review;
@@ -62,7 +93,8 @@ public sealed class Round
     public static Round Start(Room room, DateTimeOffset startedAt)
     {
         ArgumentNullException.ThrowIfNull(room);
-        var alphabet = room.Configuration.Alphabet;
+        var alphabet = room.RemainingLetters();
+        if (alphabet.Count == 0) throw new InvalidOperationException("No letters remain.");
         var index = System.Security.Cryptography.RandomNumberGenerator.GetInt32(alphabet.Count);
         return Start(room, startedAt, alphabet[index]);
     }
@@ -81,10 +113,13 @@ public sealed class Round
 
         var round = Start(room.Id, startedAt, room.Configuration.RoundDuration);
         round.Letter = letter;
+        round.IsPreviewing = room.Configuration.PreviewLetters;
+        if (round.IsPreviewing) round.EndsAt = startedAt + PreviewDuration;
         round.ReviewDurationTicks = room.Configuration.ReviewDurationPerCategory.Ticks;
         round._categories.AddRange(room.Columns.Select((column, position) => new RoundCategory(column.Key, position)));
         round._submissions.AddRange(room.Members.Where(m => !m.LeftAt.HasValue).Select(member => new RoundSubmission(member.Id)));
 
+        room.ReserveLetter(letter);
         return round;
     }
 

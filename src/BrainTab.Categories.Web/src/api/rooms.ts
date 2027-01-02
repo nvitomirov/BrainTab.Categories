@@ -34,12 +34,12 @@ const round = z.object({
   roundId: id, number: z.int().positive(), letter: id, endsAt: z.iso.datetime({ offset: true }),
   submittedAt: z.iso.datetime({ offset: true }).nullable(),
   myAnswers: z.array(z.object({ columnId: id, answer: z.string() })).nullable(),
-  waitingForNext: z.boolean().default(false), activeColumnId: id.nullish(), review: review.nullable(), results: results.nullish(),
+  waitingForNext: z.boolean().default(false), canRedraw: z.boolean().default(false), activeColumnId: id.nullish(), review: review.nullable(), results: results.nullish(),
 });
 export type ActiveRound = z.infer<typeof round>;
 const snapshot = z.object({
   roomId: id, roomCode: z.string().regex(codePattern), invitationPath: id,
-  stateVersion: z.int().positive(), phase: z.enum(['lobby', 'answering', 'reviewing', 'results', 'finished']), round: round.nullable(),
+  stateVersion: z.int().positive(), phase: z.enum(['lobby', 'answering', 'reviewing', 'results', 'finished', 'preview']), round: round.nullable(),
   currentPlayerId: id, hostPlayerId: id, mock: z.literal(false),
   configuration: z.object({
     gameLanguage: id.default('sr-Latn'), alphabet: alphabet.nullish(),
@@ -64,6 +64,8 @@ const snapshot = z.object({
   if (myAnswers?.some(answer => !columns.has(answer.columnId))) return false;
   const noReview = review === null && activeColumnId == null;
   switch (phase) {
+    case 'preview':
+      return noReview && !results && myAnswers === null && !waitingForNext;
     case 'answering':
       return noReview && !results && !waitingForNext && myAnswers !== null;
     case 'reviewing':
@@ -96,9 +98,9 @@ function checkCode(code: string) {
   if (!codePattern.test(code)) throw new ApiError(0, 'INVALID_CODE');
 }
 
-export function prepareCreateRoom(playerCapacity: number, roundDurationSeconds: number, columns: RoomColumn[], gameLanguage: GameLanguage) {
+export function prepareCreateRoom(playerCapacity: number, roundDurationSeconds: number, columns: RoomColumn[], gameLanguage: GameLanguage, excludedLetters?: string[]) {
   const options = post({
-    commandId: crypto.randomUUID(), configuration: { playerCapacity, roundDurationSeconds, columns, gameLanguage },
+    commandId: crypto.randomUUID(), configuration: { playerCapacity, roundDurationSeconds, columns, gameLanguage, ...(excludedLetters ? { excludedLetters, previewLetters: true } : {}) },
   });
   return async () => (await request('createRoom', '/rooms', command, options)).snapshot;
 }
@@ -128,6 +130,13 @@ export async function startRound(code: string, commandId: string): Promise<Room>
     command.refine(data => data.snapshot.roomCode === code && !!data.snapshot.round), post({ commandId }),
     (date, elapsedMs) => { clock = sampleClock(date, elapsedMs); });
   return { ...result.snapshot, clock };
+}
+
+export async function changeLetterPreview(code: string, roundId: string, commandId: string, redraw: boolean) {
+  const result = await request('changeLetterPreview', '/rooms/' + code + '/rounds/' + roundId + '/letter-preview',
+    command.refine(data => data.snapshot.roomCode === code && data.snapshot.round?.roundId === roundId),
+    post({ commandId, redraw }));
+  return result.snapshot;
 }
 
 export function saveAnswer(code: string, roundId: string, columnId: string, answer: string, commandId: string) {

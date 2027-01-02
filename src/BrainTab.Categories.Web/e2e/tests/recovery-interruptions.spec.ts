@@ -6,9 +6,8 @@ test('FE-12 recovers a lost save response and rejects the displaced tab', async 
   const room = await host.createRoom(2, true);
   await guest.followInvitation(room, 'Boris');
 
-  const started = host.response('POST', '/api/rooms/' + room.roomCode + '/start');
-  await host.button('Pokreni rundu').click();
-  const { snapshot } = await (await started).json();
+  const snapshot = await host.startAndConfirm(room.roomCode);
+  if (!snapshot.round) throw new Error('Missing confirmed round');
   const ana = new RoundPage(host, room);
   const boris = new RoundPage(guest, room);
   await Promise.all([ana.expectRound(1, snapshot.round), boris.expectRound(1, snapshot.round)]);

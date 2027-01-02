@@ -80,7 +80,7 @@ for (const language of ['sr-Latn', 'en'] as const) {
       await inspect(page, 'Create');
       for (let i = 0; i < 4; i++) await host.button('Povećaj broj mesta').click();
       await page.getByRole('slider').press('Home');
-      const checked = page.locator('button[aria-pressed="true"]');
+      const checked = page.getByRole('group', { name: language === 'en' ? 'Categories' : 'Kategorije' }).locator('button[aria-pressed="true"]');
       for (let i = await checked.count() - 1; i >= 3; i--) await checked.nth(i).click();
       await expect(checked).toHaveCount(3);
       const created = host.response('POST', '/api/rooms');
@@ -113,9 +113,7 @@ for (const language of ['sr-Latn', 'en'] as const) {
       }
       await expect(page.getByText(language === 'en' ? '8 / 8 seats taken' : '8 / 8 mesta popunjeno')).toBeVisible();
       await inspect(page, 'Lobby');
-      const started = host.response('POST', '/api/rooms/' + room.roomCode + '/start');
-      await host.button('Pokreni rundu').click();
-      expect((await started).ok()).toBe(true);
+      await host.startAndConfirm(room.roomCode);
       const round = new RoundPage(host, room);
       await round.waitForRound(1);
       const snapshot = await round.snapshot();

@@ -27,21 +27,26 @@ for (let trial = 1; trial <= trials; trial++) {
       return view.roomId === room.roomId && view.phase === 'answering';
     }));
     const started = host.response('POST', '/api/rooms/' + room.roomCode + '/start');
+    await host.button('Pokreni rundu').click();
+    const preview = (await (await started).json()).snapshot as Room;
+    expect(preview.phase).toBe('preview');
+    await expect(host.button('Potvrdi slovo')).toBeEnabled();
     const commandStart = performance.now();
-    const [response] = await Promise.all([started, host.button('Pokreni rundu').click()]);
-    const { snapshot } = await response.json();
+    const snapshot = await host.confirmLetter(room.roomCode, preview.round!.roundId);
+    if (!snapshot.round) throw new Error('Missing confirmed round');
     const commandEnd = performance.now();
     const before = roundEventOrigin(snapshot.round.endsAt, snapshot.configuration.roundDurationSeconds,
       performance.timeOrigin, commandStart, commandEnd);
-    const target = { roomId: room.roomId, roundId: snapshot.round.roundId, roomVersion: snapshot.stateVersion };
+    const confirmedRound = snapshot.round;
+    const target = { roomId: room.roomId, roundId: confirmedRound.roundId, roomVersion: snapshot.stateVersion };
     const observations = await Promise.all(recipients.map(async (player, index) => {
       await expect(player.page.getByText('Runda 1', { exact: true })).toBeVisible();
-      await expect(player.page.getByText(snapshot.round.letter, { exact: true })).toBeVisible();
+      await expect(player.page.getByText(confirmedRound.letter, { exact: true })).toBeVisible();
       await expect(player.button('Završi moj unos')).toBeEnabled();
       // Timestamp the visible committed version, not an earlier enabled control.
       await expect(player.page.locator('[data-room-version="' + target.roomVersion + '"]')).toBeVisible();
       const visibleMs = performance.now() - before;
-      const receipt = () => firstStartReceipt(player.timedFrames, target);
+      const receipt = () => firstStartReceipt(player.timedFrames, target, 'RoundStarted');
       await expect.soft.poll(receipt).toBeDefined();
       const at = receipt();
       const view = await (await reads[index]).json() as Room;
@@ -64,7 +69,7 @@ for (let trial = 1; trial <= trials; trial++) {
       }
       return { ...observation, acknowledgementMs };
     }));
-    const report = { trial, clock: 'shared host', origin: 'round start', expected: recipients.length,
+    const report = { trial, clock: 'shared host', origin: 'confirmed-letter answering transition', expected: recipients.length,
       commandWindowMs: commandEnd - commandStart, ...receiptSummary(observations.map(x => x.receiptMs)), observations };
     await info.attach('delivery.json', { body: JSON.stringify(report), contentType: 'application/json' });
     console.log('OBS-09 synthetic delivery', JSON.stringify(report));

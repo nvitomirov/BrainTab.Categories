@@ -29,6 +29,7 @@ internal sealed class RoomMapping : IEntityTypeConfiguration<Room>
         entity.OwnsOne(room => room.Configuration, configuration =>
         {
             configuration.Property<Guid>("RoomId").HasColumnName("id");
+            configuration.Property(settings => settings.PreviewLetters).HasColumnName("preview_letters").HasDefaultValue(false);
             configuration.Property(settings => settings.PlayerCapacity).HasColumnName("player_capacity");
             configuration.Property(settings => settings.GameLanguage).HasColumnName("game_language")
                 .HasDefaultValue(GameLanguage.DefaultLocale).IsRequired();

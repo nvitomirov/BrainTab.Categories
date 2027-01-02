@@ -34,7 +34,7 @@ The browser sends the cookie when reading the profile or using the persisted rev
 
 Use the session cookie from `POST /api/profile` for all room commands and reads. To create a lobby, send `POST /api/rooms` with an optional configuration. Defaults are four players, 90 seconds for entry, 15 seconds per review category, and seven columns. Choose 2–8 players and 30–300 seconds for entry. Rooms accept 1–12 columns. Custom columns need unique IDs of at most 64 Unicode scalar values and non-empty names of at most 28.
 
-Read `GET /api/game-languages` before creating a room. Each array entry contains a `locale`, its ordered `alphabet` and ordered `columns` with `id` and `name`. Send the exact locale in `configuration.gameLanguage`. Unknown or incomplete configurations return HTTP 400 on creation. Omit the field for legacy Serbian Latin behavior with the supplied labels. The server resolves built-in names by ID for language-aware clients. Give each custom column a distinct ID such as `custom-<uuid>` to preserve its name even when it matches a built-in label.
+Read `GET /api/game-languages` before creating a room. Each array entry contains a `locale`, its ordered `alphabet` and ordered `columns` with `id` and `name`. Send the exact locale in `configuration.gameLanguage`. Optionally send `configuration.excludedLetters` as distinct exact alphabet entries (including intact digraphs); the server rejects unknown letters, duplicates, and an empty remaining pool. The saved room alphabet contains only permitted letters. Unknown or incomplete configurations return HTTP 400 on creation. Omit the field for legacy Serbian Latin behavior with the supplied labels. The server resolves built-in names by ID for language-aware clients. Give each custom column a distinct ID such as `custom-<uuid>` to preserve its name even when it matches a built-in label.
 
 ### Adding a game language
 
@@ -81,7 +81,13 @@ Game commands use one-minute fixed windows per authenticated participant and ope
 
 The host calls `POST /api/rooms/{code}/start` with a body such as `{ "commandId": "8184093f-e1bb-4a57-8456-b13434aabfd0" }`. The lobby needs at least two members. A non-host receives 403. Starting alone or starting again with a new command returns 409.
 
-The transaction advances the room version once and saves the first round, its players and categories, the `GameStarted` event and the command receipt. The response includes `mock: false`, `commandId` and an entry snapshot. The round contains `roundId`, `number` (1), a random `letter`, `startedAt`, `endsAt` and an empty `myAnswers` array. Every round uses the alphabet from `snapshot.configuration.gameLanguage`. English uses A–Z and Serbian Latin includes Lj, Nj and Dž as single letters. The server computes the deadline from the room duration.
+The transaction advances the room version once and saves the first round, its players and categories, the `GameStarted` event and the command receipt. The response includes `mock: false`, `commandId` and an entry snapshot. The round contains `roundId`, `number` (1), a random `letter`, `startedAt`, `endsAt` and an empty `myAnswers` array. Every round uses the saved, filtered `snapshot.configuration.alphabet`, excluding every previous drawn letter in that room. English uses A–Z and Serbian Latin includes Lj, Nj and Dž as single letters. Legacy creation requests that omit `configuration.previewLetters` retain immediate answer entry and the server computes the deadline from the room duration.
+
+### Shared letter preview
+
+Current clients opt in through `configuration.previewLetters: true`. The start or next-round snapshot then has phase `preview`, the selected letter and a 15-second preview deadline. No answer entry or submission is permitted during this phase. Only the current host can send `POST /api/rooms/{code}/rounds/{roundId}/letter-preview` with a command UUID and `redraw: true` to draw one unused replacement, or `redraw: false` to confirm. `round.canRedraw` tells clients whether an alternative is available. Both displayed letters remain consumed. Redraw never restarts the preview timer. The server locks the room and confirms once; a repeated UUID replays the original receipt. The expiration worker confirms after the preview deadline even if the host is disconnected. Answer entry begins only upon confirmation, at which point the full shared answer duration starts. Clients refresh on `RoundPreviewChanged` or `RoundStarted` as well as the initial `GameStarted` notification. The new phase is a coordinated frontend/backend contract change: old bundles must reload before joining preview-enabled new-client rooms.
+
+The additive LetterPreview migration retains old room and round behavior with false defaults and a nullable discarded letter. All prior drawn letters are derived from persisted round rows under the room lock; no reset within the same room. A new room starts with a fresh pool.
 
 ## Live room updates
 
@@ -125,7 +131,11 @@ Only room members can read results from current and previous rounds. The endpoin
 
 Apply `TrackRoundReadiness` after `PersistRoundScores`. Send a command UUID to `POST /api/rooms/{code}/rounds/{roundId}/continue` after scoring. The server identifies the caller through the session. The response includes `waitingFor` membership IDs, `stateVersion` and a nullable `nextRoundId`. A retry with the original command ID returns the original receipt. A fresh command for a previous round returns HTTP 409.
 
-The room snapshot exposes `members[].readyForNext`. A new confirmation emits `PlayerReady` unless it starts the next round. The last confirmation creates the new numbered round with fresh submissions and emits `RoundStarted` in the same transaction. Refresh the room on either notification. Each round draws its letter independently.
+The room snapshot exposes `members[].readyForNext`. A new confirmation emits `PlayerReady` unless it starts the next round. When everyone is ready, the same locked decision is used for continuation and departure. If there are unused letters and at least two players, it creates the new numbered round with fresh submissions, emitting `RoundStarted` for immediate entry or `RoundPreviewChanged` for preview. If no letters remain, the room becomes finished and emits `GameFinished` with no new round. Refresh on those notifications. The last played round remains scored and readable.
+
+### Load-test compatibility
+
+The fixed-room endurance workload before finite alphabets assumed an unlimited sequence of rounds; an exhausted, finished room is now a valid terminal state, not a timeout. Verify small-pool exhaustion separately. For a future timed endurance run, create fresh rooms on exhaustion with the same actors, explicitly report rollover and cleanup, and label this as a different workload. Do not compare its p95 directly with the fixed-room baseline or weaken the existing target and lock guards. The OBS-09 display trial now measures the committed answering transition from a confirmed preview; keep its reported origin distinct from the previous immediate-start trial.
 
 ### Persisted review votes
 
