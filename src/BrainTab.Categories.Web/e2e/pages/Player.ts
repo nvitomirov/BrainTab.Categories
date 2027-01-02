@@ -24,7 +24,7 @@ export class Player {
     const english: Record<string, string> = {
       'Napravi sobu': 'Create a room', 'Pridruži se sobi': 'Join a room', 'Sačuvaj profil': 'Save profile',
       'Povećaj broj mesta': 'Increase the number of seats', 'Uđi u sobu': 'Join room',
-      'Pokreni rundu': 'Start round', 'Završi moj unos': 'Submit answers',
+      'Pokreni rundu': 'Start round', 'Potvrdi slovo': 'Confirm letter', 'Završi moj unos': 'Submit answers',
     };
     const label = this.language === 'en' ? english[name] ?? name : name;
     return this.page.getByRole('button', { name: label, exact: true });
@@ -61,7 +61,7 @@ export class Player {
     }
     if (shortGame) {
       await this.page.getByRole('slider').press('Home');
-      const checked = this.page.locator('button[aria-pressed="true"]');
+      const checked = this.page.getByRole('group', { name: this.language === 'en' ? 'Categories' : 'Kategorije' }).locator('button[aria-pressed="true"]');
       for (let i = await checked.count() - 1; i >= 3; i--) await checked.nth(i).click();
       await expect(checked).toHaveCount(3);
     }
@@ -73,6 +73,24 @@ export class Player {
     expect(snapshot.configuration.playerCapacity).toBe(capacity);
     await this.expectLobby(snapshot.roomCode);
     return snapshot;
+  }
+
+  async confirmLetter(roomCode: string, roundId: string) {
+    const confirmed = this.response('POST', '/api/rooms/' + roomCode + '/rounds/' + roundId + '/letter-preview');
+    await this.button('Potvrdi slovo').click();
+    const response = await confirmed;
+    expect(response.ok()).toBe(true);
+    return (await response.json()).snapshot as Room;
+  }
+
+  async startAndConfirm(roomCode: string) {
+    const started = this.response('POST', '/api/rooms/' + roomCode + '/start');
+    await this.button('Pokreni rundu').click();
+    const response = await started;
+    expect(response.ok()).toBe(true);
+    const { snapshot } = await response.json();
+    expect(snapshot.phase).toBe('preview');
+    return this.confirmLetter(roomCode, snapshot.round.roundId);
   }
 
   async followInvitation(room: Room, nickname: string) {

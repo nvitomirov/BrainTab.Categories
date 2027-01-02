@@ -101,6 +101,7 @@ static WebApplication BuildApi(WebApplicationBuilder builder, string? postgres)
         builder.Services.AddRoundReviews();
         builder.Services.AddScoped<GetRoundResultsHandler>();
         builder.Services.AddScoped<ContinueRoundHandler>();
+        builder.Services.AddScoped<BrainTab.Categories.Application.Rounds.Commands.ChangeLetterPreview.ChangeLetterPreviewHandler>();
         builder.Services.AddOutboxProcessing<PlayerReadyOutboxHandler>();
         builder.Services.AddOutboxProcessing<RoundStartedOutboxHandler>();
         builder.Services.AddOutboxProcessing<ResultsReadyOutboxHandler>();
@@ -256,6 +257,11 @@ static WebApplication BuildApi(WebApplicationBuilder builder, string? postgres)
         .Produces<RoundResults>().Produces(400).Produces(401).Produces(403).Produces(404).Produces(409).Produces(503)
         .WithSummary("Get round results")
         .WithDescription("Returns answer scores and reasons, participant totals, and the round ranking.");
+    rooms.MapPost("/{code}/rounds/{roundId}/letter-preview", RoomEndpoints.ChangeLetterPreviewAsync)
+        .WithMetadata(new CommandMetadata(GameCommand.ChangeLetterPreview))
+        .Produces<RoomCommandResponse>().Produces(400).Produces(401).Produces(403).Produces(404).Produces(409).Produces(503)
+        .WithSummary("Confirm or redraw a preview letter")
+        .WithDescription("Only the room host may confirm the shared preview or draw one unused replacement before it expires.");
     rooms.MapPost("/{code}/rounds/{roundId}/continue", RoomEndpoints.ContinueAsync)
         .WithMetadata(new CommandMetadata(GameCommand.ConfirmNextRound))
         .Produces<ContinueRoundResult>().Produces(400).Produces(401).Produces(403).Produces(404).Produces(409).Produces(503)

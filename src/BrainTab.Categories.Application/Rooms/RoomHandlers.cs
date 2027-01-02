@@ -8,14 +8,14 @@ public sealed class CreateRoomHandler(ICurrentParticipant current, IRoomStore ro
 {
     public Task<RoomView> HandleAsync(Guid commandId, int? capacity, int? seconds,
         IReadOnlyList<RoomColumn>? columns, string? gameLanguage, CancellationToken cancellationToken,
-        bool pronounceableCode = false)
+        bool pronounceableCode = false, IReadOnlyList<string>? excludedLetters = null, bool previewLetters = false)
     {
         var participantId = RoomRequest.RequireParticipant(current);
         RoomSelection selection;
         try
         {
             selection = new RoomSelection(capacity ?? RoomConfiguration.DefaultPlayerCapacity,
-                columns, seconds is int duration ? TimeSpan.FromSeconds(duration) : null, gameLanguage, pronounceableCode);
+                columns, seconds is int duration ? TimeSpan.FromSeconds(duration) : null, gameLanguage, pronounceableCode, excludedLetters, previewLetters);
         }
         catch (ArgumentException)
         {

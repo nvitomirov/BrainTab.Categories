@@ -6,7 +6,7 @@ namespace BrainTab.Categories.Api.Observability.Logging;
 
 internal enum GameCommand
 {
-    CreateRoom, JoinRoom, StartGame, SaveAnswer, SubmitAnswers, SubmitVote, ConfirmNextRound, LeaveRoom, FinishGame
+    CreateRoom, JoinRoom, StartGame, SaveAnswer, SubmitAnswers, SubmitVote, ConfirmNextRound, LeaveRoom, FinishGame, ChangeLetterPreview
 }
 
 internal sealed record CommandMetadata(GameCommand Name);

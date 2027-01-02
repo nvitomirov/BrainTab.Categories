@@ -1,4 +1,10 @@
 {
+  "letterPreview": "Preview the letter",
+  "letterPreviewConfirm": "Confirm letter",
+  "letterPreviewRedraw": "Draw another letter",
+  "letterPreviewWait": "Wait for the host to confirm. The answering timer starts after confirmation.",
+  "letterPreviewAuto": "Automatically starts in {{seconds}} s.",
+  "letterPreviewExpired": "Waiting for the server to start the round.",
   "options": "Room options",
   "everyone": "For all players",
   "leaveShort": "Leave",

@@ -11,6 +11,7 @@ import { Navigate, Route, Routes, useLocation, useNavigate, useParams } from 're
 import { QueryClient, QueryClientProvider, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '../../api/http';
 import { ActiveGame } from './ActiveGame';
+import { LetterPreview } from './LetterPreview';
 import { mergeRoomSnapshot } from './mergeRoomSnapshot';
 import { startRound, prepareCreateRoom, getGameLanguages, getRoom, prepareJoinRoom,
   isTransientRoomError, isUncertainRoomCommand, type Room } from '../../api/rooms';
@@ -224,7 +225,7 @@ function RoomSession({ expire, wake, checking, onEnd }: RecoveryProps & { onEnd:
       const data = query.state.data as Room | undefined;
       if (data?.phase === 'results') return data.round?.results ? 10000 : 2000;
       const deadline = data?.phase === 'reviewing' ? data.round?.review?.endsAt
-        : data?.phase === 'answering' ? data.round?.endsAt : null;
+        : (data?.phase === 'answering' || data?.phase === 'preview') ? data.round?.endsAt : null;
       if (!deadline) return false;
       return Math.max(2000, remainingMs(Date.parse(deadline), data?.clock?.offsetMs) + 500);
     },
@@ -307,7 +308,7 @@ function RoomSession({ expire, wake, checking, onEnd }: RecoveryProps & { onEnd:
       <button onClick={() => void query.refetch()}>{t('common:retry')}</button>}
     <button onClick={home}>{t('common:home')}</button></main>;
   const leave = () => choose('leave');
-  const canFinish = room.hostPlayerId === room.currentPlayerId && ['answering', 'reviewing', 'results'].includes(room.phase);
+  const canFinish = room.hostPlayerId === room.currentPlayerId && ['preview', 'answering', 'reviewing', 'results'].includes(room.phase);
   function requestAction(kind: 'leave' | 'finish', trigger: HTMLButtonElement) {
     returnFocus.current = trigger;
     choose(kind);
@@ -339,6 +340,8 @@ function RoomSession({ expire, wake, checking, onEnd }: RecoveryProps & { onEnd:
   if (room.phase === 'finished') return <GameLayout><h1 className="font-headline text-headline-md">{t('lobby:finished')}</h1>
     {room.standings && <GameStandings standings={room.standings} playerId={room.currentPlayerId} members={room.members} />}
   </GameLayout>;
+  if (room.phase === 'preview' && room.round) return <LetterPreview key={room.round.roundId} room={room}
+    round={room.round} offline={recovering} refresh={refresh} expire={expire} />;
   if (room.phase === 'reviewing' && room.round?.waitingForNext)
     return <GameLayout><p>{t('lobby:waitNext')}</p></GameLayout>;
   if (room?.phase === 'results' && room.round?.results)

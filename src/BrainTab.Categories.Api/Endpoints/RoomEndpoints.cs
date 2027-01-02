@@ -37,7 +37,8 @@ internal static class RoomEndpoints
         var columns = settings?.Columns?.Select(column =>
             new RoomColumn(column?.Id?.Trim() ?? "", column?.Name?.Trim() ?? "")).ToArray();
         var room = await handler.HandleAsync(request.CommandId, settings?.PlayerCapacity,
-            settings?.RoundDurationSeconds, columns, settings?.GameLanguage, cancellationToken, request.PronounceableCode);
+            settings?.RoundDurationSeconds, columns, settings?.GameLanguage, cancellationToken, pronounceableCode: request.PronounceableCode,
+            excludedLetters: settings?.ExcludedLetters, previewLetters: settings?.PreviewLetters ?? false);
         return Results.Ok(new RoomCommandResponse(request.CommandId, Snapshot(room)));
     }
 
@@ -76,6 +77,15 @@ internal static class RoomEndpoints
         }
 
         return Results.Ok(Snapshot(await handler.HandleAsync(code, cancellationToken)));
+    }
+
+    public static async Task<IResult> ChangeLetterPreviewAsync(string code, Guid roundId, LetterPreviewRequest request,
+        [FromServices] BrainTab.Categories.Application.Rounds.Commands.ChangeLetterPreview.ChangeLetterPreviewHandler? handler,
+        CancellationToken token)
+    {
+        if (handler is null) return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+        var room = await handler.HandleAsync(code, roundId, request.CommandId, request.Redraw, token);
+        return Results.Ok(new RoomCommandResponse(request.CommandId, Snapshot(room)));
     }
 
     public static async Task<IResult> ContinueAsync(string code, Guid roundId, CommandRequest request,
@@ -122,7 +132,7 @@ internal static class RoomEndpoints
         if (room.Round is { } round)
         {
             var roundId = round.Id.ToString();
-            phase = round.ReviewCompleted ? GamePhase.Results
+            phase = round.IsPreviewing ? GamePhase.Preview : round.ReviewCompleted ? GamePhase.Results
                 : round.Review is null && !round.WaitingForNext ? GamePhase.Answering : GamePhase.Reviewing;
             var review = round.Review is { } active
                 ? new ReviewSnapshot(room.Code, roundId, room.Version, phase,
@@ -134,7 +144,7 @@ internal static class RoomEndpoints
             snapshot = new RoundSnapshot(roundId, round.Number, round.Letter, round.StartedAt, round.EndsAt,
                 review?.Column.Id, review?.EndsAt,
                 round.MyAnswers?.Select(answer => new SavedAnswer(answer.CategoryKey, answer.Text, true)).ToArray(),
-                review, MapResults(room, round), round.SubmittedAt, round.WaitingForNext);
+                review, MapResults(room, round), round.SubmittedAt, round.WaitingForNext, round.CanRedraw);
         }
 
         var standings = room.Standings?.Select(p => new StandingSnapshot(p.MemberId.ToString(),

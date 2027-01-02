@@ -10,7 +10,8 @@ public enum GamePhase
     Answering,
     Reviewing,
     Results,
-    Finished
+    Finished,
+    Preview
 }
 
 public sealed class GamePhaseConverter() : JsonStringEnumConverter<GamePhase>(

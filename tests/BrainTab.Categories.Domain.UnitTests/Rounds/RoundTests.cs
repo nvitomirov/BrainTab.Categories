@@ -25,6 +25,64 @@ public class RoundTests
     }
 
     [Test]
+    public void DrawNeverRepeatsWithinOneRoomAndFreshRoomCanUseTheSameLetter()
+    {
+        var room = TestGame.CreateRoom(Guid.NewGuid(), "ABC123");
+        var now = DateTimeOffset.UnixEpoch;
+        Round.Start(room, now, "Lj").Letter.Should().Be("Lj");
+        Action repeat = () => Round.Start(room, now.AddMinutes(2), "Lj");
+        repeat.Should().Throw<InvalidOperationException>();
+        Round.Start(TestGame.CreateRoom(Guid.NewGuid(), "DEF123"), now, "Lj").Letter.Should().Be("Lj");
+    }
+
+    [Test]
+    public void PreviewPreventsAnswerEntryUntilTheHostConfirms()
+    {
+        var room = Room.Create(Guid.NewGuid(), "ABC123", RoomConfiguration.Create(
+            TestGame.Serbian, new RoomSelection(previewLetters: true)));
+        var now = DateTimeOffset.UnixEpoch;
+        var round = Round.Start(room, now, "Ć");
+        round.Phase.ToString().Should().Be("Preview");
+        Action save = () => round.SaveAnswer(room.HostMemberId, new RoundAnswer("city", "Ćuprija"), now);
+        save.Should().Throw<InvalidOperationException>();
+    }
+
+    [Test]
+    public void PreviewRedrawConsumesBothLettersAndAnsweringStartsWithFullDuration()
+    {
+        var selection = new RoomSelection(excludedLetters: TestGame.Serbian.Alphabet.Except(["Ć", "Lj"]).ToArray(),
+            previewLetters: true);
+        var room = Room.Create(Guid.NewGuid(), "ABC123", RoomConfiguration.Create(TestGame.Serbian, selection));
+        var now = DateTimeOffset.UnixEpoch;
+        var round = Round.Start(room, now, "Ć");
+        round.CanRedraw(room, now).Should().BeTrue();
+        round.Redraw(room, now.AddSeconds(2));
+        round.DiscardedLetter.Should().Be("Ć");
+        round.Letter.Should().Be("Lj");
+        round.CanRedraw(room, now).Should().BeFalse();
+        room.RemainingLetters().Should().BeEmpty();
+        var confirmed = now.AddSeconds(3);
+        round.ConfirmPreview(confirmed, room.Configuration.RoundDuration);
+        round.StartedAt.Should().Be(confirmed);
+        round.EndsAt.Should().Be(confirmed + room.Configuration.RoundDuration);
+        round.Phase.Should().Be(RoundPhase.Answering);
+        round.SaveAnswer(room.HostMemberId, new("city", "Ljubljana"), confirmed);
+        Action repeat = () => round.ConfirmPreview(confirmed, room.Configuration.RoundDuration);
+        repeat.Should().Throw<InvalidOperationException>();
+    }
+
+    [Test]
+    public void DrawUsesHistoricalLettersRestoredFromPersistence()
+    {
+        var room = TestGame.CreateRoom(Guid.NewGuid(), "ABC123");
+        room.RestoreDrawnLetters(room.Configuration.Alphabet.Except(["Dž"]));
+        Round.Start(room, DateTimeOffset.UnixEpoch).Letter.Should().Be("Dž");
+        room.RemainingLetters().Should().BeEmpty();
+        Action exhausted = () => Round.Start(room, DateTimeOffset.UnixEpoch.AddMinutes(2));
+        exhausted.Should().Throw<InvalidOperationException>();
+    }
+
+    [Test]
     public void GameLanguage_OnlyLocalizesBuiltInKeysForLanguageAwareClients()
     {
         RoomColumn[] columns = [new("custom-1", "City"), new("city", "Mesto"), new("custom-2", "Grad")];

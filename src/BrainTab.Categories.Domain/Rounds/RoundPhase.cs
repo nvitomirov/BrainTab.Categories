@@ -4,5 +4,6 @@ public enum RoundPhase
 {
     Answering,
     Reviewing,
-    ReviewCompleted
+    ReviewCompleted,
+    Preview
 }

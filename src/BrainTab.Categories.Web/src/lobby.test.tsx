@@ -63,6 +63,18 @@ it('loads a new game locale from the catalog and keeps the room alphabet indepen
   expect(catalogRequest).toHaveBeenCalledTimes(1);
 });
 
+it('omits excluded Serbian letters from room creation without splitting digraphs', async () => {
+  const request = visit('/create', Response.json({ snapshot: room, mock: false }), Response.json(room));
+  await screen.findByRole('radio', { name: 'Srpski' });
+  fireEvent.click(screen.getByRole('button', { name: /^Ć$/ }));
+  fireEvent.click(screen.getByRole('button', { name: /^Lj$/ }));
+  fireEvent.click(screen.getByText('Napravi sobu'));
+  await waitFor(() => expect(request.mock.calls.length).toBeGreaterThanOrEqual(3));
+  expect(JSON.parse(request.mock.calls[2][1].body)).toMatchObject({
+    pronounceableCode: true, configuration: { excludedLetters: ['Ć', 'Lj'], previewLetters: true },
+  });
+});
+
 it('allows retrying a failed game catalog load before creating the room', async () => {
   catalogRequest.mockResolvedValueOnce(Response.json([], { status: 503 }));
   visit('/create');
@@ -300,7 +312,7 @@ it('reuses category identities and sends exactly the visible selection in order'
   add(' Čaj ');
   fireEvent.click(screen.getByText('Čaj'));
   add('c\u030Caj');
-  const visible = screen.getAllByRole('button', { pressed: true });
+  const visible = screen.getAllByRole('button', { pressed: true }).filter(button => button.closest('[role=group][aria-label=Kategorije]'));
   expect(visible.map(button => button.textContent?.replace('check', '').trim()))
     .toEqual(['Grad', 'Država', 'Planina', 'Životinja', 'Biljka', 'Predmet', 'Ime', 'Čaj']);
   request.mockRejectedValueOnce(new TypeError('connection lost'));
@@ -679,6 +691,15 @@ const round = {
 const active = { ...room, phase: 'answering', stateVersion: 3, members: [host, guest], round };
 const receipt = { roundId: round.roundId, roomCode: room.roomCode, stateVersion: 4, submitted: true,
   submittedAt: new Date().toISOString(), phase: 'answering', mock: false };
+
+it('shows a shared preview with host-only confirmation and no answer inputs', async () => {
+  visit('/room/ABC123', Response.json({ ...active, phase: 'preview', round: {
+    ...round, myAnswers: null, canRedraw: true,
+  } }));
+  await screen.findByRole('button', { name: 'Potvrdi slovo' });
+  expect(screen.getByRole('button', { name: 'Izvuci drugo slovo' })).toBeTruthy();
+  expect(screen.queryByRole('textbox')).toBeNull();
+});
 
 it('changes language during a round without restarting the room or losing the unsent answer', async () => {
   const request = visit('/room/ABC123', Response.json(active));
@@ -1416,6 +1437,37 @@ it('shows cumulative standings separately in results and after a finished room r
   expect(screen.getByText('Ukupan poredak partije')).toBeTruthy();
   expect(screen.getByText('35 bodova')).toBeTruthy();
   expect(screen.queryByText('Poredak u rundi')).toBeNull();
+});
+
+it('keeps the final cumulative result after the last preview letter earns the sole-answer bonus', async () => {
+  const scored = resultsRoom();
+  scored.round.number = 2;
+  scored.round.results.players[0].total = 20;
+  scored.round.results.players[0].cells[0].points = 20;
+  scored.round.results.players[1].cells[0] = {
+    ...scored.round.results.players[1].cells[0], answer: '', reason: 'empty', rejectionVotes: 0, points: 0,
+  };
+  const standings = [
+    { playerId: 'm1', nickname: 'Ana', total: 30, rank: 1 },
+    { playerId: 'm2', nickname: 'Iva', total: 10, rank: 2 },
+  ];
+  const resultsSnapshot = { ...scored, standings, stateVersion: 5 };
+  const preview = { ...scored, phase: 'preview', stateVersion: 3, standings: null,
+    round: { ...round, number: 2, myAnswers: null, canRedraw: false } };
+  const request = visit('/room/ABC123', Response.json(preview));
+  await screen.findByRole('button', { name: 'Potvrdi slovo' });
+  expect(screen.queryByRole('textbox')).toBeNull();
+  const [, , refresh] = vi.mocked(watchRoom).mock.calls.at(-1)!;
+  request.mockResolvedValueOnce(Response.json(resultsSnapshot));
+  await act(async () => { await refresh(5); });
+  await screen.findByText('Poredak u rundi');
+  expect(screen.getByText('30 bodova')).toBeTruthy();
+  request.mockResolvedValueOnce(Response.json({ ...resultsSnapshot, phase: 'finished', round: null, stateVersion: 6 }));
+  await act(async () => { await refresh(6); });
+  await screen.findByText('Igra je završena');
+  expect(screen.getByText('30 bodova')).toBeTruthy();
+  expect(screen.queryByText('Poredak u rundi')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Potvrdi slovo' })).toBeNull();
 });
 
 it.each(['http', 'signalr', 'missing'] as const)('stops reading cached results after access ends via %s', async source => {

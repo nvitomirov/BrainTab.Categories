@@ -10,6 +10,7 @@ const outcomes: Record<Operation, { success?: EventName; failure: EventName }> =
   createRoom: { success: 'room.created', failure: 'room.create_failed' },
   joinRoom: { success: 'room.joined', failure: 'room.join_failed' },
   loadRoom: { success: 'room.loaded', failure: 'room.load_failed' },
+  changeLetterPreview: { success: 'round.preview_changed', failure: 'round.preview_failed' },
   startRound: { success: 'round.started', failure: 'round.start_failed' },
   saveAnswer: { failure: 'round.answer_save_failed' },
   submitAnswers: { success: 'round.submitted', failure: 'round.submit_failed' },

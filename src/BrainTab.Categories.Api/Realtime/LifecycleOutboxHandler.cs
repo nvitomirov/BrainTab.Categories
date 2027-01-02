@@ -11,7 +11,7 @@ internal sealed class LifecycleOutboxHandler(IHubContext<GameHub> hub) : IOutbox
     public async Task HandleAsync(Guid eventId, string payload, CancellationToken token)
     {
         var m = RoundPayload.Read<Message>(payload);
-        if (m.Type is not ("PlayerLeft" or "PlayerReconnected" or "PlayerDisconnected" or "GameFinished" or "RoomClosed" or "HostChanged"))
+        if (m.Type is not ("PlayerLeft" or "PlayerReconnected" or "PlayerDisconnected" or "GameFinished" or "RoomClosed" or "HostChanged" or "RoundPreviewChanged"))
             throw new InvalidOutboxMessageException("Unexpected lifecycle notification.");
         var group = m.RoomId.ToString();
         if (m.ConnectionId != null)

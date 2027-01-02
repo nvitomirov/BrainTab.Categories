@@ -172,6 +172,27 @@ test('delivery requires both the committed snapshot and display after receipt', 
   assert.equal(observation(960, 1200), true);
 });
 
+test('observe round confirmation only after each recipient received and displayed the prior preview', async () => {
+  const { observedPreview } = await import('../src/BrainTab.Categories.Web/e2e/helpers/events.ts');
+  const target = { roomId: 'test-room', roundId: 'round-one', roomVersion: 4, letter: 'Ć' };
+  const preview = { roomId: target.roomId, stateVersion: 4, phase: 'preview',
+    round: { roundId: target.roundId, letter: target.letter } };
+  const frame = value => ({ at: 100, payload: JSON.stringify({ type: 1, target: 'GameStarted',
+    arguments: [value] }) + '\x1e' });
+  // Reproduce the failed CI trace: the last prior snapshot was lobby v3,
+  // and the first new GET already showed answering v5.
+  const observed = (view, frames = [frame(target)], shown = true, inputsLocked = true) =>
+    observedPreview(target, view, frames, shown, inputsLocked);
+  assert.equal(observed({ ...preview, phase: 'lobby', stateVersion: 3, round: null }), false);
+  assert.equal(observed({ ...preview, phase: 'answering', stateVersion: 5 }), false);
+  assert.equal(observed(preview, []), false);
+  assert.equal(observed(preview, [frame({ ...target, roomVersion: 3 })]), false);
+  assert.equal(observed(preview, [frame(target)], false), false);
+  assert.equal(observed(preview, [frame(target)], true, false), false);
+  assert.equal(observed({ ...preview, round: { ...preview.round, letter: 'A' } }), false);
+  assert.equal(observed(preview), true);
+});
+
 test('derive event origin from the persisted round and reject clock drift outside the command', async () => {
   const { roundEventOrigin } = await import('../src/BrainTab.Categories.Web/e2e/helpers/events.ts');
   const epoch = Date.parse('2026-12-26T00:00:00Z');

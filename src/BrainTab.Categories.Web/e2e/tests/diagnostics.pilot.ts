@@ -128,7 +128,7 @@ test('FE-15 reports a failed save and a recovered socket on the same revision', 
   });
   const room = await host.createRoom(2, true);
   await guest.followInvitation(room, 'Boris');
-  await host.button('Pokreni rundu').click();
+  await host.startAndConfirm(room.roomCode);
   const round = new RoundPage(host, room);
   await round.waitForRound(1);
   await page.route('**/answers/*', route => route.fulfill({ status: 503, json: {} }), { times: 1 });

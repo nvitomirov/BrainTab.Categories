@@ -26,11 +26,11 @@ test('FE-11 @smoke two players complete two rounds in one room', async ({ host, 
   const results = new ResultsPage(ana, boris);
 
   const first = await test.step('Start round 1 with the same letter and deadline', async () => {
-    const started = host.response('POST', '/api/rooms/' + room.roomCode + '/start');
-    await host.button('Pokreni rundu').click();
-    const { snapshot } = await (await started).json();
-    await Promise.all(players.map(player => player.expectRound(1, snapshot.round)));
-    return snapshot.round;
+    const snapshot = await host.startAndConfirm(room.roomCode);
+    if (!snapshot.round) throw new Error('Missing confirmed round');
+    const firstRound = snapshot.round;
+    await Promise.all(players.map(player => player.expectRound(1, firstRound)));
+    return firstRound;
   });
   const one = answers(first.letter);
   await test.step('Save private answers, edit, reload and verify server persistence', async () => {
@@ -78,9 +78,14 @@ test('FE-11 @smoke two players complete two rounds in one room', async ({ host, 
     }
     expect(players.map((_, index) => starts(index))).toEqual([[], []]);
     await results.confirm(boris, first.roundId);
+    await expect(host.button('Potvrdi slovo')).toBeVisible();
+    const preview = await ana.snapshot();
+    expect(preview.phase).toBe('preview');
+    await host.confirmLetter(room.roomCode, preview.round!.roundId);
     await ana.waitForRound(2);
     const next = (await ana.snapshot()).round!;
     expect(next.roundId).not.toBe(first.roundId);
+    expect(next.letter).not.toBe(first.letter);
     for (const player of players) {
       await player.expectRound(2, next);
       await player.expectPrivate(['', '', ''], []);

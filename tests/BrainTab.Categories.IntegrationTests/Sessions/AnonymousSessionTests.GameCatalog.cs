@@ -115,7 +115,7 @@ public sealed partial class AnonymousSessionTests
     {
         await using var db = new CategoriesDbContext(_options);
         await db.Database.ExecuteSqlRawAsync("""
-            INSERT INTO game_alphabets(locale, alphabet) VALUES ('de-DE', ARRAY['Ü']);
+            INSERT INTO game_alphabets(locale, alphabet) VALUES ('de-DE', ARRAY['Ü','Ä']);
             INSERT INTO default_category_translations(category_id, locale, name) VALUES
                 ('city','de-DE','Stadt'), ('country','de-DE','Land'), ('mountain','de-DE','Berg'),
                 ('animal','de-DE','Tier'), ('plant','de-DE','Pflanze'), ('object','de-DE','Gegenstand'),
@@ -137,7 +137,7 @@ public sealed partial class AnonymousSessionTests
         var code = created.GetProperty("roomCode").GetString()!;
         var room = $"/api/rooms/{code}";
         var settings = created.GetProperty("configuration");
-        settings.GetProperty("alphabet")[0].GetString().Should().Be("Ü");
+        settings.GetProperty("alphabet").EnumerateArray().Select(letter => letter.GetString()).Should().Equal("Ü", "Ä");
         settings.GetProperty("columns").EnumerateArray().Select(c => c.GetProperty("name").GetString())
             .Should().Equal("Stadt", "Reka");
         await db.Database.ExecuteSqlRawAsync("""
@@ -157,7 +157,8 @@ public sealed partial class AnonymousSessionTests
         using var start = await returning.PostAsJsonAsync(room + "/start", new { commandId = Guid.NewGuid() });
         start.EnsureSuccessStatusCode();
         var first = (await guest.GetFromJsonAsync<JsonElement>(room)).GetProperty("round");
-        first.GetProperty("letter").GetString().Should().Be("Ü");
+        var firstLetter = first.GetProperty("letter").GetString();
+        firstLetter.Should().BeOneOf("Ü", "Ä");
         var path = $"{room}/rounds/{first.GetProperty("roundId").GetGuid()}";
         foreach (var player in new[] { returning, guest })
         {
@@ -177,7 +178,29 @@ public sealed partial class AnonymousSessionTests
         }
         var second = await returning.GetFromJsonAsync<JsonElement>(room);
         second.GetProperty("configuration").GetRawText().Should().Be(settings.GetRawText());
-        second.GetProperty("round").GetProperty("number").GetInt32().Should().Be(2);
-        second.GetProperty("round").GetProperty("letter").GetString().Should().Be("Ü");
+        var secondRound = second.GetProperty("round");
+        secondRound.GetProperty("number").GetInt32().Should().Be(2);
+        secondRound.GetProperty("letter").GetString().Should().BeOneOf("Ü", "Ä").And.NotBe(firstLetter);
+        var secondPath = $"{room}/rounds/{secondRound.GetProperty("roundId").GetGuid()}";
+        foreach (var player in new[] { returning, guest })
+        {
+            using var submit = await player.PostAsJsonAsync(secondPath + "/submit", new { commandId = Guid.NewGuid() });
+            submit.EnsureSuccessStatusCode();
+        }
+        using var secondTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        while ((await guest.GetFromJsonAsync<JsonElement>(room, secondTimeout.Token)).GetProperty("phase").GetString() != "results")
+        {
+            clock.Now = clock.Now.AddSeconds(4);
+            await Task.Delay(250, secondTimeout.Token);
+        }
+        foreach (var player in new[] { returning, guest })
+        {
+            using var next = await player.PostAsJsonAsync(secondPath + "/continue", new { commandId = Guid.NewGuid() });
+            next.EnsureSuccessStatusCode();
+        }
+        var finished = await returning.GetFromJsonAsync<JsonElement>(room);
+        finished.GetProperty("configuration").GetRawText().Should().Be(settings.GetRawText());
+        finished.GetProperty("phase").GetString().Should().Be("finished");
+        finished.GetProperty("round").ValueKind.Should().Be(JsonValueKind.Null);
     }
 }

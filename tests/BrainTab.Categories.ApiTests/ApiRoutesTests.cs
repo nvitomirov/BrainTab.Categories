@@ -137,7 +137,7 @@ public sealed class ApiRoutesTests
             Assert.That(document.RootElement.GetProperty("openapi").GetString(), Does.StartWith("3."));
             Assert.That(document.RootElement.GetProperty("paths").GetProperty("/api/rooms").TryGetProperty("post", out _), Is.True);
             Assert.That(document.RootElement.GetProperty("paths").GetProperty("/api/rooms/{code}/rounds/{roundId}/answers/{columnId}").TryGetProperty("put", out _), Is.True);
-            Assert.That(operations, Has.Length.EqualTo(19));
+            Assert.That(operations, Has.Length.EqualTo(20));
             Assert.That(operations.Any(op => op.Path == "/api/health/startup" && op.Method == "get"), Is.True);
             Assert.That(operations.Any(op => op.Path == "/api/game-languages" && op.Method == "get"), Is.True);
             Assert.That(operations.Any(op => op.Path == "/api/rooms/{code}/rounds/{roundId}/submit"
@@ -151,7 +151,7 @@ public sealed class ApiRoutesTests
                     Is.EqualTo("uuid"));
             }
             Assert.That(schemas.GetProperty("GamePhase").GetProperty("enum").EnumerateArray().Select(v => v.GetString()),
-                Is.EqualTo(new[] { "lobby", "answering", "reviewing", "results", "finished" }));
+                Is.EqualTo(new[] { "lobby", "answering", "reviewing", "results", "finished", "preview" }));
             foreach (var operation in operations)
             {
                 Assert.That(operation.Value.GetProperty("summary").GetString(), Is.Not.Empty,

@@ -12,5 +12,6 @@ public interface IRoomStore
     Task<RoomView> StartAsync(Guid participantId, string code, Guid commandId,
         Func<Room, StartGameResult> start, CancellationToken cancellationToken);
     Task<RoomView> GetAsync(Guid participantId, string code, CancellationToken cancellationToken, Guid? roundId = null);
+    Task<RoomView> ChangeLetterPreviewAsync(Guid participantId, string code, Guid roundId, Guid commandId, bool redraw, CancellationToken token);
     Task<ContinueRoundResult> ContinueAsync(Guid participantId, string code, Guid roundId, Guid commandId, CancellationToken token);
 }

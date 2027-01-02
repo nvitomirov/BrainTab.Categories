@@ -41,11 +41,10 @@ public sealed partial class RoomStore
                 version++;
                 await database.Rooms.Where(r => r.Id == room.Id).ExecuteUpdateAsync(set =>
                     set.SetProperty(r => EF.Property<int>(r, RoomMapping.Version), version), token);
-                if (waiting.Length == 0 && room.CanContinue)
-                {
-                    nextId = await StartNextAsync(room, current, version, now, token);
-                }
-                else
+                var advanced = false;
+                if (waiting.Length == 0)
+                    (advanced, nextId) = await AdvanceAfterResultsAsync(room, current, version, now, token);
+                if (!advanced)
                 {
                     await SaveMemberAsync(member, token);
                     Publish(new PlayerReady(room.Id, current.Id, member.Id, version));
