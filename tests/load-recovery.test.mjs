@@ -638,11 +638,88 @@ test('manual replays verify two CPUs only for the original endurance and spike w
   }
 });
 
-test('only the manual workflow step selects the API CPU limit and defaults to one', () => {
+test('manual workflow defaults to one CPU; fixed guarded diagnostic replay selects two separately', () => {
   const workflow = readFileSync(new URL('../.github/workflows/load-smoke.yml', import.meta.url), 'utf8');
   const inputs = workflow.split('  workflow_dispatch:')[1].split('permissions:')[0];
   assert.match(inputs, /api_cpus:[\s\S]*?type: choice\s+default: '1'\s+options: \['1', '2'\]/);
   const step = workflow.split('- name: Manual isolated workload')[1].split('run: node')[0];
   assert.ok(step.includes('LOAD_MANUAL_CPUS: ${{ inputs.api_cpus }}'));
-  assert.equal(workflow.match(/LOAD_MANUAL_CPUS:/g)?.length, 1);
+  assert.equal(workflow.match(/LOAD_MANUAL_CPUS:/g)?.length, 2);
+  assert.match(workflow.split('  lock-endurance:')[1], /LOAD_MANUAL_CPUS: '2'/);
+});
+
+import * as lockDiagnostics from '../scripts/load-latency-diagnostics.mjs';
+const guardedEnduranceEnv = {
+  LOAD_LOCK_DIAGNOSTICS: 'yes', LOAD_LOCK_DIAGNOSTICS_PR: '118', LOAD_DISPOSABLE: 'yes',
+  LOAD_GUARDED: 'yes', LOAD_MANUAL_CPUS: '2', LOAD_ROOMS: '100', LOAD_RAMP_MS: '600000',
+  LOAD_DURATION_MS: '1800000', LOAD_SPIKE_ROOMS: '0', LOAD_SPIKE_DURATION_MS: '30000'
+};
+test('lock diagnostics admit only the exact guarded two-CPU endurance workload', () => {
+  assert.equal(lockDiagnostics.lockDiagnosticsConfig({}), false);
+  assert.equal(lockDiagnostics.lockDiagnosticsConfig(guardedEnduranceEnv), true);
+  for (const [key, value] of Object.entries(guardedEnduranceEnv))
+    assert.throws(() => lockDiagnostics.lockDiagnosticsConfig({...guardedEnduranceEnv, [key]: value === 'no' ? 'yes' : 'no'}), /guarded endurance/);
+  assert.equal(comparisonConfig(guardedEnduranceEnv).cpuQuota, 2);
+});
+const lockRow = {
+  waiterPid: 101, waiterOperation: 'room-row-lock', waiterState: 'active', waiterWait: 'transactionid',
+  waiterTxAgeMs: 17, waiterQueryAgeMs: 3, blockerPid: 102,
+  blockerOperation: 'outbox-claim', blockerState: 'idle in transaction', blockerTxAgeMs: 30, blockerQueryAgeMs: 2
+};
+test('lock snapshot parser returns only bounded and sanitized diagnostic evidence', () => {
+  const {parseLockSnapshot, lockSnapshotSql} = lockDiagnostics;
+  assert.deepEqual(parseLockSnapshot(JSON.stringify([lockRow])), [lockRow]);
+  assert.deepEqual(parseLockSnapshot('[]'), []);
+  assert.equal(parseLockSnapshot(JSON.stringify([{...lockRow, query: 'private room data'}])), null);
+  assert.equal(parseLockSnapshot(JSON.stringify([{...lockRow, blockerOperation: 'raw private SQL'}])), null);
+  assert.equal(parseLockSnapshot(JSON.stringify([{...lockRow, waiterWait: 'private'}])), null);
+  assert.equal(parseLockSnapshot(JSON.stringify([{...lockRow, blockerTxAgeMs: -1}])), null);
+  assert.equal(parseLockSnapshot(JSON.stringify(Array(17).fill(lockRow))), null);
+  assert.equal(parseLockSnapshot(JSON.stringify([{...lockRow, waiterPid: 0}])), null);
+  assert.match(lockSnapshotSql, /pg_blocking_pids\(w\.pid\)/);
+  assert.match(lockSnapshotSql, /wait_event_type\s*=\s*'Lock'/);
+  assert.match(lockSnapshotSql, /LIMIT 4/g);
+  assert.doesNotMatch(lockSnapshotSql, /jsonb_build_object\([^)]*'query'\s*,/);
+});
+test('positive-sample diagnostics never treat missing or vanished locks as zero guard evidence', async () => {
+  const collector = lockDiagnostics.createLockDiagnostics();
+  const sample = {elapsedMs: 100, progressAfter: {phase: 'steady'}, databaseActivity: {connections: 30, lockWaiters: 2}};
+  let calls = 0;
+  await collector.observe({...sample, databaseActivity: {...sample.databaseActivity, lockWaiters: 0}}, () => { calls++; });
+  await collector.observe(sample, async () => { calls++; return JSON.stringify([lockRow]); });
+  await collector.observe({...sample, elapsedMs: 1000}, async () => { calls++; return '[]'; });
+  await collector.observe({...sample, elapsedMs: 2000}, async () => { calls++; throw Error('raw SQL text'); });
+  assert.equal(calls, 3);
+  const evidence = collector.summary();
+  assert.equal(evidence.positiveSamples, 3);
+  assert.equal(evidence.capturedSamples, 1);
+  assert.equal(evidence.vanishedSamples, 1);
+  assert.equal(evidence.unavailableSamples, 1);
+  assert.deepEqual(evidence.snapshots[0], {elapsedMs: 100, phase: 'steady', lockWaiters: 2, rows: [lockRow]});
+  assert.doesNotMatch(JSON.stringify(evidence), /raw SQL text/);
+  assert.equal(sample.databaseActivity.lockWaiters, 2);
+  for (let i=0; i<140; i++) await collector.observe(sample, async () => { calls++; return '[]'; });
+  assert.equal(calls, 128);
+  assert.equal(collector.summary().omittedSamples, 15);
+});
+test('guarded lock endurance has an exact PR-scoped one-shot trigger and bounded configuration', () => {
+  const workflow = readFileSync(new URL('../.github/workflows/load-smoke.yml', import.meta.url), 'utf8');
+  const job = workflow.split('  lock-endurance:')[1];
+  assert.ok(job);
+  assert.match(job, /github.event.pull_request.number == 118/);
+  assert.match(job, /github.event.pull_request.head.repo.full_name == github.repository/);
+  assert.match(job, /github.event.pull_request.head.ref == 'chore\/isolated-load-recovery'/);
+  assert.match(job, /!contains\(github.event.changes.body.from, format\('<!-- isolated-load-lock-endurance:\{0\} -->'/);
+  assert.match(job, /LOAD_GUARDED: 'yes'/);
+  assert.match(job, /LOAD_LOCK_DIAGNOSTICS: 'yes'/);
+  assert.match(job, /LOAD_MANUAL_CPUS: '2'/);
+  assert.match(job, /LOAD_ROOMS: '100'/);
+  assert.match(job, /LOAD_DURATION_MS: '1800000'/);
+  assert.match(job, /LOAD_RAMP_MS: '600000'/);
+  assert.match(job, /timeout-minutes: 60/);
+  const wrapper=readFileSync(new URL('../scripts/test-load-recovery.mjs',import.meta.url),'utf8');
+  assert.match(wrapper,/guard\?\.observe\(observation\);[\s\S]*?if\(lockDiagnosticTask\)await lockDiagnosticTask;/);
+  assert.match(wrapper,/SET statement_timeout='1000ms'/);
+  assert.match(wrapper,/parseLockSnapshot\(await readLockSnapshot\(\)\)/);
+  assert.match(wrapper,/assessStage\(\{rooms:cfg.rooms,durationMs:cfg.durationMs\},report,revision,\{apiCpuQuota,requireCgroup:true\}\)/);
 });

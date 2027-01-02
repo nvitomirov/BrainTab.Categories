@@ -117,3 +117,23 @@ The [first run](https://github.com/nvitomirov/BrainTab.Categories/actions/runs/5
 The original default of 10 exceeded the 500 ms command target in the first run. Both 5 and 20 met every target twice. At 20 the event p95 fell by 83% and 80% relative to single-row dispatch, with 88% and 86% fewer transactions per processed row. Command p95 increased in both runs relative to single-row dispatch. The new default of 20 gave the lowest event p95 in both runs. A smaller limit bounds the number of possible replays more tightly.
 
 Each trial completed 21,610 commands and 258 recoveries without recorded integrity violations. Only one deadline transition was observed per trial. The trials used a fixed order and the single-row baseline varied between runs. These results do not establish long-term or hosted capacity.
+
+### Guarded two-CPU lock diagnosis
+
+A separate exact-source-head PR #118 opt-in uses the same 100 rooms, 600-second ramp,
+1,800-second steady target, two CPUs, 512 MiB and connection pool of 30 as the
+manual endurance workload, but enforces the existing staged resource guard and
+stage assessment. The ordinary smoke, manual spike and other trials remain unchanged.
+As soon as an aggregate DB count reports lock waiters, the disposable DB collector attempts a
+one-second statement-timeout snapshot of the four oldest waiting client sessions and
+up to four reported blocking PIDs per waiter. At most 128 secondary samples are attempted.
+It reports only ephemeral PostgreSQL backend PIDs, allowlisted operation/state/wait
+labels, transaction/query ages and the associated relative timing and load phase.
+A blocker label describes its current or most recent statement, not necessarily the
+statement that acquired a lock. A missing or already resolved secondary snapshot is
+reported separately and does not replace the original guard observation. The extra
+query can modestly extend the sampling cycle; the consecutive-sample guard is not
+changed. This is diagnostic attribution, not evidence of a deadlock or a causal
+performance improvement. The guarded workload can abort early and remains incomplete
+even if a useful diagnostic snapshot was captured. No raw SQL, parameters, identifiers
+from game data, or report artifact are published.

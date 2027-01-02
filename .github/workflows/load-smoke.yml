@@ -267,3 +267,45 @@ jobs:
       - name: Sequential two CPU isolated 240 and 400 player plateaus
         run: node scripts/cpu-comparison.mjs
       # Only bounded aggregate evidence checkpoints are retained in job logs.
+
+  lock-endurance:
+    if: >-
+      ${{ github.event_name == 'pull_request'
+          && github.event.action == 'edited'
+          && github.event.pull_request.number == 118
+          && github.event.pull_request.head.repo.full_name == github.repository
+          && github.event.pull_request.head.ref == 'chore/isolated-load-recovery'
+          && github.event.changes.body.from != null
+          && !contains(github.event.changes.body.from, format('<!-- isolated-load-lock-endurance:{0} -->', github.event.pull_request.head.sha))
+          && contains(github.event.pull_request.body, format('<!-- isolated-load-lock-endurance:{0} -->', github.event.pull_request.head.sha)) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      DEPLOY_REVISION: ${{ github.sha }}
+      LOAD_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      LOAD_LOCK_DIAGNOSTICS_PR: '118'
+      LOAD_LOCK_DIAGNOSTICS: 'yes'
+      LOAD_GUARDED: 'yes'
+      LOAD_DISPOSABLE: 'yes'
+      LOAD_MANUAL_CPUS: '2'
+      LOAD_ROOMS: '100'
+      LOAD_RAMP_MS: '600000'
+      LOAD_DURATION_MS: '1800000'
+      LOAD_SPIKE_ROOMS: '0'
+      LOAD_SPIKE_DURATION_MS: '30000'
+      LOAD_QUIET_REPORT: 'yes'
+      LOAD_REPORT: load-report-lock-endurance.json
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+      - run: node --test tests/load-recovery.test.mjs
+      - run: npm ci --prefix src/BrainTab.Categories.Web
+      - run: docker build --build-arg "BUILD_REVISION=$DEPLOY_REVISION" -f docker/render/Dockerfile -t categories-load:test .
+      - name: Guarded endurance with bounded PostgreSQL lock snapshots
+        run: node scripts/test-load-recovery.mjs
+      # Only allowlisted ephemeral PostgreSQL backend PIDs, labels and numeric summaries
+      # are retained in the job log; raw SQL and report artifacts are not uploaded.

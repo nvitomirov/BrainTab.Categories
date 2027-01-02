@@ -7,12 +7,13 @@ import { eventually } from './smoke-render.mjs';
 import { isReady } from './deploy-render.mjs';
 import { createProfiler } from './profile-load.mjs';
 import { comparisonConfig, parseComparisonCgroup } from './cpu-comparison.mjs';
-import { createResourceGuard } from './staged-load.mjs';
+import { assessStage, createResourceGuard } from './staged-load.mjs';
 import { parseConfiguration, runLoad, pendingGateSql, pendingGateEnableSql, pendingGateReleaseSql, loopbackBinding, parseDockerSample, parseDatabaseSample, summarizeLatency } from './load-recovery.mjs';
-import {outboxBacklogSql,parseOutboxBacklogSample,summarizeDatabaseDiagnostics,collectOutboxLogs} from './load-latency-diagnostics.mjs';
+import {outboxBacklogSql,parseOutboxBacklogSample,summarizeDatabaseDiagnostics,collectOutboxLogs,lockDiagnosticsConfig,lockSnapshotSql,parseLockSnapshot,createLockDiagnostics} from './load-latency-diagnostics.mjs';
 
 const revision = process.env.DEPLOY_REVISION;
 assert.match(revision || '', /^[0-9a-f]{40}$/);
+const lockDiagnosticsEnabled=lockDiagnosticsConfig(process.env);
 const comparisonLane=comparisonConfig(process.env);
 const apiCpuQuota=comparisonLane?.cpuQuota??1;
 const latencyDiagnostics=(Boolean(comparisonLane)&&process.env.LOAD_CPU_PROGRESSION==='yes') || Boolean(comparisonLane?.batchSize);
@@ -23,7 +24,9 @@ const password = crypto.randomUUID(), connection = 'Host=postgres;Database=postg
 const docker = (...args) => execFileSync('docker', args, {encoding:'utf8', timeout:120_000});
 const execAsync=promisify(execFile);
 const dockerAsync=async(...args)=>(await execAsync('docker',args,{encoding:'utf8',timeout:4000,maxBuffer:65536})).stdout;
-function resourceSampler(guard,profiler,comparisonObserver) {
+const readLockSnapshot=()=>dockerAsync('exec',db,'psql','-U','postgres','-Atq','-v','ON_ERROR_STOP=1',
+  '-c',"SET statement_timeout='1000ms'",'-c',lockSnapshotSql);
+function resourceSampler(guard,profiler,comparisonObserver,lockDiagnostics) {
   const samples=[],started=performance.now();
   let timer, active=true, current=Promise.resolve();
   const sample=async()=>{
@@ -31,11 +34,23 @@ function resourceSampler(guard,profiler,comparisonObserver) {
     if(comparisonObserver)observation.progressBefore=comparisonObserver.sampleProgress();
     if(latencyDiagnostics)observation.databaseOutbox=null;
     const activitySql="SELECT count(*),count(*) FILTER (WHERE wait_event_type='Lock') FROM pg_stat_activity WHERE datname=current_database() AND backend_type='client backend' AND pid<>pg_backend_pid()";
+    let lockDiagnosticTask;
     const sampleDatabase=async()=>{
       const query=latencyDiagnostics?'SELECT activity.connections,activity.lock_waiters,backlog.pending,backlog.oldest_age_ms FROM ('+activitySql+
         ') AS activity(connections,lock_waiters) CROSS JOIN ('+outboxBacklogSql+') AS backlog(pending,oldest_age_ms)':activitySql;
-      try{return await dockerAsync('exec',db,'psql','-U','postgres','-Atc',query);}
-      catch(error){if(!latencyDiagnostics)throw error;return dockerAsync('exec',db,'psql','-U','postgres','-Atc',activitySql);}
+      let raw;
+      try{raw=await dockerAsync('exec',db,'psql','-U','postgres','-Atc',query);}
+      catch(error){if(!latencyDiagnostics)throw error;raw=await dockerAsync('exec',db,'psql','-U','postgres','-Atc',activitySql);}
+      // Launch promptly when the DB count arrives rather than waiting for Docker stats.
+      // The primary sample is still returned to the resource guard unchanged.
+      if(lockDiagnostics){
+        let databaseActivity;
+        try{databaseActivity=parseDatabaseSample(raw);}catch{ /* unavailable */ }
+        if(databaseActivity?.lockWaiters>0)lockDiagnosticTask=lockDiagnostics.observe({
+          elapsedMs:performance.now()-started,databaseActivity,progressAfter:comparisonObserver?.sampleProgress()
+        },readLockSnapshot);
+      }
+      return raw;
     };
     const results=await Promise.allSettled([dockerAsync('stats','--no-stream','--format','{{json .}}',api,db),
       sampleDatabase(),...((profiler||comparisonObserver)?[(profiler??comparisonObserver).cgroup()]:[])]);
@@ -58,6 +73,8 @@ function resourceSampler(guard,profiler,comparisonObserver) {
     if(comparisonObserver){observation.cgroup=results[2]?.status==='fulfilled'?results[2].value:null;observation.progressAfter=comparisonObserver.sampleProgress();observation.progressAfterElapsedMs=performance.now()-started;}
     samples.push(observation);
     guard?.observe(observation);
+    // Never replace a guard measurement with an optional follow-up snapshot.
+    if(lockDiagnosticTask)await lockDiagnosticTask;
     if(active) timer=setTimeout(tick,5000);
   };
   function tick(){current=sample();}
@@ -87,6 +104,8 @@ try {
   const sql=text=>docker('exec',db,'psql','-U','postgres','-v','ON_ERROR_STOP=1','-v','VERBOSITY=verbose','-Atc',text).trim();
   // Create gate before API startup; no DDL is needed while workers hold database locks.
   sql(pendingGateSql);
+  const lockDiagnostics=lockDiagnosticsEnabled?createLockDiagnostics():null;
+  if(lockDiagnostics)assert.notEqual(parseLockSnapshot(await readLockSnapshot()),null,'Lock diagnostic query preflight failed');
   const port=await reservePort();
   if(process.env.LOAD_PROFILE==='yes'){
     assert.equal(process.env.LOAD_PROFILE_PR,'118');
@@ -125,7 +144,7 @@ try {
     comparisonObserver={observe:callback=>{reader=callback;},steady:()=>{},sampleProgress:()=>reader(),cgroup:readCgroup};
     console.log('CPU comparison quota verified: '+JSON.stringify(comparisonIdentity));
   }
-  const stopSampling=resourceSampler(guard,profiler,comparisonObserver);
+  const stopSampling=resourceSampler(guard,profiler,comparisonObserver,lockDiagnostics);
   let report;
   try { report=await runLoad(cfg,revision,{
     guard,profiler:profiler??comparisonObserver,latencyDiagnostics,
@@ -170,11 +189,24 @@ try {
         report.latencyDiagnostics.outboxLogs=await collectOutboxLogs(api,report.latencyDiagnostics.nodeEventLoop.windows,revision,summarizeLatency);
       }
       if(guard?.reason()){report.guardReason=guard.reason();report.complete=false;}
+      if(lockDiagnostics){
+        report.lockDiagnostics=lockDiagnostics.summary();
+        report.lockEnduranceAssessment=assessStage({rooms:cfg.rooms,durationMs:cfg.durationMs},report,revision,{apiCpuQuota,requireCgroup:true});
+      }
     }
   }
   writeFileSync(process.env.LOAD_REPORT||'load-report.json',JSON.stringify(report,null,2)+'\n');
   if(process.env.LOAD_QUIET_REPORT!=='yes')console.log(JSON.stringify(report,null,2));
   else console.log(JSON.stringify({complete:report.complete,guardReason:report.guardReason??null,observed:{maxConcurrentRooms:report.observed.maxConcurrentRooms,steadyDurationMs:report.observed.steadyDurationMs,completedRounds:report.observed.completedRounds}},null,2));
+  if(lockDiagnostics){
+    const s=report.scenarios[0];
+    console.log('Guarded lock endurance evidence: '+JSON.stringify({revision,headSha:process.env.LOAD_HEAD_SHA,
+      configuration:report.configuration,observed:report.observed,complete:report.complete,guardReason:report.guardReason??null,
+      assessment:report.lockEnduranceAssessment,commands:s.commands,recoveries:s.recoveries,latencySummary:s.latencySummary,
+      missingLatency:s.missingLatency,integrityViolations:s.integrityViolations,errors:s.errors,
+      resourceSamples:report.resources.samples.length,missingResources:report.resources.missing,lockDiagnostics:report.lockDiagnostics}));
+    assert.equal(report.lockEnduranceAssessment,null,'Guarded endurance targets not verified');
+  }
   assert.ok(report.complete,'One or more load/recovery invariants failed or measurement incomplete');
 } finally {
   const anonymousVolumes=new Set();
@@ -215,4 +247,3 @@ try {
   }
   if(profiler){console.log(JSON.stringify({diagnosticsCleanupVerified:diagnosticsClean}));assert.ok(diagnosticsClean,'Isolated diagnostic cleanup not verified');}
 }
-
