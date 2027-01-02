@@ -26,6 +26,22 @@ export function firstStartReceipt(frames: { at: number; payload: string }[], tar
   }
 }
 
+// The letter-preview event must have been processed before measuring its
+// separate confirmation event. An earlier invalidation can otherwise read the
+// later answering snapshot before RoundStarted reaches the socket.
+export function observedPreview(
+  target: Start & { letter: string },
+  snapshot: { roomId: string; stateVersion: number; phase: string; round: { roundId: string; letter: string } | null },
+  frames: { at: number; payload: string }[],
+  shown: boolean,
+  inputsLocked: boolean,
+) {
+  return firstStartReceipt(frames, target, 'GameStarted') !== undefined &&
+    snapshot.roomId === target.roomId && snapshot.stateVersion === target.roomVersion &&
+    snapshot.phase === 'preview' && snapshot.round?.roundId === target.roundId &&
+    snapshot.round.letter === target.letter && shown && inputsLocked;
+}
+
 export function observedDelivery(
   target: Start,
   snapshot: { roomId: string; stateVersion: number; round: { roundId: string } | null },

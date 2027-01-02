@@ -2,7 +2,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { acknowledgeDelivery, acknowledgementSummary, trialPauseMs } from '../helpers/acknowledge';
 import { expect, test } from '../fixtures/players';
 import type { Room } from '../../src/api/rooms';
-import { type Delivery, deliverySummary, firstStartReceipt, observedDelivery, receiptSummary, roundEventOrigin } from '../helpers/events';
+import { type Delivery, deliverySummary, firstStartReceipt, observedDelivery, observedPreview, receiptSummary, roundEventOrigin } from '../helpers/events';
 
 // Only expand the isolated PR trial. Each game gets three fresh contexts.
 const trials = process.env.GITHUB_EVENT_NAME === 'pull_request' ? 10 : 1;
@@ -20,17 +20,38 @@ for (let trial = 1; trial <= trials; trial++) {
     // The host can render the command response before SignalR dispatch.
     // Only observe independent recipients and their own versioned reads.
     const recipients = [guest, third];
-    const reads = recipients.map(player => player.page.waitForResponse(async response => {
+    const readPhase = (phase: Room['phase']) => recipients.map(player => player.page.waitForResponse(async response => {
       if (response.request().method() !== 'GET' || !response.ok() ||
           new URL(response.url()).pathname !== '/api/rooms/' + room.roomCode) return false;
       const view = await response.json() as Room;
-      return view.roomId === room.roomId && view.phase === 'answering';
+      return view.roomId === room.roomId && view.phase === phase;
     }));
+    const previewReads = readPhase('preview');
     const started = host.response('POST', '/api/rooms/' + room.roomCode + '/start');
     await host.button('Pokreni rundu').click();
     const preview = (await (await started).json()).snapshot as Room;
     expect(preview.phase).toBe('preview');
+    if (!preview.round) throw new Error('Missing reserved letter');
+    const prior = { roomId: room.roomId, roundId: preview.round.roundId,
+      roomVersion: preview.stateVersion, letter: preview.round.letter };
+    // Isolate confirmation from the preceding GameStarted notification. Each
+    // independent recipient must receive and display exactly the preview first.
+    // Do not defer or replace the answering visibility measurement below.
+    await Promise.all(recipients.map(async (player, index) => {
+      await expect.poll(() => firstStartReceipt(player.timedFrames, prior, 'GameStarted')).toBeDefined();
+      const view = await (await previewReads[index]).json() as Room;
+      const heading = player.page.getByRole('heading', { name: 'Potvrda slova' });
+      const letter = player.page.getByText(prior.letter, { exact: true });
+      const inputs = player.page.getByRole('textbox');
+      await expect(heading).toBeVisible();
+      await expect(letter).toBeVisible();
+      await expect(inputs).toHaveCount(0);
+      await expect(player.page.getByText('Osvežavamo stanje igre…')).toHaveCount(0);
+      expect(observedPreview(prior, view, player.timedFrames,
+        await heading.isVisible() && await letter.isVisible(), await inputs.count() === 0)).toBe(true);
+    }));
     await expect(host.button('Potvrdi slovo')).toBeEnabled();
+    const reads = readPhase('answering');
     const commandStart = performance.now();
     const snapshot = await host.confirmLetter(room.roomCode, preview.round!.roundId);
     if (!snapshot.round) throw new Error('Missing confirmed round');
