@@ -20,12 +20,22 @@ test('Nginx serves the React bundle, invitation links and local artwork', async 
   const response = await fetch(origin + script);
   assert.equal(response.status, 200);
   const bundle = await response.text();
-  const logo = bundle.match(/\/assets\/braintab-hedgehog-logo-v5-[\w-]+\.png/)?.[0];
+  const logo = bundle.match(/\/assets\/braintab-[\w-]+\.png/)?.[0];
   assert.ok(logo, 'Expected a versioned hedgehog logo');
   const image = await fetch(origin + logo);
   assert.equal(image.status, 200);
-  const source = new URL('../src/BrainTab.Categories.Web/src/assets/braintab-hedgehog-logo-v5.png', import.meta.url);
+  const source = new URL('../src/BrainTab.Categories.Web/src/assets/brand/braintab.png', import.meta.url);
   assert.deepEqual(Buffer.from(await image.arrayBuffer()), await readFile(source));
+  for (const size of [16, 32]) {
+    const path = '/assets/brand/favicon-' + size + '.png';
+    assert.match(html, new RegExp('rel="icon"[^>]*sizes="' + size + 'x' + size + '"[^>]*href="' + path + '"'));
+    const icon = await fetch(origin + path);
+    assert.equal(icon.status, 200, path);
+    const bytes = Buffer.from(await icon.arrayBuffer());
+    assert.equal(bytes.readUInt32BE(16), size);
+    assert.equal(bytes.readUInt32BE(20), size);
+    assert.deepEqual(bytes, await readFile(new URL('../src/BrainTab.Categories.Web/public' + path, import.meta.url)));
+  }
   for (const path of ['/assets/missing.png', '/assets/missing.js', '/assets/missing.css']) {
     assert.equal((await fetch(origin + path)).status, 404, path);
   }

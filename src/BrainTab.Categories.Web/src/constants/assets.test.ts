@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { expect, it } from 'vitest';
 import { AVATAR_OPTIONS, BRAND_LOGO_URL } from './assets';
@@ -58,5 +59,33 @@ it('ships local WOFF2 files for Latin text, extended Latin and Material Symbols'
       expect(bytes.toString('ascii', 0, 4)).toBe('wOF2');
       expect(bytes.readUInt32BE(8)).toBe(bytes.length);
     }
+  }
+});
+
+it('provides local 16 and 32 pixel hedgehog favicons independently of client-side routing', () => {
+  const html = readFileSync('index.html', 'utf8');
+  const iconTags = html.match(/<link\b[^>]*rel="icon"[^>]*>/g) ?? [];
+  expect(iconTags).toHaveLength(2);
+  for (const size of [16, 32]) {
+    const href = '/assets/brand/favicon-' + size + '.png';
+    expect(iconTags.some(tag => tag.includes('href="' + href + '"') && tag.includes('sizes="' + size + 'x' + size + '"'))).toBe(true);
+    expect(new URL(href, 'https://geografija.example/join/ABC123').pathname).toBe(href);
+    const image = readFileSync(join('public', href));
+    expect(image.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
+    expect(image.readUInt32BE(16)).toBe(size);
+    expect(image.readUInt32BE(20)).toBe(size);
+    expect(image[25]).toBe(6);
+  }
+});
+
+it('ships verified copies of the canonical BrainTab branding', async () => {
+  expect(() => execFileSync(process.execPath, ['scripts/sync-brand-assets.mjs', '--check'])).not.toThrow();
+  const { createHash } = await import('node:crypto');
+  const directory = 'src/assets/brand';
+  const manifest = JSON.parse(readFileSync(join(directory, 'manifest.json'), 'utf8')) as Record<string, string>;
+  expect(Object.keys(manifest).sort()).toEqual(['braintab.png', 'favicon-16.png', 'favicon-32.png', 'hedgehog.png', 'mozgalo.svg'].sort());
+  for (const [name, hash] of Object.entries(manifest)) {
+    const path = join(name.startsWith('favicon-') ? 'public/assets/brand' : directory, name);
+    expect(createHash('sha256').update(readFileSync(path)).digest('hex'), name).toBe(hash);
   }
 });
