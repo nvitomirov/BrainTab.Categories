@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Mozgalo" viewBox="0 0 2172 724">
+  <title>Mozgalo</title>
+  <!-- Reuse only the mascot from the original artwork. -->
+  <svg width="710" height="724" overflow="hidden">
+    <image href="braintab.png" width="2172" height="724" />
+  </svg>
+  <g id="wordmark" transform="translate(45 0) scale(.936 1)" fill="none" stroke="currentColor"
+     stroke-width="66" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M765 480V262Q765 237 785 260L874 386L963 260Q983 237 983 262V480" />
+    <circle cx="1133" cy="405" r="76" />
+    <path d="M1281 330H1412L1279 480H1416" />
+    <circle cx="1562" cy="405" r="76" />
+    <path d="M1638 331V493C1638 575 1558 598 1499 561" />
+    <circle cx="1790" cy="405" r="76" />
+    <path d="M1866 331V480M1956 245V480" />
+    <circle cx="2103" cy="405" r="76" />
+  </g>
+</svg>

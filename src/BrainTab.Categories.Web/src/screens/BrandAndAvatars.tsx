@@ -2,6 +2,7 @@ import { t } from '../i18n';
 import React, { useState } from 'react';
 import { BRAND_LOGO_URL, getAvatarOption } from '../constants/assets';
 import type { AvatarId } from '../shared/gameTypes';
+import { wordmarkProps, wordmarkShapes } from '../constants/brandWordmark';
 
 export const BrandLogo: React.FC<{ compact?: boolean }> = ({ compact }) => {
   const [failed, setFailed] = useState(false);
@@ -29,16 +30,10 @@ export const BrandLogo: React.FC<{ compact?: boolean }> = ({ compact }) => {
       <svg width="710" height="724" overflow="hidden">
         <image href={BRAND_LOGO_URL} width="2172" height="724" onError={() => setFailed(true)} />
       </svg>
-      <g transform="translate(45 0) scale(.936 1)" fill="none" stroke="#1e0533"
-         strokeWidth="66" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M765 480V262Q765 237 785 260L874 386L963 260Q983 237 983 262V480" />
-        <circle cx="1133" cy="405" r="76" />
-        <path d="M1281 330H1412L1279 480H1416" />
-        <circle cx="1562" cy="405" r="76" />
-        <path d="M1638 331V493C1638 575 1558 598 1499 561" />
-        <circle cx="1790" cy="405" r="76" />
-        <path d="M1866 331V480M1956 245V480" />
-        <circle cx="2103" cy="405" r="76" />
+      <g {...wordmarkProps} stroke="#1e0533">
+        {wordmarkShapes.map((shape, index) => shape.type === 'path'
+          ? <path key={index} d={shape.d} />
+          : <circle key={index} cx={shape.cx} cy={shape.cy} r={shape.r} />)}
       </g>
     </svg>
   );

@@ -85,9 +85,18 @@ Additional fixtures cover the first profile dialog (`home-first`), eight players
 Invitation paths use `/join/{code}` and preserve the code in the join form.
 
 The [Mozgalo logo](src/screens/BrandAndAvatars.tsx) pairs the hedgehog from the
-[original artwork](src/assets/braintab-hedgehog-logo-v5.png) with vector lettering.
+[original artwork](src/assets/brand/braintab.png) with vector lettering.
 The inner SVG shows the first 710 pixels of the 2172 × 724 source to exclude the
-old lettering. Vite hashes the asset URL to invalidate cached copies. The five ImageGen animal avatars live in `public/assets`.
+old lettering. Vite hashes the asset URL to invalidate cached copies. Both local 16 and 32 pixel
+favicons use root-relative URLs so direct invitation paths work without JavaScript.
+The canonical branding files live in [BrainTab.LandingPage's brand folder](https://github.com/nvitomirov/BrainTab.LandingPage/tree/main/public/assets/brand).
+To refresh the game copies from a checked-out LandingPage revision, run
+`node scripts/sync-brand-assets.mjs /path/to/BrainTab.LandingPage/public/assets/brand` from this Web project.
+This verifies source SHA-256 values, copies the assets to `src/assets/brand` and
+`public/assets/brand`, and generates the vector geometry used by the React logo.
+Commit all resulting files together; `node scripts/sync-brand-assets.mjs --check`
+verifies the committed copies and generated geometry offline.
+The five ImageGen animal avatars live in `public/assets`.
 The avatar keys remain stable for saved profiles. The components retain the
 initials and wordmark fallbacks for image loading errors.
 
