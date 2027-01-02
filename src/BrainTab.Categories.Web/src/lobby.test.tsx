@@ -1332,6 +1332,26 @@ function resultsRoom(ready = false) {
     members: [{ ...host, readyForNext: ready }, guest], round: { ...round, results: { players, mock: false } } };
 }
 
+
+it('shows cumulative standings separately in results and after a finished room reload', async () => {
+  const standings = [
+    { playerId: 'm2', nickname: 'Iva', total: 35, rank: 1 },
+    { playerId: 'm1', nickname: 'Ana', total: 20, rank: 2 },
+  ];
+  const snapshot = resultsRoom();
+  const request = visit('/room/ABC123', Response.json({ ...snapshot, standings }));
+  await screen.findByText('Ukupan poredak partije');
+  expect(screen.getByText('Poredak u rundi')).toBeTruthy();
+  expect(screen.getByText('35 bodova')).toBeTruthy();
+  const [, , refresh] = vi.mocked(watchRoom).mock.calls.at(-1)!;
+  request.mockResolvedValueOnce(Response.json({ ...snapshot, standings, phase: 'finished', round: null, stateVersion: snapshot.stateVersion + 1 }));
+  await act(async () => { await refresh(); });
+  await screen.findByText('Igra je završena');
+  expect(screen.getByText('Ukupan poredak partije')).toBeTruthy();
+  expect(screen.getByText('35 bodova')).toBeTruthy();
+  expect(screen.queryByText('Poredak u rundi')).toBeNull();
+});
+
 it.each(['http', 'signalr', 'missing'] as const)('stops reading cached results after access ends via %s', async source => {
   const request = visit('/room/ABC123', Response.json(resultsRoom()));
   await screen.findByText('Primer za slovo A: Austrija');

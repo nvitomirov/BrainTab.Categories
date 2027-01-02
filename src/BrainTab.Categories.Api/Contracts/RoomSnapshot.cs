@@ -3,7 +3,9 @@ namespace BrainTab.Categories.Api.Contracts;
 public sealed record RoomSnapshot(
     string RoomId, string RoomCode, string InvitationPath, int StateVersion, GamePhase Phase,
     string CurrentPlayerId, string HostPlayerId, RoomSettings Configuration,
-    MemberSnapshot[] Members, RoundSnapshot? Round, bool Mock = false);
+    MemberSnapshot[] Members, RoundSnapshot? Round, bool Mock = false, StandingSnapshot[]? Standings = null);
+
+public sealed record StandingSnapshot(string PlayerId, string Nickname, int Total, int Rank);
 
 public sealed record RoomSettings(
     int PlayerCapacity, int RoundDurationSeconds, int ReviewDurationSeconds, ColumnRequest[] Columns,

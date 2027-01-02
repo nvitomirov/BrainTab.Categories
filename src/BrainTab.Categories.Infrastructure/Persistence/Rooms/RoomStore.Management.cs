@@ -225,10 +225,16 @@ public sealed partial class RoomStore
             ? await ReadRoundAsync(room, current.Id, cancellationToken, roundId)
             : null;
         using var roundScope = commands.BeginGameScope(room.Id, round?.Id);
+        // Results views share the same repeatable-read snapshot as the persisted round and membership.
+        // No extra aggregation is needed during answer entry or voting, or for the historical round endpoint.
+        RoomStandingView[]? standings = room.Status == RoomStatus.Lobby ? []
+            : !roundId.HasValue && (room.Status == RoomStatus.Finished || round?.Results is not null)
+                ? await ScoreStore.ReadStandingsAsync(database, room.Id, cancellationToken)
+                : null;
         return new RoomView(room.Id, room.Code, version, room.Status, current.Id, room.HostMemberId,
             room.PlayerCapacity, (int)room.Configuration.RoundDuration.TotalSeconds,
             (int)room.Configuration.ReviewDurationPerCategory.TotalSeconds, room.Columns.ToArray(), members, round,
-            room.Configuration.GameLanguage, room.Configuration.Alphabet.ToArray());
+            room.Configuration.GameLanguage, room.Configuration.Alphabet.ToArray(), standings);
     }
 
     private async Task<RoomRoundView?> ReadRoundAsync(Room room, Guid memberId, CancellationToken cancellationToken, Guid? roundId)

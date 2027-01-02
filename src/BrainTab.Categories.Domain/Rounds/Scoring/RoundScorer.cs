@@ -18,12 +18,13 @@ public sealed class RoundScorer
                     Rejected = round.IsAnswerRejected(column.Key, s.MemberId) };
             }).ToArray();
             var counts = answers.Where(a => !a.Rejected).CountBy(a => a.Key).ToDictionary();
+            var onlyAnswer = answers.Count(a => a.Key.Length > 0) == 1;
             foreach (var answer in answers)
             {
                 var reason = answer.Key.Length == 0 ? ScoreReason.Empty
                     : answer.Rejected ? ScoreReason.Rejected
                     : counts[answer.Key] > 1 ? ScoreReason.Duplicate : ScoreReason.Unique;
-                var points = reason switch { ScoreReason.Unique => 10, ScoreReason.Duplicate => 5, _ => 0 };
+                var points = reason switch { ScoreReason.Unique => onlyAnswer ? 20 : 10, ScoreReason.Duplicate => 5, _ => 0 };
                 cells[answer.MemberId].Add(new(column.Key, answer.Text, points, reason, answer.Votes, cells.Count - 1));
             }
         }
