@@ -11,6 +11,7 @@ public enum ApplicationRequestFailure
 
 public static class ApplicationErrorCodes
 {
+    public const string InvalidCode = "INVALID_CODE";
     public const string InvalidRequest = "INVALID_REQUEST";
     public const string InvalidRoomConfiguration = "INVALID_ROOM_CONFIGURATION";
     public const string AnswerTooLong = "ANSWER_TOO_LONG";

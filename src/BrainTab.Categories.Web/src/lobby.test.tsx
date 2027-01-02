@@ -552,29 +552,35 @@ it('reloads membership using only GET and copies an absolute invitation link', a
   expect(request.mock.calls[2][1].method ?? 'GET').toBe('GET');
 });
 
-it('offers a same-session return after a membership conflict without leaving or retrying the invite', async () => {
-  const request = visit('/join/XYZ789', Response.json({
-    code: 'ACTIVE_ROOM_MEMBERSHIP', error: 'Private server wording.', currentRoomCode: 'ABC123',
-  }, { status: 409 }), Response.json(room));
+it.each([
+  ['ABC123', 'XYZ789'],
+  ['ZEPAKOTIVA', 'XYZ789'],
+  ['ABC123', 'MAKATOVILA'],
+  ['ZEPAKOTIVA', 'MAKATOVILA'],
+])('recovers %s and explicitly returns to invitation %s without leaving or retrying automatically', async (current, target) => {
+  const snapshot = { ...room, roomCode: current, invitationPath: '/join/' + current };
+  const request = visit('/join/' + target, Response.json({
+    code: 'ACTIVE_ROOM_MEMBERSHIP', error: 'Private server wording.', currentRoomCode: current,
+  }, { status: 409 }), Response.json(snapshot));
   await act(async () => {});
   fireEvent.click(await screen.findByText('Uđi u sobu'));
   const recovery = await screen.findByRole('button', { name: 'Vrati se u prethodnu sobu' });
-  expect(screen.getByDisplayValue('XYZ789')).toBeTruthy();
+  expect(screen.getByDisplayValue(target)).toBeTruthy();
   expect(screen.queryByText(/Private server wording/i)).toBeNull();
   expect(request).toHaveBeenCalledTimes(3);
   fireEvent.click(recovery);
   await screen.findByText('Domaćin sobe');
-  expect(window.location.pathname).toBe('/room/ABC123');
-  expect(request.mock.calls[3][0]).toBe('/api/rooms/ABC123');
+  expect(window.location.pathname).toBe('/room/' + current);
+  expect(request.mock.calls[3][0]).toBe('/api/rooms/' + current);
   expect(request.mock.calls[3][1].method ?? 'GET').toBe('GET');
   fireEvent.click(screen.getByRole('button', { name: 'Nazad na početnu stranicu' }));
   request.mockResolvedValueOnce(Response.json({ left: true, mock: false }));
   fireEvent.click(screen.getByText('Potvrdi'));
-  await screen.findByDisplayValue('XYZ789');
-  expect(window.location.pathname).toBe('/join/XYZ789');
-  expect(request.mock.calls[4][0]).toBe('/api/rooms/ABC123/leave');
+  await screen.findByDisplayValue(target);
+  expect(window.location.pathname).toBe('/join/' + target);
+  expect(request.mock.calls[4][0]).toBe('/api/rooms/' + current + '/leave');
   expect(request.mock.calls.filter(([path, options]) => path.startsWith('/api/rooms/') && options?.method === 'POST')
-    .map(([path]) => path)).toEqual(['/api/rooms/XYZ789/join', '/api/rooms/ABC123/leave']);
+    .map(([path]) => path)).toEqual(['/api/rooms/' + target + '/join', '/api/rooms/' + current + '/leave']);
 });
 
 it('ignores a membership recovery code that is not a valid room code', async () => {

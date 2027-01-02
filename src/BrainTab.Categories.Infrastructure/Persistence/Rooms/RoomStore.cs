@@ -8,7 +8,7 @@ namespace BrainTab.Categories.Infrastructure.Persistence.Rooms;
 
 public sealed partial class RoomStore(CategoriesDbContext database, CommandExecutor commands,
     IGameStore games, TimeProvider clock, LifecycleSettings? settings = null,
-    WorkerHealthTracker? tracker = null) : IRoomStore, IRoomLifecycle, IGameLanguageCatalog
+    WorkerHealthTracker? tracker = null, Func<bool, string>? codeGenerator = null) : IRoomStore, IRoomLifecycle, IGameLanguageCatalog
 {
     private LifecycleSettings Settings { get; } = settings ?? new();
 

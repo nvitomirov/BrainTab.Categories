@@ -19,7 +19,7 @@ async function call(origin, path, actor, method = 'GET', body) {
   if (actor?.tab) headers['X-Game-Tab'] = actor.tab;
   const response = await fetch(new URL(path, origin), { method, headers,
     body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(10_000) });
-  assert.ok(response.ok, `${method} ${path.replace(/[A-Z0-9]{6}/g, ':room')} returned ${response.status}`);
+  assert.ok(response.ok, `${method} ${path.replace(/(\/rooms\/)[^/?]+/g, '$1:room')} returned ${response.status}`);
   const result = await response.json();
   if (actor && path === '/api/profile' && method === 'POST') {
     const cookie = response.headers.getSetCookie().find(value => value.startsWith('__Host-braintab-session='));
@@ -51,7 +51,7 @@ export async function verifyStaticSite(origin, revision) {
   assert.equal(home.status, 200);
   const html = await home.text();
   assert.match(html, /<html/i);
-  for (const path of ['/join/ABC123', '/join/ABC123?source=pilot', '/room/ABC123']) {
+  for (const path of ['/join/ABC123', '/join/ABC123?source=pilot', '/room/ABC123', '/join/ZEPAKOTIVA', '/room/ZEPAKOTIVA']) {
     const page = await fetch(new URL(path, origin), { redirect: 'error' });
     assert.equal(page.status, 200);
     assert.equal(await page.text(), html);

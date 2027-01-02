@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using BrainTab.Categories.Application.Abstractions;
 using BrainTab.Categories.Application.Exceptions;
+using BrainTab.Categories.Domain.Rooms;
 using BrainTab.Categories.Infrastructure.Persistence.Rooms;
 using Microsoft.AspNetCore.SignalR;
 
@@ -55,10 +56,8 @@ public sealed class GameHub(IRoomLifecycle lifecycle, LifecycleSettings settings
     {
         const string denied = "Room subscription denied.";
         if (!Guid.TryParse(Context.UserIdentifier, out var participant) || tab == Guid.Empty ||
-            roomCode is not { Length: 6 } || !roomCode.All(char.IsAsciiLetterOrDigit))
+            !RoomCode.TryNormalize(roomCode, out var code))
             throw new HubException(denied);
-
-        var code = roomCode.ToUpperInvariant();
         ConnectionChange change;
         try
         {
@@ -98,8 +97,7 @@ public sealed class GameHub(IRoomLifecycle lifecycle, LifecycleSettings settings
 
     public async Task Unsubscribe(string roomCode)
     {
-        var code = roomCode?.ToUpperInvariant();
-        if (code is not null && Context.Items.TryGetValue(code, out var value) && value is string group)
+        if (RoomCode.TryNormalize(roomCode, out var code) && Context.Items.TryGetValue(code, out var value) && value is string group)
         {
             await Groups.RemoveFromGroupAsync(Context.ConnectionId, group);
             await lifecycle.DisconnectAsync(Context.ConnectionId, code, CancellationToken.None);
@@ -111,7 +109,7 @@ public sealed class GameHub(IRoomLifecycle lifecycle, LifecycleSettings settings
     {
         Closed.Add(1);
         Active.Add(-1);
-        foreach (var code in Context.Items.Keys.OfType<string>().Where(k => k.Length == 6).ToArray())
+        foreach (var code in Context.Items.Keys.OfType<string>().Where(k => RoomCode.TryNormalize(k, out _)).ToArray())
             await lifecycle.DisconnectAsync(Context.ConnectionId, code, CancellationToken.None);
         await base.OnDisconnectedAsync(exception);
     }

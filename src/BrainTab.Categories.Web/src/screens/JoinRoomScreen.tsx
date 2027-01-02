@@ -2,6 +2,7 @@ import { GameLayout } from '../components/GameLayout';
 import { t } from '../i18n';
 import React, { useState } from 'react';
 import { HomeButton } from './HomeButton';
+import { normalizeRoomCode } from '../shared/roomCode';
 import { MaterialIcon } from './BrandAndAvatars';
 
 interface JoinRoomScreenProps {
@@ -29,13 +30,13 @@ export const JoinRoomScreen: React.FC<JoinRoomScreenProps> = ({
   const errorMessage = localError ? t('lobby:missingCode') : serverError;
 
   const submitCode = (targetCode: string) => {
-    const cleaned = targetCode.trim().toUpperCase();
+    const cleaned = targetCode.trim();
     if (!cleaned) {
       setLocalError(true);
       return;
     }
     setLocalError(false);
-    onJoinRoom(cleaned);
+    onJoinRoom(normalizeRoomCode(cleaned) ?? cleaned);
   };
 
   return (
@@ -63,7 +64,10 @@ export const JoinRoomScreen: React.FC<JoinRoomScreenProps> = ({
               />
               <input
                 type="text"
-                maxLength={6}
+                maxLength={64}
+                autoCapitalize="characters"
+                autoCorrect="off"
+                spellCheck={false}
                 value={code}
                 onChange={(e) => {
                   setCode(e.target.value);

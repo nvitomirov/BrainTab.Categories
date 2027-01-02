@@ -12,8 +12,11 @@ namespace BrainTab.Categories.IntegrationTests.Sessions;
 
 public sealed partial class AnonymousSessionTests
 {
-    [Test]
-    public async Task Admission_RecoversMembershipBeforeFirstSignalRAttachmentWithoutLeaving()
+    [TestCase(false, false)]
+    [TestCase(true, false)]
+    [TestCase(false, true)]
+    [TestCase(true, true)]
+    public async Task Admission_RecoversMembershipBeforeFirstSignalRAttachmentWithoutLeaving(bool oldWordCode, bool targetWordCode)
     {
         var clock = new TestClock(DateTimeOffset.UtcNow);
         using var app = CreateApp(clock);
@@ -22,10 +25,12 @@ public sealed partial class AnonymousSessionTests
         using var otherHost = CreateClient(app, (await CreateProfileAsync(anonymous, "Other")).Token);
         var token = (await CreateProfileAsync(anonymous, "Guest")).Token;
         using var guest = CreateClient(app, token);
-        var old = await CreateRoomAsync(oldHost, new { commandId = Guid.NewGuid() });
+        var old = await CreateRoomAsync(oldHost, new { commandId = Guid.NewGuid(), pronounceableCode = oldWordCode });
         var oldCode = old.GetProperty("roomCode").GetString()!;
-        var destination = await CreateRoomAsync(otherHost, new { commandId = Guid.NewGuid(), configuration = new { playerCapacity = 2 } });
+        oldCode.Length.Should().Be(oldWordCode ? RoomCode.PronounceableLength : 6);
+        var destination = await CreateRoomAsync(otherHost, new { commandId = Guid.NewGuid(), pronounceableCode = targetWordCode, configuration = new { playerCapacity = 2 } });
         var target = destination.GetProperty("roomCode").GetString()!;
+        target.Length.Should().Be(targetWordCode ? RoomCode.PronounceableLength : 6);
         var joined = await JoinRoomAsync(guest, oldCode, Guid.NewGuid());
         var memberId = joined.GetProperty("currentPlayerId").GetGuid();
         // Simulate interruption after HTTP receipt, before any SignalR connection.

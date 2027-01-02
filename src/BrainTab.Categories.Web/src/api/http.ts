@@ -1,6 +1,7 @@
 import { recordRequest } from '../observability/requests';
 import type { Operation } from '../observability/events';
 import type { ZodType } from 'zod';
+import { normalizeRoomCode } from '../shared/roomCode';
 
 function resolveGameTab() {
   const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
@@ -69,7 +70,8 @@ function deadlineMs(operation: Operation) {
 
 export async function request<T>(operation: Operation, path: string, schema: ZodType<T>,
   options: RequestInit = {}, onServerDate?: (date: string | null, elapsedMs: number) => void): Promise<T> {
-  const room = /^\/rooms\/([A-Z0-9]{6})\//.exec(path)?.[1];
+  const candidate = /^\/rooms\/([^/]+)\//.exec(path)?.[1];
+  const room = candidate ? normalizeRoomCode(candidate) : null;
   const resume = room ? inactiveTabs.get(room) : undefined;
   const start = performance.now();
   let status = 0;
@@ -95,8 +97,8 @@ export async function request<T>(operation: Operation, path: string, schema: Zod
       // A return link is trusted only for the caller's authenticated admission conflict and a valid room code.
       const currentRoomCode = status === 409 && code === 'ACTIVE_ROOM_MEMBERSHIP' &&
         (operation === 'joinRoom' || operation === 'createRoom') &&
-        typeof data?.currentRoomCode === 'string' && /^[A-Z0-9]{6}$/.test(data.currentRoomCode)
-        ? data.currentRoomCode : undefined;
+        typeof data?.currentRoomCode === 'string'
+        ? normalizeRoomCode(data.currentRoomCode) ?? undefined : undefined;
       throw new ApiError(status, code,
         code === 'RATE_LIMITED' ? retryAfterSeconds(response.headers.get('Retry-After')) : undefined, currentRoomCode);
     }

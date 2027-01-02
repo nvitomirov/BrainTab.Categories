@@ -88,7 +88,7 @@ for (const language of ['sr-Latn', 'en'] as const) {
       expect((await created).ok()).toBe(true);
       // WebKit may discard the navigation-triggering POST body. Read the
       // committed state through the same authenticated context instead.
-      await expect(page).toHaveURL(/\/room\/[A-Z0-9]{6}$/);
+      await expect(page).toHaveURL(/\/room\/(?:[A-Z0-9]{6}|(?:[BCDFGJKLMNPRSTVZ][AEIOU]){5})$/);
       const code = new URL(page.url()).pathname.split('/').pop()!;
       const response = await page.request.get('/api/rooms/' + code);
       expect(response.ok()).toBe(true);

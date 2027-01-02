@@ -1,3 +1,4 @@
+import { normalizeRoomCode } from '../../shared/roomCode';
 import { RoomActionsContext } from '../../components/RoomActions';
 import { GameLayout, PlayerContext } from '../../components/GameLayout';
 import { discardDraft } from '../round/draftStorage';
@@ -133,8 +134,9 @@ function useRoomCommand(checking: boolean) {
 function returnInvite(state: unknown): string | null {
   // Navigation state is not a trusted URL; accept a room code only.
   if (typeof state !== 'object' || state === null || !('returnToInvite' in state) ||
-      typeof state.returnToInvite !== 'string' || !/^[A-Z0-9]{6}$/.test(state.returnToInvite)) return null;
-  return '/join/' + state.returnToInvite;
+      typeof state.returnToInvite !== 'string') return null;
+  const code = normalizeRoomCode(state.returnToInvite);
+  return code ? '/join/' + code : null;
 }
 
 function RoomForm({ expire, create, checking }: SessionProps & { create?: boolean; checking: boolean }) {
@@ -199,7 +201,8 @@ function Lobby(props: RecoveryProps) {
 }
 
 function RoomSession({ expire, wake, checking, onEnd }: RecoveryProps & { onEnd: (reason: EndReason) => void }) {
-  const code = useParams().code!.toUpperCase();
+  const routeCode = useParams().code!;
+  const code = normalizeRoomCode(routeCode) ?? routeCode;
   const navigate = useNavigate();
   const invite = returnInvite(useLocation().state);
   const client = useQueryClient();

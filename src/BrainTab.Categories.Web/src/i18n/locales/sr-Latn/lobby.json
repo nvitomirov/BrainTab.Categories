@@ -58,7 +58,7 @@
   "joinHint": "Unesi kratak kod koji ti je poslao domaćin",
   "code": "Kod sobe",
   "codeExample": "npr. BEO742",
-  "codeHint": "Kod prihvata i velika i mala slova (npr. beo742 ili BEO742).",
+  "codeHint": "Unesi kod u obliku reči (npr. ZEPAKOTIVA) ili raniji šestoznakovni kod (npr. BEO742). Velika i mala slova su dozvoljena.",
   "joinFailed": "Ulazak nije uspeo",
   "enter": "Uđi u sobu",
   "noCode": "Nemaš kod?",
