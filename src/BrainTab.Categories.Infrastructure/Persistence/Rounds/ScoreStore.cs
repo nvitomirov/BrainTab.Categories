@@ -1,3 +1,4 @@
+using BrainTab.Categories.Application.Rooms;
 using BrainTab.Categories.Domain.Rounds;
 using BrainTab.Categories.Domain.Rounds.Scoring;
 using Microsoft.EntityFrameworkCore;
@@ -15,6 +16,24 @@ internal static class ScoreStore
                 database.Add(new StoredAnswerScore(roundId, p.MemberId, cell.ColumnId, cell.Answer,
                     (short)cell.Points, cell.Reason, (short)cell.RejectionVotes, (short)cell.EligibleVoters));
         }
+    }
+
+    internal static async Task<RoomStandingView[]> ReadStandingsAsync(CategoriesDbContext database, Guid roomId, CancellationToken token)
+    {
+        // Read the persisted contributions rather than recalculating historical answers or using the active roster.
+        var totals = await (from score in database.Set<StoredPlayerScore>().AsNoTracking()
+                            join round in database.Rounds.AsNoTracking() on score.RoundId equals round.Id
+                            where round.RoomId == roomId && round.ScoredAt.HasValue
+                            group score by score.MemberId into player
+                            select new { MemberId = player.Key, Total = player.Sum(s => s.Total) })
+            .OrderByDescending(p => p.Total).ThenBy(p => p.MemberId).ToArrayAsync(token);
+        var ranked = new RoomStandingView[totals.Length];
+        for (var i = 0; i < totals.Length; i++)
+        {
+            var rank = i > 0 && totals[i - 1].Total == totals[i].Total ? ranked[i - 1].Rank : i + 1;
+            ranked[i] = new RoomStandingView(totals[i].MemberId, totals[i].Total, rank);
+        }
+        return ranked;
     }
 
     internal static async Task<RoundScore> ReadAsync(CategoriesDbContext database, Round round, string locale, CancellationToken token)

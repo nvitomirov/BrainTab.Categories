@@ -5,6 +5,7 @@ import { AVATAR_OPTIONS } from '../constants/assets';
 import { t } from '../i18n';
 import { categoryLabels } from '../shared/categoryLabels';
 import { AvatarImage, MaterialIcon } from './BrandAndAvatars';
+import { GameStandings } from './GameStandings';
 
 type Players = NonNullable<ActiveRound['results']>['players'];
 type Member = Pick<Room['members'][number], 'playerId' | 'nickname' | 'avatar' | 'isActive' | 'readyForNext'>;
@@ -17,6 +18,7 @@ interface ResultsScreenProps {
   players: Players;
   members: Member[];
   columns: Room['configuration']['columns'];
+  standings?: Room['standings'];
   offline?: boolean;
   pending?: boolean;
   failed?: boolean;
@@ -25,7 +27,7 @@ interface ResultsScreenProps {
 }
 
 export function ResultsScreen({ code, roundNumber, letter, playerId, players, members, columns,
-  offline, pending, failed, onConfirm, home }: ResultsScreenProps) {
+  standings, offline, pending, failed, onConfirm, home }: ResultsScreenProps) {
   const [selected, select] = useState(playerId);
   const player = players.find(p => p.playerId === selected) ?? players[0];
   const active = members.filter(m => m.isActive);
@@ -68,6 +70,7 @@ export function ResultsScreen({ code, roundNumber, letter, playerId, players, me
               })}
             </ul>
           </section>
+          {standings && <GameStandings standings={standings} playerId={playerId} members={members} />}
           <section className="py-3 sm:px-3 flex flex-col gap-2" aria-live="polite">
             <h2 className="font-title">{t('results:ready')} · {t('results:readyCount', {
               readyCount, length: active.length })}</h2>
@@ -90,7 +93,7 @@ export function ResultsScreen({ code, roundNumber, letter, playerId, players, me
             <small className={cell.reason === 'rejected' ? 'text-error' : 'text-on-surface-variant'}>
               {cell.reason === 'empty' ? t('results:empty') : cell.reason === 'rejected'
                 ? t('results:rejected', { rejected: cell.rejectionVotes, total: cell.eligibleVoters })
-                : <>{t(cell.reason === 'unique' ? 'results:unique' : 'results:duplicate')} · {t('results:votes',
+                : <>{t(cell.reason === 'unique' ? (cell.points === 20 ? 'results:onlyAnswer' : 'results:unique') : 'results:duplicate')} · {t('results:votes',
                   { rejected: cell.rejectionVotes, total: cell.eligibleVoters })}</>}
             </small>
             {cell.reason === 'empty' && <p className="text-primary break-words">

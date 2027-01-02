@@ -80,3 +80,20 @@ it.each([
 ] as const)('accepts a valid %s snapshot', async (phase, data) => {
   await expect(read(phase, data)).resolves.toMatchObject({ phase });
 });
+
+it('accepts 20-point cells and preserves the independent cumulative standings', async () => {
+  const standings = [{ playerId: 'host', nickname: 'Ana', total: 35, rank: 1 }];
+  const scored = { ...round, results: { mock: false, players: [
+    { ...player, total: 20, cells: [{ ...player.cells[0], points: 20 }] },
+  ] } };
+  await expect(read('results', scored, { standings })).resolves.toMatchObject({
+    phase: 'results', standings, round: { results: { players: [{ total: 20, cells: [{ points: 20 }] }] } },
+  });
+  await expect(read('finished', null, { standings })).resolves.toMatchObject({ phase: 'finished', standings, round: null });
+});
+
+it.each(['unknown', 'duplicate'])('rejects %s member in cumulative standings', async kind => {
+  const entry = { playerId: 'host', nickname: 'Ana', total: 35, rank: 1 };
+  const bad = kind === 'unknown' ? [{ ...entry, playerId: 'other' }] : [entry, entry];
+  await expect(read('finished', null, { standings: bad })).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
+});
