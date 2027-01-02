@@ -5,6 +5,7 @@ using BrainTab.Categories.Infrastructure.Persistence;
 using BrainTab.Categories.Domain.Rounds;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.SignalR.Client;
 using NUnit.Framework;
 
 namespace BrainTab.Categories.IntegrationTests.Sessions;
@@ -49,33 +50,49 @@ public sealed partial class AnonymousSessionTests
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 
-    [TestCase(false)]
-    [TestCase(true)]
-    public async Task Letters_ExhaustionFinishesWithoutAnotherRound(bool depart)
+    [TestCase("continue", false)]
+    [TestCase("depart", true)]
+    [TestCase("lease", true)]
+    public async Task Letters_ExhaustionFinishesWithoutAnotherRound(string advancement, bool previewLetters)
     {
         var clock = new TestClock(DateTimeOffset.UtcNow);
         using var app = CreateApp(clock);
         using var anonymous = CreateClient(app);
-        using var host = CreateClient(app, (await CreateProfileAsync(anonymous, "Host")).Token);
+        var hostToken = (await CreateProfileAsync(anonymous, "Host")).Token;
+        using var host = CreateClient(app, hostToken);
         using var guest = CreateClient(app, (await CreateProfileAsync(anonymous, "Guest")).Token);
-        using var third = CreateClient(app, (await CreateProfileAsync(anonymous, "Third")).Token);
+        var thirdToken = (await CreateProfileAsync(anonymous, "Third")).Token;
+        using var third = CreateClient(app, thirdToken);
         var created = await CreateRoomAsync(host, new { commandId = Guid.NewGuid(), configuration = new
         {
-            gameLanguage = "en", excludedLetters = "B C D E F G H I J K L M N O P Q R S T U V W X Y Z".Split(' '),
+            gameLanguage = "en", previewLetters,
+            excludedLetters = "B C D E F G H I J K L M N O P Q R S T U V W X Y Z".Split(' '),
             columns = new[] { new { id = "city", name = "City" } }
         } });
         var code = created.GetProperty("roomCode").GetString()!;
         var roomId = created.GetProperty("roomId").GetGuid();
         var path = $"/api/rooms/{code}";
         await JoinRoomAsync(guest, code, Guid.NewGuid());
-        if (depart) await JoinRoomAsync(third, code, Guid.NewGuid());
+        var thirdJoins = advancement != "continue";
+        if (thirdJoins) await JoinRoomAsync(third, code, Guid.NewGuid());
         using var start = await host.PostAsJsonAsync(path + "/start", new { commandId = Guid.NewGuid() });
+        start.EnsureSuccessStatusCode();
         var started = (await start.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("snapshot");
         var round = started.GetProperty("round");
         round.GetProperty("letter").GetString().Should().Be("A");
         var roundId = round.GetProperty("roundId").GetGuid();
         var roundPath = $"{path}/rounds/{roundId}";
-        foreach (var player in depart ? new[] { host, guest, third } : new[] { host, guest })
+        if (previewLetters)
+        {
+            round.GetProperty("canRedraw").GetBoolean().Should().BeFalse();
+            using var confirm = await host.PostAsJsonAsync(roundPath + "/letter-preview", new { commandId = Guid.NewGuid(), redraw = false });
+            confirm.EnsureSuccessStatusCode();
+        }
+        using var saveHost = await host.PutAsJsonAsync(roundPath + "/answers/city", new { commandId = Guid.NewGuid(), answer = "Athens" });
+        using var saveGuest = await guest.PutAsJsonAsync(roundPath + "/answers/city", new { commandId = Guid.NewGuid(), answer = "Amsterdam" });
+        saveHost.EnsureSuccessStatusCode();
+        saveGuest.EnsureSuccessStatusCode();
+        foreach (var player in thirdJoins ? new[] { host, guest, third } : new[] { host, guest })
         {
             using var submit = await player.PostAsJsonAsync(roundPath + "/submit", new { commandId = Guid.NewGuid() });
             submit.EnsureSuccessStatusCode();
@@ -84,23 +101,49 @@ public sealed partial class AnonymousSessionTests
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         while ((await host.GetFromJsonAsync<JsonElement>(path, timeout.Token)).GetProperty("phase").GetString() != "results")
             await Task.Delay(100, timeout.Token);
+        var beforeFinish = await host.GetFromJsonAsync<JsonElement>(roundPath + "/results");
+        var points = beforeFinish.GetProperty("players").EnumerateArray().Select(player => player.GetProperty("total").GetInt32()).ToArray();
+        points.Should().BeEquivalentTo(thirdJoins ? new[] { 10, 10, 0 } : new[] { 10, 10 });
         foreach (var player in new[] { host, guest })
         {
             using var ready = await player.PostAsJsonAsync(roundPath + "/continue", new { commandId = Guid.NewGuid() });
             ready.EnsureSuccessStatusCode();
         }
-        if (depart)
+        if (advancement == "depart")
         {
             using var leave = await third.PostAsJsonAsync(path + "/leave", new { commandId = Guid.NewGuid() });
             leave.EnsureSuccessStatusCode();
         }
+        else if (advancement == "lease")
+        {
+            await using var hub = GameConnection(app, thirdToken);
+            await hub.StartAsync();
+            var tab = Guid.NewGuid();
+            await hub.InvokeAsync("TakeOver", code, tab);
+            clock.Now = clock.Now.AddSeconds(45 + 301);
+            using var leaseTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            while ((await host.GetFromJsonAsync<JsonElement>(path, leaseTimeout.Token)).GetProperty("phase").GetString() != "finished")
+                await Task.Delay(200, leaseTimeout.Token);
+        }
         var finished = await host.GetFromJsonAsync<JsonElement>(path);
         finished.GetProperty("phase").GetString().Should().Be("finished");
         finished.GetProperty("round").ValueKind.Should().Be(JsonValueKind.Null);
-        using var result = await host.GetAsync(roundPath + "/results");
-        result.EnsureSuccessStatusCode();
+        using var restarted = CreateApp(clock);
+        using var restored = CreateClient(restarted, hostToken);
+        (await restored.GetFromJsonAsync<JsonElement>(path)).GetProperty("phase").GetString().Should().Be("finished");
+        var afterFinish = await restored.GetFromJsonAsync<JsonElement>(roundPath + "/results");
+        afterFinish.GetProperty("players").GetRawText().Should().Be(beforeFinish.GetProperty("players").GetRawText());
         await using var db = new CategoriesDbContext(_options);
         (await db.Set<Round>().CountAsync(r => r.RoomId == roomId)).Should().Be(1);
+        (await db.Database.SqlQuery<int>($"""
+            SELECT COUNT(*)::int AS "Value" FROM outbox_messages
+            WHERE event_type = 'RoundStarted' AND payload->>'roomId' = {roomId.ToString()}
+            """).SingleAsync()).Should().Be(previewLetters ? 1 : 0);
+        (await db.Database.SqlQuery<int>($"""
+            SELECT COUNT(*)::int AS "Value" FROM outbox_messages
+            WHERE event_type = 'RoomLifecycle' AND payload->>'roomId' = {roomId.ToString()}
+            AND payload->>'type' = 'GameFinished'
+            """).SingleAsync()).Should().Be(1);
     }
 
     [Test]
@@ -147,6 +190,13 @@ public sealed partial class AnonymousSessionTests
             .Should().BeCloseTo(clock.Now.AddSeconds(45), TimeSpan.FromMilliseconds(2));
         using var replay = await host.PostAsJsonAsync(letterPath, new { commandId, redraw = false });
         (await replay.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("snapshot").GetRawText().Should().Be(confirmed.GetRawText());
+        var lastLetter = replacement.GetProperty("letter").GetString();
+        using var hostAnswer = await host.PutAsJsonAsync($"{path}/rounds/{roundId}/answers/city",
+            new { commandId = Guid.NewGuid(), answer = lastLetter == "A" ? "Athens" : "Berlin" });
+        using var guestAnswer = await guest.PutAsJsonAsync($"{path}/rounds/{roundId}/answers/city",
+            new { commandId = Guid.NewGuid(), answer = lastLetter == "A" ? "Amsterdam" : "Belgrade" });
+        hostAnswer.EnsureSuccessStatusCode();
+        guestAnswer.EnsureSuccessStatusCode();
         foreach (var player in new[] { host, guest })
         {
             using var submit = await player.PostAsJsonAsync($"{path}/rounds/{roundId}/submit", new { commandId = Guid.NewGuid() });
@@ -163,14 +213,19 @@ public sealed partial class AnonymousSessionTests
         }
         var finished = await guest.GetFromJsonAsync<JsonElement>(path);
         finished.GetProperty("phase").GetString().Should().Be("finished");
-        using var result = await guest.GetAsync($"{path}/rounds/{roundId}/results");
-        result.EnsureSuccessStatusCode();
+        var result = await guest.GetFromJsonAsync<JsonElement>($"{path}/rounds/{roundId}/results");
+        result.GetProperty("players").EnumerateArray().Select(player => player.GetProperty("total").GetInt32())
+            .Should().Equal(10, 10);
         await using var db = new CategoriesDbContext(_options);
         var persisted = await db.Set<Round>().AsNoTracking().SingleAsync(round => round.Id == roundId);
         persisted.DiscardedLetter.Should().Be(first.GetProperty("letter").GetString());
         persisted.Letter.Should().Be(replacement.GetProperty("letter").GetString());
         var roomId = created.GetProperty("roomId").GetGuid();
         (await db.Set<Round>().CountAsync(round => round.RoomId == roomId)).Should().Be(1);
+        (await db.Database.SqlQuery<int>($"""
+            SELECT COUNT(*)::int AS "Value" FROM outbox_messages
+            WHERE event_type = 'RoundStarted' AND payload->>'roomId' = {roomId.ToString()}
+            """).SingleAsync()).Should().Be(1);
     }
 
     [Test]
