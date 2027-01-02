@@ -45,13 +45,18 @@ public sealed class RoundStore(DbContextOptions<CategoriesDbContext> options) : 
     internal static async Task<(Guid RoomId, Guid MemberId, int Version)> LockForMemberAsync(CategoriesDbContext database,
         string code, Guid roundId, Guid participantId, CancellationToken cancellationToken)
     {
-        await database.Database.ExecuteSqlAsync($"SELECT id FROM rooms WHERE upper(code) = {code} FOR UPDATE", cancellationToken);
+        var lockedRoomIds = await database.Database.SqlQuery<Guid>($"""
+            SELECT id AS "Value" FROM rooms WHERE upper(code) = {code} FOR UPDATE
+            """).ToListAsync(cancellationToken);
+        // Membership and the version must be read after acquiring the room lock.
+        // Keep the previous case-insensitive lookup semantics, then reuse the locked IDs.
         var room = await database.Rooms
-            .Where(r => r.Code.ToUpper() == code &&
+            .Where(r => lockedRoomIds.Contains(r.Id) &&
                 database.Rounds.Any(round => round.RoomId == r.Id && round.Id == roundId))
             .Select(r => new
             {
                 r.Id,
+                Version = EF.Property<int>(r, RoomMapping.Version),
                 MemberId = r.Members.Where(m => m.ParticipantId == participantId && m.LeftAt == null && r.Status == BrainTab.Categories.Domain.Rooms.RoomStatus.InGame)
                     .Select(m => (Guid?)m.Id).SingleOrDefault()
             })
@@ -67,9 +72,8 @@ public sealed class RoundStore(DbContextOptions<CategoriesDbContext> options) : 
             throw new ApplicationRequestException(ApplicationRequestFailure.NotFound, "Round not found.");
         }
 
-        var version = await database.Rooms.Where(r => r.Id == room.Id)
-            .Select(r => EF.Property<int>(r, RoomMapping.Version)).SingleAsync(cancellationToken);
-        return (room.Id, memberId, version);
+        // The room row remains locked until the enclosing command commits.
+        return (room.Id, memberId, room.Version);
     }
 
     internal static async Task<bool> LockAsync(CategoriesDbContext database, Guid roundId,

@@ -717,6 +717,10 @@ test('guarded lock endurance has an exact PR-scoped one-shot trigger and bounded
   assert.match(job, /LOAD_DURATION_MS: '1800000'/);
   assert.match(job, /LOAD_RAMP_MS: '600000'/);
   assert.match(job, /timeout-minutes: 60/);
+  // This historical comparison is source-head only, not the current test merge.
+  assert.match(job,/DEPLOY_REVISION: \$\{\{ github\.event\.pull_request\.head\.sha \}\}/);
+  assert.match(job,/ref: \$\{\{ github\.event\.pull_request\.head\.sha \}\}/);
+  assert.match(job,/test "\$\(git rev-parse HEAD\)" = "\$LOAD_HEAD_SHA"/);
   const wrapper=readFileSync(new URL('../scripts/test-load-recovery.mjs',import.meta.url),'utf8');
   assert.match(wrapper,/guard\?\.observe\(observation\);[\s\S]*?if\(lockDiagnosticTask\)await lockDiagnosticTask;/);
   assert.match(wrapper,/SET statement_timeout='1000ms'/);

@@ -137,3 +137,9 @@ changed. This is diagnostic attribution, not evidence of a deadlock or a causal
 performance improvement. The guarded workload can abort early and remains incomplete
 even if a useful diagnostic snapshot was captured. No raw SQL, parameters, identifiers
 from game data, or report artifact are published.
+
+The historical lock-roundtrip experiment checks out and verifies the exact source head
+rather than the current test-merge revision. This keeps the pre-finite-alphabet game
+and original fixed-room workload while investigating the room-lock change. The
+ordinary PR CI still tests its merge candidate, and the source-head result must not
+be treated as validation of the latest main or the subsequent finite-room workload.
