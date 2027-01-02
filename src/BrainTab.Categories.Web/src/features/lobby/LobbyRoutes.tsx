@@ -4,6 +4,7 @@ import { GameLayout, PlayerContext } from '../../components/GameLayout';
 import { discardDraft } from '../round/draftStorage';
 import { LifecycleControls } from './LifecycleControls';
 import { LiveResults } from '../../screens/LiveResults';
+import { GameStandings } from '../../screens/GameStandings';
 import { t } from '../../i18n';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router';
@@ -335,7 +336,9 @@ function RoomSession({ expire, wake, checking, onEnd }: RecoveryProps & { onEnd:
   </>;
 
   function renderRoom(room: Room) {
-  if (room.phase === 'finished') return <GameLayout><h1 className="font-headline text-headline-md">{t('lobby:finished')}</h1></GameLayout>;
+  if (room.phase === 'finished') return <GameLayout><h1 className="font-headline text-headline-md">{t('lobby:finished')}</h1>
+    {room.standings && <GameStandings standings={room.standings} playerId={room.currentPlayerId} members={room.members} />}
+  </GameLayout>;
   if (room.phase === 'reviewing' && room.round?.waitingForNext)
     return <GameLayout><p>{t('lobby:waitNext')}</p></GameLayout>;
   if (room?.phase === 'results' && room.round?.results)

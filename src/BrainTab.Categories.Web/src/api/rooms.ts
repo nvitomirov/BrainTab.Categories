@@ -24,7 +24,7 @@ const results = z.object({
   players: z.array(z.object({
     playerId: id, nickname: z.string(), total: z.int().nonnegative(), rank: z.int().positive(),
     cells: z.array(z.object({
-      columnId: id, answer: z.string(), example: z.string().nullish(), points: z.union([z.literal(0), z.literal(5), z.literal(10)]),
+      columnId: id, answer: z.string(), example: z.string().nullish(), points: z.union([z.literal(0), z.literal(5), z.literal(10), z.literal(20)]),
       reason: z.enum(['empty', 'rejected', 'duplicate', 'unique']),
       rejectionVotes: z.int().nonnegative(), eligibleVoters: z.int().nonnegative(),
     })),
@@ -41,6 +41,7 @@ const snapshot = z.object({
   roomId: id, roomCode: z.string().regex(roomCodePattern), invitationPath: id,
   stateVersion: z.int().positive(), phase: z.enum(['lobby', 'answering', 'reviewing', 'results', 'finished']), round: round.nullable(),
   currentPlayerId: id, hostPlayerId: id, mock: z.literal(false),
+  standings: z.array(z.object({ playerId: id, nickname: z.string(), total: z.int().nonnegative(), rank: z.int().positive() })).nullish(),
   configuration: z.object({
     gameLanguage: id.default('sr-Latn'), alphabet: alphabet.nullish(),
     playerCapacity: z.int().min(2).max(8), roundDurationSeconds: z.int().min(30).max(300),
@@ -55,6 +56,9 @@ const snapshot = z.object({
   const members = new Set(room.members.map(member => member.playerId));
   if (room.invitationPath !== '/join/' + room.roomCode ||
       !members.has(room.currentPlayerId) || !members.has(room.hostPlayerId)) return false;
+
+  if (room.standings && (room.standings.some(player => !members.has(player.playerId)) ||
+      new Set(room.standings.map(player => player.playerId)).size !== room.standings.length)) return false;
 
   const { phase, round } = room;
   if (phase === 'lobby' || phase === 'finished') return round === null;

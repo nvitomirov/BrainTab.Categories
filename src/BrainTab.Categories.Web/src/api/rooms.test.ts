@@ -102,3 +102,35 @@ it('new clients opt in to pronounceable room codes and accept their response', a
   await expect(prepareCreateRoom(4, 90, [city], 'sr-Latn')()).resolves.toMatchObject({ roomCode: 'ZEPAKOTIVA' });
   expect(JSON.parse(fetch.mock.calls[0][1].body)).toMatchObject({ pronounceableCode: true });
 });
+
+it('accepts 20-point cells and preserves the independent cumulative standings', async () => {
+  const standings = [{ playerId: 'host', nickname: 'Ana', total: 35, rank: 1 }];
+  const scored = { ...round, results: { mock: false, players: [
+    { ...player, total: 20, cells: [{ ...player.cells[0], points: 20 }] },
+  ] } };
+  await expect(read('results', scored, { standings })).resolves.toMatchObject({
+    phase: 'results', standings, round: { results: { players: [{ total: 20, cells: [{ points: 20 }] }] } },
+  });
+  await expect(read('finished', null, { standings })).resolves.toMatchObject({ phase: 'finished', standings, round: null });
+});
+
+it.each(['unknown', 'duplicate'])('rejects %s member in cumulative standings', async kind => {
+  const entry = { playerId: 'host', nickname: 'Ana', total: 35, rank: 1 };
+  const bad = kind === 'unknown' ? [{ ...entry, playerId: 'other' }] : [entry, entry];
+  await expect(read('finished', null, { standings: bad })).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
+});
+
+it.each(['ABC123', 'ZEPAKOTIVA'])('reads 20-point results and final cumulative scores in %s', async code => {
+  const standings = [{ playerId: 'host', nickname: 'Ana', total: 35, rank: 1 }];
+  const snapshot = { ...room, roomCode: code, invitationPath: '/join/' + code, standings };
+  const scored = { ...round, results: { mock: false, players: [
+    { ...player, total: 20, cells: [{ ...player.cells[0], points: 20 }] },
+  ] } };
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json({ ...snapshot, phase: 'results', round: scored }))
+    .mockResolvedValueOnce(Response.json({ ...snapshot, phase: 'finished', round: null }));
+  vi.stubGlobal('fetch', fetch);
+  await expect(getRoom(code.toLowerCase())).resolves.toMatchObject({
+    roomCode: code, standings, phase: 'results', round: { results: { players: [{ total: 20, cells: [{ points: 20 }] }] } },
+  });
+  await expect(getRoom(code)).resolves.toMatchObject({ roomCode: code, standings, phase: 'finished', round: null });
+});
