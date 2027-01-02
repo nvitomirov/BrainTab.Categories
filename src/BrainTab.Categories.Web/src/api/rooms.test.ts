@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { getRoom } from './rooms';
+import { getRoom, prepareJoinRoom, prepareCreateRoom } from './rooms';
 
 const city = { id: 'city', name: 'City' };
 const member = { playerId: 'host', nickname: 'Ana', isHost: true, isActive: true, avatar: null };
@@ -79,4 +79,26 @@ it.each([
   ['finished', null],
 ] as const)('accepts a valid %s snapshot', async (phase, data) => {
   await expect(read(phase, data)).resolves.toMatchObject({ phase });
+});
+
+it('accepts a pronounceable room code for read and join, including its lower-case invitation', async () => {
+  const code = 'ZEPakOTIVA';
+  const snapshot = { ...room, roomCode: code.toUpperCase(), invitationPath: '/join/' + code.toUpperCase(),
+    phase: 'lobby', round: null };
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json(snapshot))
+    .mockResolvedValueOnce(Response.json({ snapshot, mock: false }));
+  vi.stubGlobal('fetch', fetch);
+  await expect(getRoom(' ' + code + ' ')).resolves.toMatchObject({ roomCode: code.toUpperCase() });
+  await expect(prepareJoinRoom(code)()).resolves.toMatchObject({ roomCode: code.toUpperCase() });
+  expect(fetch.mock.calls[0][0]).toBe('/api/rooms/ZEPAKOTIVA');
+  expect(fetch.mock.calls[1][0]).toBe('/api/rooms/ZEPAKOTIVA/join');
+});
+
+it('new clients opt in to pronounceable room codes and accept their response', async () => {
+  const snapshot = { ...room, roomCode: 'ZEPAKOTIVA', invitationPath: '/join/ZEPAKOTIVA',
+    phase: 'lobby', round: null };
+  const fetch = vi.fn().mockResolvedValue(Response.json({ snapshot, mock: false }));
+  vi.stubGlobal('fetch', fetch);
+  await expect(prepareCreateRoom(4, 90, [city], 'sr-Latn')()).resolves.toMatchObject({ roomCode: 'ZEPAKOTIVA' });
+  expect(JSON.parse(fetch.mock.calls[0][1].body)).toMatchObject({ pronounceableCode: true });
 });
