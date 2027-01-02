@@ -9,6 +9,9 @@ services:
     dockerfilePath: ./docker/render/Dockerfile
     dockerContext: .
     autoDeployTrigger: "off"
+    domains:
+      - geografija.mozgalo.rs
+    renderSubdomainPolicy: enabled
     healthCheckPath: /api/health/ready
     envVars:
       - key: PORT
