@@ -21,6 +21,18 @@ export class ResultsPage {
     }
   }
 
+  async standings(ana: number, boris: number) {
+    for (const viewer of [this.ana, this.boris]) {
+      const overall = viewer.page.getByRole('region', { name: 'Ukupan poredak partije' });
+      await expect(overall).toBeVisible();
+      const data = (await viewer.snapshot()).standings!;
+      for (const [name, total] of [['Ana', ana], ['Boris', boris]] as const) {
+        await expect(overall.getByRole('listitem').filter({ hasText: name }).locator('strong')).toHaveText(total + ' bodova');
+        expect(data.find(p => p.nickname === name)).toMatchObject({ total, rank: total === Math.max(ana, boris) ? 1 : 2 });
+      }
+    }
+  }
+
   async checkEmptyCell() {
     await this.ana.page.getByRole('button', { name: /Boris/ }).click();
     const cell = this.ana.page.getByRole('article').filter({ hasText: 'Prazno polje' });

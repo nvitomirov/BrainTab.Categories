@@ -33,5 +33,9 @@
   "you": "{{nickname}} (Ti)",
   "playerBreakdown": "Odgovori i bodovi · {{nickname}}",
   "reconnecting": "Obnavljamo vezu…",
-  "exampleUnavailable": "Nema proverenog primera za slovo {{letter}}."
+  "exampleUnavailable": "Nema proverenog primera za slovo {{letter}}.",
+  "gameRanking": "Ukupan poredak partije",
+  "onlyAnswer": "Jedini odgovor",
+  "leftRoom": "Napustio/la sobu",
+  "noScoredRounds": "Još nema bodovanih rundi."
 }

@@ -102,7 +102,7 @@ export class Player {
   }
 
   async expectLobby(code: string) {
-    expect(code).toMatch(/^[A-Z0-9]{6}$/);
+    expect(code).toMatch(/^(?:[A-Z0-9]{6}|(?:[BCDFGJKLMNPRSTVZ][AEIOU]){5})$/);
     await expect(this.page).toHaveURL('/room/' + code);
     await expect(this.page.getByRole('heading', { name: this.language === 'en' ? 'Lobby' : 'Čekaonica' })).toBeVisible();
     await expect(this.page.getByText(code, { exact: true })).toBeVisible();

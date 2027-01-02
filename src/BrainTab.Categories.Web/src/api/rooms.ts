@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { ApiError, post, request } from './http';
 import { sampleClock, type ClockSample } from '../shared/serverClock';
+import { normalizeRoomCode, roomCodePattern } from '../shared/roomCode';
 
 const id = z.string().min(1);
 const alphabet = z.array(z.string().trim().min(1)).nonempty().refine(items => new Set(items).size === items.length);
@@ -12,7 +13,6 @@ export function getGameLanguages(signal?: AbortSignal) {
   return request('gameLanguages', '/game-languages', z.array(languageOption).nonempty(), { signal });
 }
 
-const codePattern = /^[A-Z0-9]{6}$/;
 const review = z.object({
   column: z.object({ id, name: id }), endsAt: z.iso.datetime({ offset: true }),
   answers: z.array(z.object({ answerId: id, authorId: id, canVote: z.boolean(), myVote: z.boolean().nullable(),
@@ -24,7 +24,7 @@ const results = z.object({
   players: z.array(z.object({
     playerId: id, nickname: z.string(), total: z.int().nonnegative(), rank: z.int().positive(),
     cells: z.array(z.object({
-      columnId: id, answer: z.string(), example: z.string().nullish(), points: z.union([z.literal(0), z.literal(5), z.literal(10)]),
+      columnId: id, answer: z.string(), example: z.string().nullish(), points: z.union([z.literal(0), z.literal(5), z.literal(10), z.literal(20)]),
       reason: z.enum(['empty', 'rejected', 'duplicate', 'unique']),
       rejectionVotes: z.int().nonnegative(), eligibleVoters: z.int().nonnegative(),
     })),
@@ -38,9 +38,10 @@ const round = z.object({
 });
 export type ActiveRound = z.infer<typeof round>;
 const snapshot = z.object({
-  roomId: id, roomCode: z.string().regex(codePattern), invitationPath: id,
+  roomId: id, roomCode: z.string().regex(roomCodePattern), invitationPath: id,
   stateVersion: z.int().positive(), phase: z.enum(['lobby', 'answering', 'reviewing', 'results', 'finished']), round: round.nullable(),
   currentPlayerId: id, hostPlayerId: id, mock: z.literal(false),
+  standings: z.array(z.object({ playerId: id, nickname: z.string(), total: z.int().nonnegative(), rank: z.int().positive() })).nullish(),
   configuration: z.object({
     gameLanguage: id.default('sr-Latn'), alphabet: alphabet.nullish(),
     playerCapacity: z.int().min(2).max(8), roundDurationSeconds: z.int().min(30).max(300),
@@ -55,6 +56,9 @@ const snapshot = z.object({
   const members = new Set(room.members.map(member => member.playerId));
   if (room.invitationPath !== '/join/' + room.roomCode ||
       !members.has(room.currentPlayerId) || !members.has(room.hostPlayerId)) return false;
+
+  if (room.standings && (room.standings.some(player => !members.has(player.playerId)) ||
+      new Set(room.standings.map(player => player.playerId)).size !== room.standings.length)) return false;
 
   const { phase, round } = room;
   if (phase === 'lobby' || phase === 'finished') return round === null;
@@ -93,12 +97,14 @@ export function isUncertainRoomCommand(error: unknown) {
 }
 
 function checkCode(code: string) {
-  if (!codePattern.test(code)) throw new ApiError(0, 'INVALID_CODE');
+  const normalized = normalizeRoomCode(code);
+  if (!normalized) throw new ApiError(0, 'INVALID_CODE');
+  return normalized;
 }
 
 export function prepareCreateRoom(playerCapacity: number, roundDurationSeconds: number, columns: RoomColumn[], gameLanguage: GameLanguage) {
   const options = post({
-    commandId: crypto.randomUUID(), configuration: { playerCapacity, roundDurationSeconds, columns, gameLanguage },
+    commandId: crypto.randomUUID(), pronounceableCode: true, configuration: { playerCapacity, roundDurationSeconds, columns, gameLanguage },
   });
   return async () => (await request('createRoom', '/rooms', command, options)).snapshot;
 }
@@ -106,18 +112,18 @@ export function prepareCreateRoom(playerCapacity: number, roundDurationSeconds: 
 export function prepareJoinRoom(code: string) {
   const options = post({ commandId: crypto.randomUUID() });
   return async () => {
-    checkCode(code);
-    const result = await request('joinRoom', '/rooms/' + code + '/join',
-      command.refine(data => data.snapshot.roomCode === code), options);
+    const normalized = checkCode(code);
+    const result = await request('joinRoom', '/rooms/' + normalized + '/join',
+      command.refine(data => data.snapshot.roomCode === normalized), options);
     return result.snapshot;
   };
 }
 
 export async function getRoom(code: string, signal?: AbortSignal): Promise<Room> {
-  checkCode(code);
+  const normalized = checkCode(code);
   const readStartedAt = performance.now();
   let clock: ClockSample | undefined;
-  const data = await request('loadRoom', '/rooms/' + code, snapshot.refine(room => room.roomCode === code),
+  const data = await request('loadRoom', '/rooms/' + normalized, snapshot.refine(room => room.roomCode === normalized),
     { signal }, (date, elapsedMs) => { clock = sampleClock(date, elapsedMs); });
   return { ...data, clock, readStartedAt };
 }

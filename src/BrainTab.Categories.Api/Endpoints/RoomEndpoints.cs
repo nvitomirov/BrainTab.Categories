@@ -37,7 +37,7 @@ internal static class RoomEndpoints
         var columns = settings?.Columns?.Select(column =>
             new RoomColumn(column?.Id?.Trim() ?? "", column?.Name?.Trim() ?? "")).ToArray();
         var room = await handler.HandleAsync(request.CommandId, settings?.PlayerCapacity,
-            settings?.RoundDurationSeconds, columns, settings?.GameLanguage, cancellationToken);
+            settings?.RoundDurationSeconds, columns, settings?.GameLanguage, cancellationToken, request.PronounceableCode);
         return Results.Ok(new RoomCommandResponse(request.CommandId, Snapshot(room)));
     }
 
@@ -137,7 +137,9 @@ internal static class RoomEndpoints
                 review, MapResults(room, round), round.SubmittedAt, round.WaitingForNext);
         }
 
+        var standings = room.Standings?.Select(p => new StandingSnapshot(p.MemberId.ToString(),
+            room.Members.Single(m => m.MemberId == p.MemberId).Nickname, p.Total, p.Rank)).ToArray();
         return new RoomSnapshot(room.Id.ToString(), room.Code, $"/join/{room.Code}", room.Version,
-            phase, room.CurrentMemberId.ToString(), room.HostMemberId.ToString(), settings, members, snapshot);
+            phase, room.CurrentMemberId.ToString(), room.HostMemberId.ToString(), settings, members, snapshot, Standings: standings);
     }
 }

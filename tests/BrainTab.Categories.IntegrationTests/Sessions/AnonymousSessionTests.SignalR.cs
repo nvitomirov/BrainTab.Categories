@@ -30,14 +30,14 @@ public sealed partial class AnonymousSessionTests
         expiredResponse.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
     }
 
-    [Test, NonParallelizable]
-    public async Task SignalR_MeasuresConnectionAndSubscriptionOutcomesWithoutIds()
+    [TestCase(false), TestCase(true), NonParallelizable]
+    public async Task SignalR_MeasuresConnectionAndSubscriptionOutcomesWithoutIds(bool pronounceable)
     {
         using var app = CreateApp(new TestClock(DateTimeOffset.UtcNow));
         using var client = CreateClient(app);
         var (_, token) = await CreateProfileAsync(client, "Host");
         using var host = CreateClient(app, token);
-        var room = await CreateRoomAsync(host, new { commandId = Guid.NewGuid() });
+        var room = await CreateRoomAsync(host, new { commandId = Guid.NewGuid(), pronounceableCode = pronounceable });
         var code = room.GetProperty("roomCode").GetString()!;
         var counts = new System.Collections.Concurrent.ConcurrentQueue<(string Name, long Value)>();
         var calls = new System.Collections.Concurrent.ConcurrentQueue<string>();
@@ -57,7 +57,7 @@ public sealed partial class AnonymousSessionTests
         await using var connection = GameConnection(app, token);
         await connection.StartAsync();
         var tab = Guid.NewGuid();
-        await connection.InvokeAsync("Subscribe", code);
+        await connection.InvokeAsync("Subscribe", " " + code.ToLowerInvariant() + " ");
         var registration = await connection.InvokeAsync<JsonElement>("TakeOver", code, tab);
         registration.TryGetProperty("recoveryGraceSeconds", out var grace).Should().BeTrue(
             "the client needs the configured recovery window");
@@ -109,8 +109,8 @@ public sealed partial class AnonymousSessionTests
         }
     }
 
-    [Test]
-    public async Task SignalR_DeliversCommittedJoinsOnlyToSubscribedMembersAcrossReconnects()
+    [TestCase(false), TestCase(true)]
+    public async Task SignalR_DeliversCommittedJoinsOnlyToSubscribedMembersAcrossReconnects(bool pronounceable)
     {
         using var app = CreateApp(new TestClock(DateTimeOffset.UtcNow));
         using var client = CreateClient(app);
@@ -119,7 +119,7 @@ public sealed partial class AnonymousSessionTests
         var (_, guestToken) = await CreateProfileAsync(client, "Guest");
         using var guest = CreateClient(app, guestToken);
         using var third = CreateClient(app, (await CreateProfileAsync(client, "Third")).Token);
-        var room = await CreateRoomAsync(host, new { commandId = Guid.NewGuid() });
+        var room = await CreateRoomAsync(host, new { commandId = Guid.NewGuid(), pronounceableCode = pronounceable });
         var code = room.GetProperty("roomCode").GetString()!;
         var otherToken = (await CreateProfileAsync(client, "Other")).Token;
         using var otherHost = CreateClient(app, otherToken);

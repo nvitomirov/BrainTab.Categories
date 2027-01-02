@@ -13,7 +13,8 @@ public interface ICommandRequest
 }
 
 public sealed record CreateRoomRequest(
-    [property: JsonRequired] Guid CommandId, RoomConfigurationRequest? Configuration) : ICommandRequest;
+    [property: JsonRequired] Guid CommandId, RoomConfigurationRequest? Configuration,
+    bool PronounceableCode = false) : ICommandRequest;
 public sealed record CommandRequest([property: JsonRequired] Guid CommandId) : ICommandRequest;
 public sealed record SaveAnswerRequest(
     [property: JsonRequired] Guid CommandId, string Answer) : ICommandRequest;

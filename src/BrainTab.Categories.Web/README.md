@@ -2,7 +2,7 @@
 
 React and TypeScript client with seven screens adapted from the BrainTab Stitch design.
 Profile creation and restoration use the
-ASP.NET Core anonymous session. Players can create a room, join via a six-character
+ASP.NET Core anonymous session. Players can create a room, join via a pronounceable or legacy six-character
 code or invitation, and reload their personalized lobby at `/room/:code`.
 Returning home preserves membership. Hosts can start once two players have joined.
 During answering, the client queues cell edits by column ID and waits for every

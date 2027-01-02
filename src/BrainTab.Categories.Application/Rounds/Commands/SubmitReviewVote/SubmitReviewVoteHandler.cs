@@ -24,7 +24,7 @@ public sealed class SubmitReviewVoteHandler(ICurrentParticipant current, ISubmit
         string columnId, bool accepted, Guid commandId, CancellationToken cancellationToken)
     {
         var command = new SubmitReviewVoteCommand(RoomRequest.RequireParticipant(current),
-            RoomRequest.ValidateCommandId(commandId), roomCode.ToUpperInvariant(), roundId, authorId, columnId, accepted);
+            RoomRequest.ValidateCommandId(commandId), roomCode.Trim().ToUpperInvariant(), roundId, authorId, columnId, accepted);
         try
         {
             return await store.SubmitAsync(command, (round, voterId) =>

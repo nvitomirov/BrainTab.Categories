@@ -13,6 +13,7 @@ interface CreateRoomScreenProps {
   onBack: () => void;
   onCreateRoom: (maxSeats: number, roundDurationSec: number, columns: RoomColumn[], gameLanguage: GameLanguage) => void;
   serverError: string | null;
+  onResumeRoom?: () => void;
 }
 
 function formatDuration(sec: number): string {
@@ -27,6 +28,7 @@ export const CreateRoomScreen: React.FC<CreateRoomScreenProps> = ({
   onBack,
   onCreateRoom,
   serverError,
+  onResumeRoom,
 }) => {
   const [seats, setSeats] = useState(4);
   const [durationSec, setDurationSec] = useState(90);
@@ -225,6 +227,8 @@ export const CreateRoomScreen: React.FC<CreateRoomScreenProps> = ({
               {errorMessage}
             </p>
           )}
+          {!validationError && onResumeRoom && <button type="button" className="underline text-left"
+            onClick={onResumeRoom}>{t('lobby:resumePreviousRoom')}</button>}
         </article>
       </main>
 
