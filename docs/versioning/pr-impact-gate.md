@@ -38,19 +38,38 @@ redirects, print titles/bodies or use them as shell fragments.
 
 ## Two read-only checks and onboarding
 
-[Version impact](../../.github/workflows/version-check.yml) is the trusted
-`pull_request_target` audit. It checks out only the base SHA and runs the
-base-owned validator with contents/read and pull-request/read access;
-no environment or repository secrets are supplied and no token has a write
-scope. Title/body edits trigger it in addition to open/reopen/synchronize.
-A separate [PR-head workflow](../../.github/workflows/version-check-head.yml)
-uses ordinary `pull_request` so the eventual required status can be
-associated with PR head/test-merge context, but checks out the same protected
-base code. Group concurrency cancels superseded metadata validations within
-each workflow; the final metadata reread rejects a changed input.
+The [PR-head check](../../.github/workflows/version-check-head.yml) runs on
+`pull_request` for open, edit (including title or body only), reopen and
+synchronize events targeting `main`. It checks out the base SHA and can
+supply a check associated with the PR head or test merge.
 
-The trusted target audit runs in the base context and is **not** proof of a
-head-associated required check. The PR-head workflow definition itself can
+GitHub [restricts `pull_request_target` by default in affected public repositories](https://github.blog/changelog/2026-12-02-github-actions-will-block-pull-request-target-by-default-in-affected-public-repo/).
+The old audit reported `startup_failure` with
+[zero jobs](https://github.com/nvitomirov/BrainTab.Categories/actions/runs/52338429219).
+Check Actions policy insights for the exact policy decision. This audit
+requires only read access to repository contents and pull requests.
+
+The [independent audit](../../.github/workflows/version-check.yml) now
+uses [`workflow_run`](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run)
+on completion of **Version impact on PR head**, regardless of its verdict.
+GitHub runs the workflow from the default branch. The audit checks out that
+exact SHA, disables credential persistence and package caching, and consumes
+no PR code, artifacts or secrets. Both workflows give the validator a
+read-only token. The audit verifies the source workflow name, path, event
+and repository. It resolves a single open PR to `main` by head owner and
+branch, then checks both repository identities, the branch and both SHAs.
+This lookup also covers a fork run with no linked PR in the event. Any
+provided link must agree. Missing, ambiguous or stale matches fail closed.
+The validator rereads live metadata before returning its own verdict.
+
+The audit starts only after this workflow definition reaches the default
+branch. Until then the old trigger can still fail at startup. Onboarding
+requires a fresh PR event after merge. Verify that the PR-head run finishes
+and the resulting audit has a real job on the default branch. If `main` or
+the PR has advanced, trigger a fresh check against the current revisions.
+A missing or renamed upstream workflow can prevent the audit from starting.
+The audit is associated with the default branch and cannot serve as the
+required PR-head check. The PR-head workflow definition itself can
 be proposed for change in a PR; a plain status name cannot establish that
 its implementation is protected. The owner must protect the gate/workflow
 definition with the applicable repository rules and review policy (or an
@@ -87,4 +106,4 @@ repository or explicitly approved test branch/PR to:
 The explicit owner rule/fork proof remains outstanding; no new enforcement,
 real bot source, release number, tag, deployment or release is authorized by
 this change. See GitHub's [required-check troubleshooting](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks)
-and [secure pull_request_target guidance](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target).
+and [workflow security guidance](https://docs.github.com/en/actions/reference/security/secure-use).

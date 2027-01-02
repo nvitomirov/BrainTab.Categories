@@ -11,6 +11,7 @@ interface JoinRoomScreenProps {
   onJoinRoom: (code: string) => void;
   serverError: string | null;
   onClearError: () => void;
+  onResumeRoom?: () => void;
 }
 
 export const JoinRoomScreen: React.FC<JoinRoomScreenProps> = ({
@@ -20,6 +21,7 @@ export const JoinRoomScreen: React.FC<JoinRoomScreenProps> = ({
   onJoinRoom,
   serverError,
   onClearError,
+  onResumeRoom,
 }) => {
   const [code, setCode] = useState(initialCode);
   const [localError, setLocalError] = useState(false);
@@ -94,6 +96,8 @@ export const JoinRoomScreen: React.FC<JoinRoomScreenProps> = ({
               <div className="flex flex-col gap-1">
                 <span className="font-label text-label-lg">{t('lobby:joinFailed')}</span>
                 <p className="font-body text-body-md">{errorMessage}</p>
+                {!localError && onResumeRoom && <button type="button" className="underline text-left"
+                  onClick={onResumeRoom}>{t('lobby:resumePreviousRoom')}</button>}
               </div>
             </div>
           )}

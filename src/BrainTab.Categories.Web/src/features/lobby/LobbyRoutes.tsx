@@ -65,6 +65,7 @@ function useRoomCommand(checking: boolean) {
   const navigate = useNavigate();
   const client = useQueryClient();
   const inFlight = useRef(false);
+  const requestedJoin = useRef<string | null>(null);
   const retryUntil = useRef(0);
   const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [retryBlocked, setRetryBlocked] = useState(false);
@@ -91,9 +92,10 @@ function useRoomCommand(checking: boolean) {
     }, delay) : null;
   }
 
-  function submit(key: string, prepare: () => RoomCommand) {
+  function submit(key: string, prepare: () => RoomCommand, joinCode: string | null = null) {
     // Two submit events can arrive before the pending state disables the form.
     if (checking || retryUntil.current > Date.now() || inFlight.current || command.isPending) return;
+    requestedJoin.current = joinCode;
     const retry = uncertain.current?.key === key ? uncertain.current : null;
     const attempt = retry ?? { key, run: prepare() };
     uncertain.current = null;
@@ -117,27 +119,41 @@ function useRoomCommand(checking: boolean) {
 
   return {
     command,
+    requestedJoin,
     retryBlocked,
     clearError: () => {
       if (!inFlight.current) command.reset();
     },
     onCreateRoom: (...args: Parameters<typeof prepareCreateRoom>) =>
       submit(JSON.stringify(args), () => prepareCreateRoom(...args)),
-    onJoinRoom: (code: string) => submit(code, () => prepareJoinRoom(code)),
+    onJoinRoom: (code: string) => submit(code, () => prepareJoinRoom(code), code),
   };
+}
+
+function returnInvite(state: unknown): string | null {
+  // Navigation state is not a trusted URL; accept a room code only.
+  if (typeof state !== 'object' || state === null || !('returnToInvite' in state) ||
+      typeof state.returnToInvite !== 'string' || !/^[A-Z0-9]{6}$/.test(state.returnToInvite)) return null;
+  return '/join/' + state.returnToInvite;
 }
 
 function RoomForm({ expire, create, checking }: SessionProps & { create?: boolean; checking: boolean }) {
   const { code } = useParams();
   const navigate = useNavigate();
-  const { command, retryBlocked, clearError, onCreateRoom, onJoinRoom } = useRoomCommand(checking);
+  const { command, requestedJoin, retryBlocked, clearError, onCreateRoom, onJoinRoom } = useRoomCommand(checking);
+  const returnRoom = command.error instanceof ApiError && command.error.code === 'ACTIVE_ROOM_MEMBERSHIP'
+    ? command.error.currentRoomCode : undefined;
   const catalog = useQuery({
     queryKey: ['game-languages'], queryFn: ({ signal }) => getGameLanguages(signal),
     enabled: !!create, retry: false, staleTime: Infinity, gcTime: 0,
   });
   useExpiry(command.error, expire);
   useExpiry(catalog.error, expire);
-  const common = { onBack: () => navigate('/'), serverError: roomError(command.error) };
+  const common = { onBack: () => navigate('/'), serverError: roomError(command.error),
+    onResumeRoom: returnRoom ? () => {
+      navigate('/room/' + returnRoom, { state: { returnToInvite: requestedJoin.current } });
+    } : undefined,
+  };
   if (create && !catalog.data) {
     return <main className="game-sheet lined-paper mx-auto max-w-md p-6 space-y-4">
       <button type="button" className="underline" onClick={common.onBack}>{t('common:home')}</button>
@@ -161,6 +177,7 @@ type EndReason = 'unavailable' | 'missing' | 'replaced';
 
 function Lobby(props: RecoveryProps) {
   const navigate = useNavigate();
+  const invite = returnInvite(useLocation().state);
   const [ended, setEnded] = useState<EndReason | null>(null);
   // Unmount the room query and subscription together, including any in-flight reads.
   if (!ended) return <RoomSession {...props} onEnd={setEnded} />;
@@ -175,8 +192,8 @@ function Lobby(props: RecoveryProps) {
       </h1>
       {ended === 'unavailable' && <p className="mt-4">{t('lobby:returnWindow')}</p>}
     </div>
-    <button className="game-action mt-6 bg-primary text-on-primary" onClick={() => navigate('/', { replace: true })}>
-      {t('common:home')}
+    <button className="game-action mt-6 bg-primary text-on-primary" onClick={() => navigate(invite ?? '/', { replace: true })}>
+      {invite ? t('lobby:returnToInvite') : t('common:home')}
     </button>
   </main>;
 }
@@ -184,6 +201,7 @@ function Lobby(props: RecoveryProps) {
 function RoomSession({ expire, wake, checking, onEnd }: RecoveryProps & { onEnd: (reason: EndReason) => void }) {
   const code = useParams().code!.toUpperCase();
   const navigate = useNavigate();
+  const invite = returnInvite(useLocation().state);
   const client = useQueryClient();
   const startId = useRef<string | null>(null);
   const [verifying, setVerifying] = useState(false);
@@ -278,7 +296,7 @@ function RoomSession({ expire, wake, checking, onEnd }: RecoveryProps & { onEnd:
     if (invalidResponse || query.isSuccess) setAwaitingValidRoom(invalidResponse);
   }, [invalidResponse, query.isSuccess]);
   const invalidSnapshot = invalidResponse || (awaitingValidRoom && query.isError);
-  const home = () => navigate('/');
+  const home = () => navigate(invite ?? '/');
   if (ended) return null;
   if (query.isPending) return <p role="status" className="game-message">{t('lobby:loading')}</p>;
   if (!room) return <main role="alert" className="game-message">{roomError(query.error)}
