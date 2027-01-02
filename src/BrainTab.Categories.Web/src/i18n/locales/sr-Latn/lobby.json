@@ -14,6 +14,8 @@
   "returnWindow": "Ako se veza prekine, čuvamo ti mesto 5 minuta. Na početnoj stranici možeš da napraviš novu sobu ili da uđeš u drugu.",
   "otherTab": "Igra je otvorena u drugom tabu.",
   "resumeHere": "Nastavi ovde",
+  "resumePreviousRoom": "Vrati se u prethodnu sobu",
+  "returnToInvite": "Vrati se na pozivnicu",
   "lostConnection": "{{name}} nema vezu · još {{seconds}} s za povratak",
   "departed": "{{name}} je napustio/la sobu.",
   "waitNext": "Provera je u toku. Pridružuješ se sledećoj rundi.",

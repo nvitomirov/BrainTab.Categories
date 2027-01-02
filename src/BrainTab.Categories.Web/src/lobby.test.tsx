@@ -567,7 +567,7 @@ it('offers a same-session return after a membership conflict without leaving or 
   expect(window.location.pathname).toBe('/room/ABC123');
   expect(request.mock.calls[3][0]).toBe('/api/rooms/ABC123');
   expect(request.mock.calls[3][1].method ?? 'GET').toBe('GET');
-  fireEvent.click(screen.getByRole('button', { name: 'Napusti sobu' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Nazad na početnu stranicu' }));
   request.mockResolvedValueOnce(Response.json({ left: true, mock: false }));
   fireEvent.click(screen.getByText('Potvrdi'));
   await screen.findByDisplayValue('XYZ789');
@@ -586,6 +586,29 @@ it('ignores a membership recovery code that is not a valid room code', async () 
   expect(screen.queryByRole('button', { name: 'Vrati se u prethodnu sobu' })).toBeNull();
   expect(window.location.pathname).toBe('/join/XYZ789');
   expect(request).toHaveBeenCalledTimes(3);
+});
+
+it('shows a localized room conflict on creation and permits return in the same session', async () => {
+  const request = visit('/create', Response.json({
+    code: 'ACTIVE_ROOM_MEMBERSHIP', currentRoomCode: 'ABC123',
+  }, { status: 409 }), Response.json(room));
+  await act(async () => {});
+  fireEvent.click(await screen.findByText('Napravi sobu'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Vrati se u prethodnu sobu' }));
+  await screen.findByText('Domaćin sobe');
+  expect(request.mock.calls[3][0]).toBe('/api/rooms/ABC123');
+  expect(request).toHaveBeenCalledTimes(4);
+});
+
+it.each([
+  ['ROOM_CLOSED', 'Ova soba je zatvorena.'],
+  ['ROOM_FINISHED', 'Ova igra je završena.'],
+])('explains the room admission conflict %s', async (code, message) => {
+  visit('/join/XYZ789', Response.json({ code }, { status: 409 }));
+  await act(async () => {});
+  fireEvent.click(await screen.findByText('Uđi u sobu'));
+  expect((await screen.findByRole('alert')).textContent).toContain(message);
+  expect(screen.queryByRole('button', { name: 'Vrati se u prethodnu sobu' })).toBeNull();
 });
 
 it('rejects malformed codes locally and shows a full room error', async () => {

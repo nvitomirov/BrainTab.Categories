@@ -97,4 +97,62 @@ public sealed partial class AnonymousSessionTests
         body.GetProperty("code").GetString().Should().Be("ROOM_FINISHED");
         body.TryGetProperty("currentRoomCode", out _).Should().BeFalse();
     }
+    [Test]
+    public async Task Admission_ConnectedLeaseExpiryLetsTheFormerMemberJoinAnotherRoom()
+    {
+        var clock = new TestClock(DateTimeOffset.UtcNow);
+        using var app = CreateApp(clock);
+        using var anonymous = CreateClient(app);
+        using var oldHost = CreateClient(app, (await CreateProfileAsync(anonymous, "Host")).Token);
+        using var otherHost = CreateClient(app, (await CreateProfileAsync(anonymous, "Other")).Token);
+        var token = (await CreateProfileAsync(anonymous, "Guest")).Token;
+        using var guest = CreateClient(app, token);
+        var old = await CreateRoomAsync(oldHost, new { commandId = Guid.NewGuid() });
+        var oldCode = old.GetProperty("roomCode").GetString()!;
+        var target = (await CreateRoomAsync(otherHost, new { commandId = Guid.NewGuid() })).GetProperty("roomCode").GetString()!;
+        var member = (await JoinRoomAsync(guest, oldCode, Guid.NewGuid())).GetProperty("currentPlayerId").GetGuid();
+        await using var hub = GameConnection(app, token);
+        await hub.StartAsync();
+        var tab = Guid.NewGuid();
+        await hub.InvokeAsync("TakeOver", oldCode, tab);
+        clock.Now = clock.Now.AddSeconds(45 + 301);
+        await using var db = new CategoriesDbContext(_options);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        while (!await db.Set<RoomMember>().AnyAsync(m => m.Id == member && m.LeftAt != null, timeout.Token))
+            await Task.Delay(200, timeout.Token);
+        var next = await JoinRoomAsync(guest, target, Guid.NewGuid());
+        next.GetProperty("roomCode").GetString().Should().Be(target);
+        var prior = await oldHost.GetFromJsonAsync<JsonElement>($"/api/rooms/{oldCode}");
+        prior.GetProperty("members").EnumerateArray().Single(m => m.GetProperty("playerId").GetGuid() == member)
+            .GetProperty("isActive").GetBoolean().Should().BeFalse();
+    }
+
+    [Test, NonParallelizable]
+    public async Task Admission_LogsOnlyTheApprovedErrorCodeNotTheRecoveryRoomCode()
+    {
+        using var output = new StringWriter();
+        var original = Console.Out;
+        string oldCode, targetCode;
+        try
+        {
+            Console.SetOut(TextWriter.Synchronized(output));
+            using var app = CreateApp(new TestClock(StartedAt));
+            using var anonymous = CreateClient(app);
+            using var first = CreateClient(app, (await CreateProfileAsync(anonymous, "Host")).Token);
+            using var second = CreateClient(app, (await CreateProfileAsync(anonymous, "Other")).Token);
+            oldCode = (await CreateRoomAsync(first, new { commandId = Guid.NewGuid() })).GetProperty("roomCode").GetString()!;
+            targetCode = (await CreateRoomAsync(second, new { commandId = Guid.NewGuid() })).GetProperty("roomCode").GetString()!;
+            using var conflict = await first.PostAsJsonAsync($"/api/rooms/{targetCode}/join", new { commandId = Guid.NewGuid() });
+            conflict.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        }
+        finally { Console.SetOut(original); }
+
+        var events = output.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(line => JsonSerializer.Deserialize<JsonElement>(line)).ToArray();
+        var rejected = events.Single(entry => entry.GetProperty("eventName").GetString() == "RoomAdmissionRejected");
+        rejected.GetProperty("errorCode").GetString().Should().Be("ACTIVE_ROOM_MEMBERSHIP");
+        rejected.TryGetProperty("currentRoomCode", out _).Should().BeFalse();
+        rejected.GetRawText().Should().NotContain("\"" + oldCode + "\"").And.NotContain("\"" + targetCode + "\"").And.NotContain("participantId");
+    }
+
 }
