@@ -16,10 +16,10 @@ public sealed class OutboxDispatcher(
         handlers.ToDictionary(handler => handler.EventType, StringComparer.Ordinal);
 
     public Task<bool> DispatchNextAsync(CancellationToken cancellationToken = default)
-        => DispatchNextAsync(cancellationToken, null, null);
+        => DispatchBatchAsync(cancellationToken, null, null, 1);
 
-    internal async Task<bool> DispatchNextAsync(CancellationToken cancellationToken, Action<Exception>? reportFailure,
-        WorkerHealth? health)
+    internal async Task<bool> DispatchBatchAsync(CancellationToken cancellationToken, Action<Exception>? reportFailure,
+        WorkerHealth? health, int batchSize)
     {
         if (_handlers.Count == 0)
         {
@@ -45,68 +45,107 @@ public sealed class OutboxDispatcher(
                   AND (next_attempt_at IS NULL OR next_attempt_at <= {now})
                   AND event_type = ANY ({eventTypes})
                 ORDER BY occurred_at, id
-                LIMIT 1
+                LIMIT {batchSize}
                 FOR UPDATE SKIP LOCKED
                 """)
             .AsTracking()
             .ToListAsync(cancellationToken);
         var claimMs = Stopwatch.GetElapsedTime(claimStarted).TotalMilliseconds;
         var preClaimMs = Stopwatch.GetElapsedTime(preClaimStarted).TotalMilliseconds;
-        var message = messages.SingleOrDefault();
-        health?.Succeeded(message is not null);
-        if (message is null)
-        {
-            return false;
-        }
+        health?.Succeeded(messages.Count != 0);
+        if (messages.Count == 0) return false;
 
-        // Occurred-to-claim age includes any intentional retry deferral; it is not just lock/pool wait.
-        var queueAgeMs = Math.Max(0, (clock.GetUtcNow() - message.OccurredAt).TotalMilliseconds);
-        message.AttemptCount++;
-        using var activity = new Activity("Outbox.Dispatch").SetIdFormat(ActivityIdFormat.W3C).Start();
-        using var scope = logger?.BeginScope(new Dictionary<string, object>
+        var claimedAt = clock.GetUtcNow();
+        var started = new long[messages.Count];
+        var attempted = 0;
+        var completed = 0;
+        var committed = false;
+        var publishFailed = false;
+        try
+        {
+            // Keep the claim order. No two sends share a handler concurrently.
+            foreach (var message in messages)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                message.AttemptCount++;
+                started[attempted++] = Stopwatch.GetTimestamp();
+                using var activity = new Activity("Outbox.Dispatch").SetIdFormat(ActivityIdFormat.W3C).Start();
+                using var scope = AttemptScope(message);
+                try
+                {
+                    await DispatchAsync(message, cancellationToken);
+                }
+                catch (Exception error) when (!cancellationToken.IsCancellationRequested)
+                {
+                    logger?.LogError(error, "{eventName} {dispatchStage} {errorCode}",
+                        "OutboxDispatchFailed", "publish", "outbox_publish_failed");
+                    if (reportFailure is null) throw;
+                    // Keep the failed row pending and commit only the successful prefix.
+                    database.Entry(message).State = EntityState.Detached;
+                    reportFailure(error);
+                    publishFailed = true;
+                    break;
+                }
+
+                completed++;
+                // Persist a retry deadline or quarantine before touching more rows.
+                if (message.NextAttemptAt is not null || message.InvalidAt is not null) break;
+            }
+
+            if (completed == 0) return false;
+            try
+            {
+                await database.SaveChangesAsync(cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+                committed = true;
+            }
+            catch (Exception error) when (!cancellationToken.IsCancellationRequested)
+            {
+                using var scope = AttemptScope(messages[completed - 1]);
+                logger?.LogError(error, "{eventName} {dispatchStage} {errorCode}",
+                    "OutboxDispatchFailed", "commit", "outbox_commit_failed");
+                if (reportFailure is null) throw;
+                reportFailure(error);
+                return false;
+            }
+
+            var finished = Stopwatch.GetTimestamp();
+            var committedAt = clock.GetUtcNow();
+            for (var i = 0; i < completed; i++)
+            {
+                var message = messages[i];
+                using var scope = AttemptScope(message);
+                if (message.InvalidAt is not null)
+                    logger?.LogWarning("{eventName} {errorCode}", "OutboxMessageInvalidated", "outbox_payload_invalid");
+                else if (message.NextAttemptAt is { } retry)
+                    logger?.LogWarning("{eventName} {errorCode} {nextAttemptAt}",
+                        "OutboxRetryScheduled", "operation_timeout", retry);
+                else
+                    logger?.LogInformation("{eventName} {ageMs} {durationMs} {transactionOpenMs} {claimMs} {preClaimMs} {queueAgeMs}",
+                        "OutboxMessageDispatched", Math.Max(0, (committedAt - message.OccurredAt).TotalMilliseconds),
+                        Stopwatch.GetElapsedTime(started[i], finished).TotalMilliseconds, transactionOpenMs,
+                        claimMs, preClaimMs, Math.Max(0, (claimedAt - message.OccurredAt).TotalMilliseconds));
+            }
+            return !publishFailed;
+        }
+        finally
+        {
+            for (var i = 0; i < attempted; i++)
+                GameTelemetry.RecordOutboxDispatch(CommittedOutcome(messages[i], committed && i < completed),
+                    Stopwatch.GetElapsedTime(started[i]));
+            foreach (var message in messages)
+                database.Entry(message).State = EntityState.Detached;
+        }
+    }
+
+    private IDisposable? AttemptScope(OutboxMessage message) =>
+        logger?.BeginScope(new Dictionary<string, object>
         {
             ["workerName"] = nameof(OutboxWorker),
             ["outboxMessageId"] = message.Id,
             ["outboxEventType"] = message.EventType,
             ["attemptNumber"] = message.AttemptCount
         });
-        var started = Stopwatch.GetTimestamp();
-        var committed = false;
-        var stage = "publish";
-        try
-        {
-            await DispatchAsync(message, cancellationToken);
-            stage = "commit";
-            await database.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
-            committed = true;
-
-            if (message.InvalidAt is not null)
-                logger?.LogWarning("{eventName} {errorCode}", "OutboxMessageInvalidated", "outbox_payload_invalid");
-            else if (message.NextAttemptAt is { } retry)
-                logger?.LogWarning("{eventName} {errorCode} {nextAttemptAt}",
-                    "OutboxRetryScheduled", "operation_timeout", retry);
-            else
-                logger?.LogInformation("{eventName} {ageMs} {durationMs} {transactionOpenMs} {claimMs} {preClaimMs} {queueAgeMs}",
-                    "OutboxMessageDispatched", Math.Max(0, (clock.GetUtcNow() - message.OccurredAt).TotalMilliseconds),
-                    Stopwatch.GetElapsedTime(started).TotalMilliseconds, transactionOpenMs, claimMs, preClaimMs, queueAgeMs);
-
-            return true;
-        }
-        catch (Exception error) when (!cancellationToken.IsCancellationRequested)
-        {
-            logger?.LogError(error, "{eventName} {dispatchStage} {errorCode}", "OutboxDispatchFailed", stage,
-                stage == "commit" ? "outbox_commit_failed" : "outbox_publish_failed");
-            if (reportFailure is null) throw;
-            reportFailure(error);
-            return false;
-        }
-        finally
-        {
-            GameTelemetry.RecordOutboxDispatch(CommittedOutcome(message, committed), Stopwatch.GetElapsedTime(started));
-            database.Entry(message).State = EntityState.Detached;
-        }
-    }
 
     internal static string CommittedOutcome(OutboxMessage message, bool committed)
         => !committed ? "failure" :
