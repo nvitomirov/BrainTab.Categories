@@ -552,6 +552,42 @@ it('reloads membership using only GET and copies an absolute invitation link', a
   expect(request.mock.calls[2][1].method ?? 'GET').toBe('GET');
 });
 
+it('offers a same-session return after a membership conflict without leaving or retrying the invite', async () => {
+  const request = visit('/join/XYZ789', Response.json({
+    code: 'ACTIVE_ROOM_MEMBERSHIP', error: 'Private server wording.', currentRoomCode: 'ABC123',
+  }, { status: 409 }), Response.json(room));
+  await act(async () => {});
+  fireEvent.click(await screen.findByText('Uđi u sobu'));
+  const recovery = await screen.findByRole('button', { name: 'Vrati se u prethodnu sobu' });
+  expect(screen.getByDisplayValue('XYZ789')).toBeTruthy();
+  expect(screen.queryByText(/Private server wording/i)).toBeNull();
+  expect(request).toHaveBeenCalledTimes(3);
+  fireEvent.click(recovery);
+  await screen.findByText('Domaćin sobe');
+  expect(window.location.pathname).toBe('/room/ABC123');
+  expect(request.mock.calls[3][0]).toBe('/api/rooms/ABC123');
+  expect(request.mock.calls[3][1].method ?? 'GET').toBe('GET');
+  fireEvent.click(screen.getByRole('button', { name: 'Napusti sobu' }));
+  request.mockResolvedValueOnce(Response.json({ left: true, mock: false }));
+  fireEvent.click(screen.getByText('Potvrdi'));
+  await screen.findByDisplayValue('XYZ789');
+  expect(window.location.pathname).toBe('/join/XYZ789');
+  expect(request.mock.calls[4][0]).toBe('/api/rooms/ABC123/leave');
+  expect(request).toHaveBeenCalledTimes(5);
+});
+
+it('ignores a membership recovery code that is not a valid room code', async () => {
+  const request = visit('/join/XYZ789', Response.json({
+    code: 'ACTIVE_ROOM_MEMBERSHIP', currentRoomCode: '../bad',
+  }, { status: 409 }));
+  await act(async () => {});
+  fireEvent.click(await screen.findByText('Uđi u sobu'));
+  expect((await screen.findByRole('alert')).textContent).toContain('Već si u drugoj sobi');
+  expect(screen.queryByRole('button', { name: 'Vrati se u prethodnu sobu' })).toBeNull();
+  expect(window.location.pathname).toBe('/join/XYZ789');
+  expect(request).toHaveBeenCalledTimes(3);
+});
+
 it('rejects malformed codes locally and shows a full room error', async () => {
   const request = visit('/join', Response.json({ error: 'The room is full.' }, { status: 409 }));
   const input = await screen.findByPlaceholderText('npr. BEO742');
