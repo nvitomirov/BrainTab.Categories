@@ -573,7 +573,8 @@ it('offers a same-session return after a membership conflict without leaving or 
   await screen.findByDisplayValue('XYZ789');
   expect(window.location.pathname).toBe('/join/XYZ789');
   expect(request.mock.calls[4][0]).toBe('/api/rooms/ABC123/leave');
-  expect(request).toHaveBeenCalledTimes(5);
+  expect(request.mock.calls.filter(([path, options]) => path.startsWith('/api/rooms/') && options?.method === 'POST')
+    .map(([path]) => path)).toEqual(['/api/rooms/XYZ789/join', '/api/rooms/ABC123/leave']);
 });
 
 it('ignores a membership recovery code that is not a valid room code', async () => {
