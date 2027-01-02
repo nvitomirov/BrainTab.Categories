@@ -126,10 +126,14 @@ public sealed partial class RoomStore
     private async Task EnsureAvailableAsync(Guid participantId, Guid? except, CancellationToken token)
     {
         // CommandExecutor serializes all create and join attempts for this participant.
-        if (await database.Rooms.AnyAsync(r => r.Id != except &&
-            (r.Status == RoomStatus.Lobby || r.Status == RoomStatus.InGame) &&
-            r.Members.Any(m => m.ParticipantId == participantId && m.LeftAt == null), token))
-            throw new ApplicationRequestException(ApplicationRequestFailure.Conflict, "Leave the current room first.");
+        var currentRoomCode = await database.Rooms.Where(r => r.Id != except &&
+                (r.Status == RoomStatus.Lobby || r.Status == RoomStatus.InGame) &&
+                r.Members.Any(m => m.ParticipantId == participantId && m.LeftAt == null))
+            .OrderBy(r => r.Id).Select(r => r.Code).FirstOrDefaultAsync(token);
+        // Return only the authenticated participant's own membership; do not leave it implicitly.
+        if (currentRoomCode is not null)
+            throw new ApplicationRequestException(ApplicationRequestFailure.Conflict, "Leave the current room first.",
+                ApplicationErrorCodes.ActiveRoomMembership, currentRoomCode);
     }
 
     private async Task<RoomView> JoinRoomAsync(Guid participantId, string code, CancellationToken cancellationToken)
@@ -151,10 +155,11 @@ public sealed partial class RoomStore
             throw new ApplicationRequestException(ApplicationRequestFailure.Conflict,
                 "The game has already started.", ApplicationErrorCodes.GameStarted);
         }
-        catch (InvalidOperationException)
+        catch (InvalidOperationException) when (room.Status is RoomStatus.Closed or RoomStatus.Finished)
         {
             throw new ApplicationRequestException(ApplicationRequestFailure.Conflict,
-                "This room cannot accept another player.");
+                "This room cannot accept another player.", room.Status == RoomStatus.Closed
+                    ? ApplicationErrorCodes.RoomClosed : ApplicationErrorCodes.RoomFinished);
         }
 
         if (joined)

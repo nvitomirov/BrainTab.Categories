@@ -72,3 +72,26 @@ test('E2E-10 @smoke starts the same round for both players', async ({ host, gues
     await expect(player.button('Završi moj unos')).toBeEnabled();
   }
 });
+
+test('BE-37 recovers an existing membership and returns to the original invite after explicit departure', async ({ host, guest, third }) => {
+  const firstRoom = await host.createRoom();
+  await guest.join(firstRoom.roomCode);
+  const destination = await third.createRoom();
+  await guest.page.goto(destination.invitationPath);
+  const blocked = guest.response('POST', '/api/rooms/' + destination.roomCode + '/join');
+  await guest.button('Uđi u sobu').click();
+  expect((await blocked).status()).toBe(409);
+  await expect(guest.page.getByRole('alert')).toContainText('Već si u drugoj sobi');
+  await expect(host.page.getByText('2 / 4 mesta popunjeno')).toBeVisible();
+  await expect(third.page.getByText('1 / 4 mesta popunjeno')).toBeVisible();
+  await guest.button('Vrati se u prethodnu sobu').click();
+  await guest.expectLobby(firstRoom.roomCode);
+  await guest.button('Nazad na početnu stranicu').click();
+  await guest.button('Potvrdi').click();
+  await expect(guest.page).toHaveURL(destination.invitationPath);
+  await expect(guest.code).toHaveValue(destination.roomCode);
+  await expect(host.page.getByText('1 / 4 mesta popunjeno')).toBeVisible();
+  await guest.button('Uđi u sobu').click();
+  await guest.expectLobby(destination.roomCode);
+  await expect(third.page.getByText('2 / 4 mesta popunjeno')).toBeVisible();
+});

@@ -160,15 +160,50 @@ function snapshot(p) {
   return JSON.stringify({number:p.number,title:p.title,body:p.body,base:p.base.sha,head:p.head.sha,
     baseRepo:p.base.repo.id,headRepo:p.head.repo.id,headRef:p.head.ref,author:p.user?.id,files:p.changed_files});
 }
-export async function validatePullRequest({event,api,policy}) {
-  if(!['opened','edited','reopened','synchronize'].includes(event?.action)) fail('Unsupported PR event');
-  const expected=event.pull_request;
+
+// A workflow_run can have no linked PR for a fork. Resolve the open PR from
+// GitHub even when a link is present, then cross-check the link if supplied.
+async function auditPull(event,api,repository,baseSha) {
+  const run=event.workflow_run;
+  const baseRepo=event.repository;
+  const headRepo=run?.head_repository;
+  if(event.action!=='completed'||run?.status!=='completed'||run.event!=='pull_request'||
+      run.name!=='Version impact on PR head'||run.path!=='.github/workflows/version-check-head.yml'||
+      !validRepository(repository)||baseRepo?.full_name!==repository||run.repository?.full_name!==repository||
+      !Number.isSafeInteger(baseRepo.id)||run.repository.id!==baseRepo.id||
+      !validRepository(headRepo?.full_name)||!Number.isSafeInteger(headRepo.id)||
+      !shaPattern.test(baseSha??'')||!shaPattern.test(run.head_sha??'')||
+      typeof run.head_branch!=='string'||!run.head_branch)
+    fail('Unexpected version audit workflow source');
+
+  const matches=await api.readOpenPulls(headRepo.full_name,run.head_branch);
+  const linked=run.pull_requests;
+  const aligned=p=>p?.head?.sha===run.head_sha&&p.head.ref===run.head_branch&&
+    p.head.repo?.id===headRepo.id&&p.base?.ref==='main'&&p.base.sha===baseSha&&p.base.repo?.id===baseRepo.id;
+  if(!Array.isArray(matches)||matches.length!==1||!aligned(matches[0])||
+      matches[0].state!=='open'||matches[0].head.repo.full_name!==headRepo.full_name||
+      matches[0].base.repo.full_name!==repository||!Array.isArray(linked)||linked.length>1||
+      (linked.length===1&&(!aligned(linked[0])||linked[0].number!==matches[0].number)))
+    fail('Missing, ambiguous or stale workflow PR association');
+  return matches[0];
+}
+
+export async function validatePullRequest({event,api,policy,repository,baseSha}) {
+  let expected;
+  if(event?.action==='completed') {
+    expected=await auditPull(event,api,repository,baseSha);
+  } else {
+    if(!['opened','edited','reopened','synchronize'].includes(event?.action)) fail('Unsupported PR event');
+    expected=event.pull_request;
+    if(repository&&expected?.base?.repo?.full_name!==repository) fail('Event repository differs from workflow repository');
+  }
   if(!expected||!Number.isSafeInteger(expected.number)||expected.number<=0) fail('Invalid PR event');
   const current=await api.readPull(expected.number);
   const initial=snapshot(current);
   if(current.number!==expected.number||current.head.sha!==expected.head?.sha||current.base.sha!==expected.base?.sha||
       current.base.repo.id!==expected.base?.repo?.id||current.head.repo.id!==expected.head?.repo?.id||
-      current.base.repo.full_name!==expected.base.repo.full_name)
+      current.base.repo.full_name!==expected.base.repo.full_name||current.head.repo.full_name!==expected.head.repo.full_name||
+      current.head.ref!==expected.head.ref)
     fail('PR head or base changed; rerun validation');
   const files=await api.readFiles(current.number);
   if(files.length!==current.changed_files) fail('Incomplete changed-file inventory');
@@ -198,6 +233,11 @@ export function githubReader(repository,token,fetchImpl=fetch) {
   const pullPath=number=>{if(!Number.isSafeInteger(number)||number<=0)fail('Invalid PR number');return getRepo+'/pulls/'+number;};
   return {
     readPull:number=>request(pullPath(number)),
+    readOpenPulls(headRepository,branch) {
+      const owner=headRepository.split('/')[0];
+      const query=new URLSearchParams({state:'open',base:'main',head:owner+':'+branch,per_page:'2'});
+      return request(getRepo+'/pulls?'+query);
+    },
     async readFiles(number) {
       let files=[];
       for(let page=1;page<=30;page++) {
@@ -249,9 +289,9 @@ if(import.meta.main) {
   try {
     const event=JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH,'utf8'));
     const repository=process.env.GITHUB_REPOSITORY;
-    if(event.pull_request?.base?.repo?.full_name!==repository) fail('Event repository differs from workflow repository');
     const policy=JSON.parse(readFileSync(resolve('scripts/version-release-policy.json'),'utf8'));
-    const result=await validatePullRequest({event,api:githubReader(repository,process.env.GITHUB_TOKEN),policy});
+    const result=await validatePullRequest({event,api:githubReader(repository,process.env.GITHUB_TOKEN),policy,
+      repository,baseSha:process.env.GITHUB_SHA});
     console.log(JSON.stringify(result));
   } catch(error) {
     // Do not log untrusted metadata, titles, file paths, response bodies or tokens.

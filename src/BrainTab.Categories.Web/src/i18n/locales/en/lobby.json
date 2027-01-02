@@ -14,6 +14,8 @@
   "returnWindow": "If you lose your connection, we hold your seat for 5 minutes. You can create a new room or join another one from the home screen.",
   "otherTab": "The game is open in another tab.",
   "resumeHere": "Continue here",
+  "resumePreviousRoom": "Return to the previous room",
+  "returnToInvite": "Return to the invitation",
   "lostConnection": "{{name}} disconnected · {{seconds}} s left to rejoin",
   "departed": "{{name}} left the room.",
   "waitNext": "Players are reviewing answers. You’ll join the next round.",

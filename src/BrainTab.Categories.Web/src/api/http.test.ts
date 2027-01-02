@@ -118,3 +118,22 @@ it('recovers the correct tab when a word-code command returns INACTIVE_GAME_TAB'
     removeOther();
   }
 });
+
+it.each(['joinRoom', 'createRoom'] as const)('allows the canonical word-locator only on the caller admission conflict from %s', async operation => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(
+    { code: 'ACTIVE_ROOM_MEMBERSHIP', currentRoomCode: 'ZEPAKOTIVA' }, { status: 409 })));
+  await expect(request(operation, operation === 'createRoom' ? '/rooms' : '/rooms/MAKATOVILA/join', z.never()))
+    .rejects.toMatchObject({ code: 'ACTIVE_ROOM_MEMBERSHIP', currentRoomCode: 'ZEPAKOTIVA' });
+});
+
+it.each([
+  ['joinRoom', 409, 'ACTIVE_ROOM_MEMBERSHIP', 'ZEPAKOTIV1'],
+  ['joinRoom', 409, 'ACTIVE_ROOM_MEMBERSHIP', 'https://external.invalid'],
+  ['joinRoom', 403, 'ACTIVE_ROOM_MEMBERSHIP', 'ZEPAKOTIVA'],
+  ['loadRoom', 409, 'ACTIVE_ROOM_MEMBERSHIP', 'ZEPAKOTIVA'],
+  ['joinRoom', 409, 'ROOM_CLOSED', 'ZEPAKOTIVA'],
+] as const)('does not reveal recovery locators on %s status %i code %s input %s', async (operation, status, code, currentRoomCode) => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ code, currentRoomCode }, { status })));
+  await expect(request(operation, '/rooms/MAKATOVILA/join', z.never()))
+    .rejects.toMatchObject({ currentRoomCode: undefined });
+});
